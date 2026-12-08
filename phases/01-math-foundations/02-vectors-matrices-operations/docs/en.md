@@ -235,6 +235,26 @@ print(f"Output: {output.data}")
 
 This is a single dense layer: `output = relu(W @ x + b)`. Every dense layer in every neural network does exactly this.
 
+### Step 4: Julia version
+
+Julia distinguishes matrix multiplication (`*`) from element-wise dot-broadcasted operations (`.*`, `.+`):
+
+```julia
+using LinearAlgebra
+
+A = [1.0 2.0; 3.0 4.0]
+B = [5.0 6.0; 7.0 8.0]
+
+println("Element-wise A .* B = ", A .* B)
+println("Matrix product A * B = ", A * B)
+println("det(A) = ", det(A), ", inv(A) = ", inv(A))
+
+W = [0.2 -0.4 0.6; -0.1 0.5 0.3]
+x = [0.5, 0.8, 0.2]
+b = [0.1, 0.1]
+println("Dense layer max.(0, W * x .+ b) = ", max.(0.0, W * x .+ b))
+```
+
 ## Use It
 
 NumPy does everything above in fewer lines and orders of magnitude faster.
