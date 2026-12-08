@@ -94,6 +94,10 @@ Matrix multiplication: dot products of rows and columns. Inner dimensions must m
 
 Different operations, different results, different rules.
 
+```figure
+matrix-transform
+```
+
 ### Broadcasting
 
 When you add a bias vector to a matrix of outputs, the shapes do not match. Broadcasting stretches the smaller array to fit.
@@ -111,7 +115,7 @@ Broadcasting stretches the vector across rows:
 Every modern framework does this automatically. Understanding it prevents confusion when shapes seem wrong but the code runs.
 
 ```figure
-vector-projection
+tensor-broadcast
 ```
 
 ## Build It
