@@ -402,25 +402,6 @@ print(f"Q is orthogonal: {np.allclose(Q @ Q.T, np.eye(3))}")
 print(f"R is upper triangular: {np.allclose(R, np.triu(R))}")
 ```
 
-### PyTorch -- Tensors Are Vectors with Autodiff
-
-```python
-import torch
-
-x = torch.randn(3, requires_grad=True)
-y = torch.tensor([1.0, 0.0, 0.0])
-
-similarity = torch.dot(x, y)
-similarity.backward()
-
-print(f"x = {x.data}")
-print(f"y = {y.data}")
-print(f"dot product = {similarity.item():.4f}")
-print(f"d(dot)/dx = {x.grad}")
-```
-
-The gradient of the dot product with respect to x is just y. PyTorch computed this automatically. Every operation in a neural network is built from operations like this -- matrix multiplies, dot products, projections -- and autodiff tracks gradients through all of them.
-
 You just built from scratch what NumPy does in one line. Now you know what's happening under the hood.
 
 ## Ship It
