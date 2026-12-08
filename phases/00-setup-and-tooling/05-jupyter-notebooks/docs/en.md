@@ -5,20 +5,20 @@
 **Type:** Build
 **Languages:** Python
 **Prerequisites:** Phase 0, Lesson 01
-**Time:** ~30 minutes
+**Time:** ~75 minutes
 
 ## Learning Objectives
 
 - Install and launch JupyterLab, Jupyter Notebook, or VS Code with the Jupyter extension
 - Use magic commands (`%timeit`, `%%time`, `%matplotlib inline`) to benchmark and visualize inline
-- Distinguish when to use notebooks vs scripts and apply the "explore in notebooks, ship in scripts" workflow
+- Distinguish when to use notebooks vs scripts and apply the "explore in notebooks, deploy in scripts" workflow
 - Identify and avoid common notebook traps: out-of-order execution, hidden state, and memory leaks
 
 ## The Problem
 
-Every AI paper, tutorial, and Kaggle competition uses Jupyter notebooks. They let you run code in pieces, see outputs inline, mix code with explanations, and iterate fast. If you try to learn AI without notebooks, you're doing math homework without scratch paper.
+Every AI paper, tutorial, and Kaggle competition uses Jupyter notebooks. They let you run code in pieces, see outputs inline, mix code with explanations, and iterate fast. If you try to learn AI without notebooks, you are doing math homework without scratch paper.
 
-But notebooks have real traps. People use them for everything, including things they're terrible at. Knowing when to use a notebook and when to use a script will save you from debugging nightmares later.
+Notebooks also have real traps. People use them for everything, including tasks where they perform poorly. Knowing when to use a notebook and when to use a script will save you from debugging nightmares later.
 
 ## The Concept
 
@@ -40,7 +40,7 @@ graph LR
     B --> E[Dies when you restart it]
 ```
 
-That "whatever order you click" part is both the superpower and the foot-gun.
+That "whatever order you click" behavior is both a strength and a trap.
 
 ```figure
 s0-cell-order
@@ -50,18 +50,19 @@ s0-cell-order
 
 ### Step 1: Pick your interface
 
-Three options, one format:
+Three options, one format (install inside your active `.venv`):
 
 | Interface | Install | Best for |
 |-----------|---------|----------|
-| JupyterLab | `pip install jupyterlab` then `jupyter lab` | Full IDE experience, multiple tabs, file browser, terminal |
-| Jupyter Notebook | `pip install notebook` then `jupyter notebook` | Simple, lightweight, one notebook at a time |
+| JupyterLab | `uv pip install jupyterlab` then `jupyter lab` | Full IDE experience, multiple tabs, file browser, terminal |
+| Jupyter Notebook | `uv pip install notebook` then `jupyter notebook` | Simple, lightweight, one notebook at a time |
 | VS Code | Install "Jupyter" extension | Already in your editor, git integration, debugging |
 
 All three read and write the same `.ipynb` file. Pick whatever you like. JupyterLab is the most common in AI work.
 
 ```bash
-pip install jupyterlab
+source .venv/bin/activate
+uv pip install jupyterlab
 jupyter lab
 ```
 
@@ -90,7 +91,7 @@ You operate in two modes. Press `Escape` for command mode (blue bar on the left)
 | `Shift+Tab` | Show function signature |
 | `Ctrl+/` | Toggle comment |
 
-`Shift+Enter` is the one you'll use a thousand times a day. Learn it first.
+`Shift+Enter` is the one you will use a thousand times a day. Learn it first.
 
 ### Step 3: Cell types
 
@@ -104,11 +105,11 @@ data.mean(), data.std()
 
 Output: `(0.0032, 0.9987)`
 
-**Markdown cells** render formatted text. Use them to document what you're doing and why. Supports headers, bold, italic, LaTeX math (`$E = mc^2$`), tables, and images.
+**Markdown cells** render formatted text. Use them to document what you are doing and why. Supports headers, bold, italic, LaTeX math (`$E = mc^2$`), tables, and images.
 
 ### Step 4: Magic commands
 
-These aren't Python. They're Jupyter-specific commands that start with `%` (line magic) or `%%` (cell magic).
+These are not standard Python syntax. They are Jupyter-specific commands that start with `%` (line magic) or `%%` (cell magic).
 
 **Time your code:**
 
@@ -135,13 +136,13 @@ Output: `Wall time: 2.34 s`
 
 Every `plt.plot()` or `plt.show()` now renders directly in the notebook.
 
-**Install packages without leaving the notebook:**
+**Install packages into the notebook environment without leaving the notebook:**
 
 ```python
-!pip install scikit-learn
+!uv pip install scikit-learn
 ```
 
-The `!` prefix runs any shell command.
+The `!` prefix runs any shell command inside the environment that launched Jupyter.
 
 **Check environment variables:**
 
@@ -151,7 +152,7 @@ The `!` prefix runs any shell command.
 
 ### Step 5: Display rich output inline
 
-Notebooks auto-display the last expression in a cell. But you can control it:
+Notebooks auto-display the last expression in a cell. You can also control display explicitly:
 
 ```python
 import pandas as pd
@@ -193,7 +194,7 @@ Colab is a free Jupyter notebook in the cloud. It gives you a GPU, pre-installed
 3. Runtime > Change runtime type > T4 GPU (free)
 
 Colab differences from local Jupyter:
-- Files don't persist between sessions (save to Drive or download)
+- Files do not persist between sessions (save to Drive or download)
 - Pre-installed: numpy, pandas, matplotlib, torch, tensorflow, sklearn
 - `from google.colab import files` to upload/download files
 - `from google.colab import drive; drive.mount('/content/drive')` for persistent storage
@@ -212,7 +213,7 @@ Colab differences from local Jupyter:
 | Quick experiments | Production code |
 | Course exercises | Packages and libraries |
 
-The rule: **explore in notebooks, ship in scripts**.
+The rule: **explore in notebooks, deploy in scripts**.
 
 A common workflow in AI:
 1. Explore data in a notebook
@@ -222,9 +223,9 @@ A common workflow in AI:
 
 ### Common traps
 
-**Out-of-order execution.** You run cell 5, then cell 2, then cell 7. The notebook works on your machine but breaks when someone runs it top to bottom. Fix: Kernel > Restart & Run All before sharing.
+**Out-of-order execution.** You run cell 5, then cell 2, then cell 7. The notebook works on your machine, then breaks when someone runs it top to bottom. Fix: Kernel > Restart & Run All before sharing.
 
-**Hidden state.** You delete a cell but the variable it created is still in memory. The notebook looks clean but depends on a ghost cell. Fix: Restart the kernel regularly.
+**Hidden state.** You delete a cell, yet the variable it created remains in memory. The notebook looks clean while depending on a deleted cell. Fix: Restart the kernel regularly.
 
 **Memory leaks.** Loading a 4GB dataset, training a model, loading another dataset. Nothing gets freed. Fix: `del variable_name` and `gc.collect()`, or restart the kernel.
 
@@ -243,14 +244,14 @@ This lesson produces:
 
 **Exercise 1.** Start JupyterLab with `jupyter lab`, then put each version in its own cell that begins with `%timeit`. Use the same 100,000 size in both cells so that the two times measure the same work.
 
-**Exercise 2.** Use `pd.read_csv` for the data, show the dataframe as the last line of a cell, and plot with `df.plot()` or matplotlib. After Kernel > Restart & Run All, every cell must show a number in its execution counter and no cell may show an error.
+**Exercise 2.** Use `pd.read_csv` for the data, show the dataframe as the last line of a cell, and plot with `df.plot()` or matplotlib. After Kernel > Restart & Run All, every cell must show a number in its execution counter and no cell can show an error.
 
 **Exercise 3.** In Colab, select Runtime > Change runtime type > GPU before you paste the code. The run is correct when each function in `code/notebook_tips.py` prints its section, and `torch.cuda.is_available()` returns `True` in a cell.
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
-|------|----------------|----------------------|
+| Term | What people say | What it means |
+|------|----------------|---------------|
 | Kernel | "The thing running my code" | A separate Python process that executes cells and keeps variables in memory |
 | Cell | "A code block" | An independently runnable unit in a notebook, either code or markdown |
 | Magic command | "Jupyter tricks" | Special commands prefixed with `%` or `%%` that control the notebook environment |
