@@ -5,18 +5,18 @@
 **Type:** Build
 **Languages:** --
 **Prerequisites:** Phase 0, Lesson 01
-**Time:** ~20 minutes
+**Time:** ~75 minutes
 
 ## Learning Objectives
 
 - Install VS Code with essential extensions for Python, Jupyter, linting, and remote SSH
-- Configure format-on-save, type checking, and notebook output scrolling for AI workflows
+- Configure format-on-save with Ruff, type checking, and notebook output scrolling for AI workflows
 - Set up Remote SSH to edit and debug code on remote GPU machines as if they were local
 - Evaluate editor alternatives (Cursor, Windsurf, Neovim) and their tradeoffs for AI work
 
 ## The Problem
 
-You'll spend thousands of hours inside your editor writing Python, running notebooks, debugging training loops, and SSH-ing into GPU boxes. A misconfigured editor turns every session into friction: no autocomplete, no type hints, no inline errors, manual formatting, and a clunky terminal workflow.
+You will spend thousands of hours inside your editor writing Python, running notebooks, debugging training loops, and connecting to GPU boxes over SSH. A misconfigured editor turns every session into friction: no autocomplete, no type hints, no inline errors, manual formatting, and a clunky terminal workflow.
 
 The right setup takes 20 minutes. Skipping it costs you 20 minutes every day.
 
@@ -29,7 +29,7 @@ graph TD
     L5["5. Remote Development<br/>SSH into GPU boxes, cloud VMs"] --> L4
     L4["4. Terminal Integration<br/>Run scripts, debug, monitor GPU"] --> L3
     L3["3. AI-Specific Settings<br/>Auto-format, type checking, rulers"] --> L2
-    L2["2. Extensions<br/>Python, Jupyter, Pylance, GitLens"] --> L1
+    L2["2. Extensions<br/>Python, Jupyter, Pylance, Ruff, GitLens"] --> L1
     L1["1. Base Editor<br/>VS Code — free, extensible, universal"]
 ```
 
@@ -41,7 +41,7 @@ s0-lsp-roundtrip
 
 ### Step 1: Install VS Code
 
-VS Code is the recommended editor. It is free, runs on every OS, has first-class Jupyter notebook support, and the extension ecosystem covers everything you need for AI work.
+VS Code is the recommended editor. It is free, runs on every OS, has built-in Jupyter notebook support, and the extension ecosystem covers everything you need for AI work.
 
 Download it from [code.visualstudio.com](https://code.visualstudio.com/).
 
@@ -64,7 +64,6 @@ code --install-extension ms-toolsai.jupyter
 code --install-extension eamodio.gitlens
 code --install-extension ms-vscode-remote.remote-ssh
 code --install-extension ms-python.debugpy
-code --install-extension ms-python.black-formatter
 code --install-extension charliermarsh.ruff
 ```
 
@@ -78,8 +77,7 @@ What each one does:
 | GitLens | See who changed what, inline git blame |
 | Remote SSH | Open a folder on a remote GPU box as if it were local |
 | Debugpy | Step-through debugging for Python |
-| Black Formatter | Auto-format on save, consistent style |
-| Ruff | Fast linting, catches common mistakes |
+| Ruff | Fast linting and Black-compatible formatting in one extension |
 
 The file `code/vscode/extensions.json` in this lesson contains the full recommendations list. Copy it to `.vscode/extensions.json` in your project folder, and VS Code prompts you to install them when you open that folder.
 
@@ -92,7 +90,10 @@ The key settings for AI work:
 ```jsonc
 {
     "python.analysis.typeCheckingMode": "basic",
-    "editor.formatOnSave": true,
+    "[python]": {
+        "editor.defaultFormatter": "charliermarsh.ruff",
+        "editor.formatOnSave": true
+    },
     "editor.rulers": [88, 120],
     "notebook.output.scrolling": true,
     "files.autoSave": "afterDelay"
@@ -101,9 +102,9 @@ The key settings for AI work:
 
 Why these matter:
 
-- **Type checking on basic**: Catches wrong argument types before you run. Saves debugging time on tensor shape mismatches and wrong API parameters.
-- **Format on save**: Never think about formatting again. Black handles it.
-- **Rulers at 88 and 120**: Black wraps at 88. The 120 marker shows when docstrings and comments are getting too long.
+- **Type checking on basic**: Finds wrong argument types before you run. Saves debugging time on tensor shape mismatches and wrong API parameters.
+- **Format on save with Ruff**: Uses one fast tool for both formatting and linting without competing formatter extensions.
+- **Rulers at 88 and 120**: Ruff wraps lines at 88 by default. The 120 marker shows when docstrings and comments are getting too long.
 - **Notebook output scrolling**: Training loops print thousands of lines. Without scrolling, the output panel explodes.
 - **Auto-save**: You will forget to save. Your training script will run stale code. Auto-save prevents that.
 
@@ -180,7 +181,7 @@ If you already use Vim or Neovim and are productive in it, stay there. The minim
 - **nvim-lspconfig** for language server integration
 - **jupyter-vim** or **molten-nvim** for notebook-like execution
 - **telescope.nvim** for file/symbol search
-- **none-ls.nvim** with black and ruff for formatting/linting
+- **conform.nvim** or **ruff** LSP for formatting and linting
 
 If you do not already use Vim, do not start now. The learning curve will compete with learning AI engineering. Use VS Code.
 
@@ -198,24 +199,24 @@ With this setup, your daily workflow looks like:
 
 1. Install VS Code and all extensions listed in Step 2
 2. Copy the `settings.json` from this lesson into your VS Code config
-3. Open a Python file and verify that Pylance shows type hints and Black formats on save
+3. Open a Python file and verify that Pylance shows type hints and Ruff formats on save
 4. If you have access to a remote machine, set up Remote SSH and open a folder on it
 
 ### Hints
 
 **Exercise 1.** Install the extensions from the table in Step 2, or install each ID in `code/vscode/extensions.json` with `code --install-extension <id>`. Run `code --list-extensions` and check each ID against the file.
 
-**Exercise 2.** Open Settings > Open Settings (JSON) and copy the content of `code/vscode/settings.json` into it. If the file already has settings, merge the keys and keep valid JSON; VS Code marks a broken file with a red line.
+**Exercise 2.** Open Settings > Open Settings (JSON) and copy the content of `code/vscode/settings.json` into it. If the file already has settings, merge the keys and keep valid JSON. VS Code marks a broken file with a red line.
 
-**Exercise 3.** Write a function with a type annotation, then hover on a call to it; Pylance shows the inferred type. Add extra spaces in a line and save the file; Black must reformat the line on save.
+**Exercise 3.** Write a function with a type annotation, then hover on a call to it so Pylance shows the inferred type. Add extra spaces in a line and save the file. Ruff must reformat the line on save.
 
-**Exercise 4.** Add the server to `~/.ssh/config` first and confirm that `ssh <host>` works in a terminal. Then use the Remote SSH command to connect; the status bar shows the host name when VS Code runs on the remote machine.
+**Exercise 4.** Add the server to `~/.ssh/config` first and confirm that `ssh <host>` works in a terminal. Then run the Remote SSH command to connect. The status bar shows the host name when VS Code runs on the remote machine.
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
-|------|----------------|----------------------|
+| Term | What people say | What it means |
+|------|----------------|---------------|
 | LSP | "Autocomplete engine" | Language Server Protocol: a standard for editors to get type info, completions, and diagnostics from a language-specific server |
 | Pylance | "The Python plugin" | Microsoft's Python language server using Pyright for type checking and IntelliSense |
 | Remote SSH | "Working on the server" | VS Code extension that runs a lightweight server on a remote machine and streams the UI to your local editor |
-| Format on save | "Auto-prettier" | The editor runs a formatter (Black, Ruff) every time you save, so code style is always consistent |
+| Format on save | "Auto-prettier" | The editor runs a formatter (Ruff) every time you save, so code style is always consistent |
