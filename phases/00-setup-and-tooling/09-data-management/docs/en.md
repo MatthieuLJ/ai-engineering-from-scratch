@@ -5,7 +5,7 @@
 **Type:** Build
 **Language:** Python
 **Prerequisites:** Phase 0, Lesson 01
-**Time:** ~45 minutes
+**Time:** ~75 minutes
 
 ## Learning Objectives
 
@@ -30,7 +30,7 @@ graph TD
     F --> G["Your Training Pipeline"]
 ```
 
-The Hugging Face `datasets` library is the standard way to load data for AI work. It handles downloading, caching, format conversion, and streaming out of the box.
+The Hugging Face `datasets` library is the standard way to load data for AI work. It handles downloading, caching, format conversion, and streaming by default.
 
 ```figure
 s0-data-pipeline
@@ -40,8 +40,11 @@ s0-data-pipeline
 
 ### Step 1: Install the datasets library
 
+Install inside your active `.venv`:
+
 ```bash
-pip install datasets huggingface_hub
+source .venv/bin/activate
+uv pip install datasets huggingface_hub
 ```
 
 ### Step 2: Load a dataset
@@ -58,7 +61,7 @@ This downloads the IMDB movie review dataset. After the first download, it loads
 
 ### Step 3: Stream large datasets
 
-Some datasets are too large to fit on disk. Streaming loads them row by row without downloading the full thing.
+Some datasets are too large to fit on disk. Streaming loads them row by row without downloading the full archive.
 
 ```python
 dataset = load_dataset("wikimedia/wikipedia", "20231101.en", split="train", streaming=True)
@@ -73,7 +76,7 @@ Streaming gives you an `IterableDataset`. You process rows as they arrive. Memor
 
 ### Step 4: Dataset formats
 
-The `datasets` library uses Apache Arrow under the hood. You can convert to other formats depending on what your pipeline needs.
+The `datasets` library uses Apache Arrow internally. You can convert to other formats depending on what your pipeline needs.
 
 ```python
 dataset = load_dataset("stanfordnlp/imdb", split="train")
@@ -102,7 +105,7 @@ Every ML project needs three splits:
 - **Validation**: You check progress during training (typically 10%)
 - **Test**: Final evaluation after training is done (typically 10%)
 
-Some datasets come pre-split. When they don't, split them yourself:
+Some datasets come pre-split. When they do not, split them yourself:
 
 ```python
 dataset = load_dataset("stanfordnlp/imdb", split="train")
@@ -138,44 +141,29 @@ print(f"Full model at: {model_dir}")
 
 Models cache to `~/.cache/huggingface/hub/`. Once downloaded, they load instantly on subsequent runs.
 
-### Step 7: Handle large files
+### Step 7: Version or ignore large files
 
-Model weights and large datasets should not go into git. Three options:
+Model weights and large datasets do not belong in raw Git commits. Choose one of three options:
 
-**Option A: .gitignore (simplest)**
+- **Option A: `.gitignore` (simplest).** Ignore `models/`, `data/*.parquet`, `data/*.csv`, and checkpoint extensions (`*.pt`, `*.safetensors`, `*.onnx`) as practiced in Lesson 02.
 
-```
-*.bin
-*.safetensors
-*.pt
-*.onnx
-data/*.parquet
-data/*.csv
-models/
-```
-
-**Option B: Git LFS (track large files in git)**
+- **Option B: Git LFS.** Git LFS commits small pointer files and stores binary blobs separately (1 GB free on GitHub):
 
 ```bash
 git lfs install
-git lfs track "*.bin"
-git lfs track "*.safetensors"
+git lfs track "*.bin" "*.safetensors"
 git add .gitattributes
 ```
 
-Git LFS stores pointers in your repo and the actual files on a separate server. GitHub gives you 1 GB free.
-
-**Option C: DVC (data version control)**
+- **Option C: DVC (data version control).** DVC writes small `.dvc` pointer files into Git while storing dataset blobs in S3, GCS, or remote storage:
 
 ```bash
-pip install dvc
+uv pip install dvc
 dvc init
 dvc add data/training_set.parquet
 git add data/training_set.parquet.dvc data/.gitignore
 git commit -m "Track training data with DVC"
 ```
-
-DVC creates small `.dvc` files that point to your data. The data itself lives in S3, GCS, or another remote storage backend.
 
 | Approach | Complexity | Best For |
 |----------|-----------|----------|
@@ -190,17 +178,6 @@ For this course, `.gitignore` is enough. Use DVC when you need to reproduce exac
 **Local storage** works for datasets under ~10 GB. The HF cache handles this automatically.
 
 **Cloud storage** is for anything larger or shared across machines:
-
-```python
-import os
-
-local_path = os.path.expanduser("~/.cache/huggingface/datasets/")
-
-# s3_path = "s3://my-bucket/datasets/"
-# gcs_path = "gs://my-bucket/datasets/"
-```
-
-DVC integrates with S3 and GCS directly:
 
 ```bash
 dvc remote add -d myremote s3://my-bucket/dvc-store
@@ -224,10 +201,10 @@ You do not need to download all of these now. Each lesson specifies what it need
 
 ## Use It
 
-Run the utility script to verify everything works:
+Run the utility script from the repository root to verify everything works:
 
 ```bash
-python code/data_utils.py
+python3 phases/00-setup-and-tooling/09-data-management/code/data_utils.py
 ```
 
 This downloads a small dataset, converts it, splits it, and prints a summary.
@@ -241,7 +218,7 @@ This lesson produces:
 ## Exercises
 
 1. Load the `glue` dataset with the `mrpc` config and inspect the first 5 examples
-2. Stream the `c4` dataset and count how many examples you can process in 10 seconds
+2. Stream the `allenai/c4` dataset (`"en"` config) and count how many examples you can process in 10 seconds
 3. Convert a dataset to Parquet and compare the file size to CSV
 4. Create a 70/15/15 train/val/test split with a fixed seed and verify the sizes
 
@@ -249,16 +226,16 @@ This lesson produces:
 
 **Exercise 1.** Call `load_and_inspect("glue", "mrpc")` from `code/data_utils.py`, or `load_dataset("glue", "mrpc")` directly, and print `ds["train"][:5]`. Each example must have `sentence1`, `sentence2`, and `label` fields.
 
-**Exercise 2.** Load the dataset with `streaming=True`, as `stream_dataset` does, and read examples in a loop that stops when `time.time()` passes the start time plus 10 seconds. Print the count; run it twice, because the first run includes the connection start-up.
+**Exercise 2.** Call `load_dataset("allenai/c4", "en", split="train", streaming=True)` and read examples in a loop until 10 seconds pass. Print the count and run twice, because the first run includes connection start-up.
 
 **Exercise 3.** Save the same dataset with `to_csv` and `to_parquet`, as `convert_format` does, then compare the sizes with `ls -lh` or `os.path.getsize`. Load the Parquet file back with `load_from_parquet` and check that the row count did not change.
 
-**Exercise 4.** Use `train_test_split` twice with a fixed `seed`: first split off 30 percent, then split that 30 percent in half. The three lengths must add up to the original length, and a second run with the same seed must give the same first row in each split.
+**Exercise 4.** Run `train_test_split` twice with a fixed `seed`: first split off 30 percent, then split that 30 percent in half. All three lengths must sum to the original length. Rerunning with the same seed must return the same first row per split.
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
-|------|----------------|----------------------|
+| Term | What people say | What it means |
+|------|----------------|---------------|
 | Dataset split | "Training data" | A named subset (train/val/test) used at different stages of the ML lifecycle |
 | Streaming | "Load it lazily" | Processing data row by row from a remote source without downloading the full dataset |
 | Parquet | "Compressed CSV" | A columnar file format optimized for analytical queries and storage efficiency |

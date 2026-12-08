@@ -6,13 +6,13 @@ from pathlib import Path
 try:
     from datasets import load_dataset, Dataset
 except ImportError:
-    print("Install the datasets library: pip install datasets")
+    print("Install the datasets library: uv pip install datasets")
     sys.exit(1)
 
 try:
     from huggingface_hub import hf_hub_download
 except ImportError:
-    print("Install huggingface_hub: pip install huggingface_hub")
+    print("Install huggingface_hub: uv pip install huggingface_hub")
     sys.exit(1)
 
 
