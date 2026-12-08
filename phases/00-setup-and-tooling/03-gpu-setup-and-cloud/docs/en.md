@@ -5,18 +5,18 @@
 **Type:** Build
 **Languages:** Python
 **Prerequisites:** Phase 0, Lesson 01
-**Time:** ~45 minutes
+**Time:** ~75 minutes
 
 ## Learning Objectives
 
-- Verify local GPU availability using `nvidia-smi` and PyTorch's CUDA API
+- Verify local GPU availability using `nvidia-smi` and PyTorch's CUDA or MPS APIs
 - Configure Google Colab with a T4 GPU for free cloud-based experiments
 - Benchmark matrix multiplication on CPU vs GPU and measure the speedup
 - Estimate the largest model that fits in your VRAM using the fp16 rule of thumb
 
 ## The Problem
 
-Most lessons in phases 1-3 run fine on CPU. But once you start training CNNs, transformers, or LLMs (phases 4+), you need GPU acceleration. A training run that takes 8 hours on CPU takes 10 minutes on GPU.
+Most lessons in phases 1-3 run fine on CPU. Once you start training CNNs, transformers, or LLMs (phases 4+), you need GPU acceleration. A training run that takes 8 hours on CPU takes 10 minutes on GPU.
 
 You have three options: local GPU, cloud GPU, or Google Colab (free).
 
@@ -25,9 +25,9 @@ You have three options: local GPU, cloud GPU, or Google Colab (free).
 ```
 Your options:
 
-1. Local NVIDIA GPU
+1. Local NVIDIA or Apple Silicon GPU
    Cost: $0 (you already have it)
-   Setup: Install CUDA + cuDNN
+   Setup: Install CUDA + cuDNN (or MPS on macOS)
    Best for: Regular use, large datasets
 
 2. Google Colab (free tier)
@@ -55,10 +55,11 @@ Check if you have one:
 nvidia-smi
 ```
 
-Install PyTorch with CUDA. On Linux the default wheel ships with CUDA. On Windows, copy the CUDA command from the selector at pytorch.org.
+Activate your `.venv` from Lesson 01 and install PyTorch with CUDA. On Linux the default wheel includes CUDA. On Windows, copy the CUDA command from the selector at pytorch.org.
 
 ```bash
-pip install torch torchvision torchaudio
+source .venv/bin/activate
+uv pip install torch torchvision torchaudio
 ```
 
 Then check that PyTorch sees the GPU:
@@ -88,16 +89,21 @@ For Lambda Labs, RunPod, or Vast.ai:
 ```bash
 ssh user@your-gpu-instance
 
-pip install torch torchvision torchaudio
+uv venv && source .venv/bin/activate
+uv pip install torch torchvision torchaudio
 python -c "import torch; print(torch.cuda.get_device_name(0))"
 ```
 
-### No GPU? No problem.
+### Device selection across CUDA, MPS, and CPU
 
-Most lessons work on CPU. The ones that need GPU will say so and include Colab links.
+Most lessons work on CPU, and GPU-heavy lessons include Colab links. Pick the fastest accelerator available across NVIDIA, Apple Silicon, and CPU:
 
 ```python
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+device = torch.device(
+    "cuda" if torch.cuda.is_available()
+    else "mps" if torch.backends.mps.is_available()
+    else "cpu"
+)
 print(f"Using: {device}")
 ```
 
@@ -133,21 +139,21 @@ if torch.cuda.is_available():
 ## Exercises
 
 1. Run the benchmark above and compare CPU vs GPU times
-2. If you don't have a GPU, run it on Google Colab and compare
+2. If you do not have a local GPU, run it on Google Colab and compare
 3. Check how much GPU memory you have and estimate the largest model you can fit (rule of thumb: 2 bytes per parameter for fp16)
 
 ### Hints
 
-**Exercise 1.** Run the code from the Build It section as it is, then write down the CPU time, the GPU time, and the speedup line. Run it a second time; the first GPU run includes start-up cost, so the second numbers are the ones to compare.
+**Exercise 1.** Run the code from the Build It section and record the CPU time, GPU time, and speedup. Run it a second time. The first GPU run includes start-up cost, so compare the second numbers.
 
-**Exercise 2.** In Colab, select Runtime > Change runtime type > GPU, then paste the benchmark into a cell. Run `!nvidia-smi` in another cell first; it must show a GPU name before the benchmark result means anything.
+**Exercise 2.** In Colab, select Runtime > Change runtime type > GPU, then paste the benchmark into a cell. Run `!nvidia-smi` in another cell first. It must show a GPU name before the benchmark result means anything.
 
-**Exercise 3.** Read the total memory with `torch.cuda.get_device_properties(0).total_memory / 1e9`, as in `code/gpu_check.py`. Divide the memory in bytes by 2 to get the parameter count for fp16, then keep a margin, because activations and the CUDA context also use memory.
+**Exercise 3.** Read total memory with `torch.cuda.get_device_properties(0).total_memory / 1e9`, as in `code/gpu_check.py`. Divide total bytes by 2 for the fp16 parameter count. Leave a safety margin because activations and the CUDA context also use memory.
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
-|------|----------------|----------------------|
+| Term | What people say | What it means |
+|------|----------------|---------------|
 | CUDA | "GPU programming" | NVIDIA's parallel computing platform that lets you run code on the GPU |
 | VRAM | "GPU memory" | Video RAM on the GPU, separate from system RAM. Limits model size. |
 | fp16 | "Half precision" | 16-bit floating point, uses half the memory of fp32 with minimal accuracy loss |
