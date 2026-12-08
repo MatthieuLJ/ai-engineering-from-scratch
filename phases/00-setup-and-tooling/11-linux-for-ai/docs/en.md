@@ -1,298 +1,177 @@
 # Linux for AI
 
-> Most AI runs on Linux. You need to know enough to not be stuck.
+> Most AI runs on Linux. Know the operating system well enough to administer any remote GPU box.
 
 **Type:** Learn
 **Languages:** --
-**Prerequisites:** Phase 0, Lesson 01
-**Time:** ~30 minutes
+**Prerequisites:** Phase 0, Lessons 01 and 10
+**Time:** ~45 minutes
 
 ## Learning Objectives
 
-- Navigate the Linux file system and perform essential file operations from the command line
-- Manage file permissions with `chmod` and `chown` to resolve "Permission denied" errors
-- Install system packages with `apt` and set up a fresh GPU box for AI work
-- Identify macOS-to-Linux differences that commonly trip up developers working on remote machines
+- Navigate the Linux file system hierarchy and perform essential file operations from the command line
+- Manage file permissions and ownership with `chmod` and `chown` to resolve "Permission denied" errors
+- Install system packages with `apt`, manage background services with `systemd`, and reclaim disk space
+- Identify macOS-to-Linux differences and WSL2 specifics when operating on remote machines
 
 ## The Problem
 
-You develop on macOS or Windows. But the moment you SSH into a cloud GPU box, rent a Lambda instance, or spin up an EC2 machine, you land in Ubuntu. The terminal is your only interface. There is no Finder, no Explorer, no GUI. If you can't navigate the file system, install packages, and manage processes from the command line, you're stuck paying for idle GPU hours while googling "how to unzip a file in Linux."
-
-This is a survival guide. It covers exactly what you need to operate on a remote Linux machine for AI work. Nothing more.
+Many developers work locally on macOS or Windows. The moment you connect to a cloud GPU instance on Lambda, RunPod, or EC2, your session starts on Ubuntu Linux. There is no graphical desktop. Lesson 10 covered shell pipelines, `tmux`, and SSH file transfers. This lesson covers the Linux operating system itself: directory layout, permissions, system packages, services, disk quotas, and OS differences.
 
 ## File System Layout
 
-Linux organizes everything under a single root `/`. There is no `C:\` or `/Volumes`. The directories you'll actually touch:
+Linux organizes everything under a single root `/`. There is no `C:\` or `/Volumes`. Key directories on a Linux machine:
 
 ```mermaid
 graph TD
-    root["/"] --> home["home/your-username/<br/>Your files — clone repos, run training"]
+    root["/"] --> home["home/your-username/<br/>Your files: clone repos, run training"]
     root --> tmp["tmp/<br/>Temporary files, cleared on reboot"]
     root --> usr["usr/<br/>System programs and libraries"]
-    root --> etc["etc/<br/>Config files"]
-    root --> varlog["var/log/<br/>Logs — check when something breaks"]
-    root --> mnt["mnt/ or /media/<br/>External drives and volumes"]
-    root --> proc["proc/ and /sys/<br/>Virtual files — kernel and hardware info"]
+    root --> etc["etc/<br/>System configuration files"]
+    root --> varlog["var/log/<br/>System and service logs"]
+    root --> mnt["mnt/ or /media/<br/>Mounted drives and network volumes"]
+    root --> proc["proc/ and /sys/<br/>Virtual files: kernel and hardware info"]
 ```
 
-Your home directory is `~` or `/home/your-username`. Almost everything you do happens here.
+Your home directory is `~` or `/home/your-username`. Almost everything you build lives here or on a mounted volume under `/mnt` or `/data`.
 
-## Essential Commands
+## Files and Directories
 
-These are the 13 commands that cover most of what you'll do on a remote GPU box.
-
-### Moving Around
-
-```bash
-pwd                         # Where am I?
-ls                          # What's here?
-ls -la                      # What's here, including hidden files with details?
-cd /path/to/dir             # Go there
-cd ~                        # Go home
-cd ..                       # Go up one level
-```
-
-### Files and Directories
+Lesson 10 introduced `pwd`, `ls -la`, `cd`, `grep`, and `tail -f`. Combine them with these core file-manipulation commands:
 
 ```bash
 mkdir my-project            # Create a directory
-mkdir -p a/b/c              # Create nested directories in one shot
+mkdir -p data/raw/splits    # Create nested directories in one step
+touch notes.txt             # Create an empty file or update timestamp
 
 cp file.txt backup.txt      # Copy a file
-cp -r src/ src-backup/      # Copy a directory (recursive)
+cp -r src/ src-backup/      # Copy a directory recursively
 
 mv old.txt new.txt          # Rename a file
 mv file.txt /tmp/           # Move a file
 
-rm file.txt                 # Delete a file (no trash, it's gone)
+rm file.txt                 # Delete a file permanently (no Trash folder)
 rm -rf my-dir/              # Delete a directory and everything inside
+
+less training.log           # Scroll through a large file (press q to quit)
+find . -name "*.ckpt" -size +1G   # Find checkpoints larger than 1 GB
 ```
 
-`rm -rf` is permanent. There is no undo. Double-check the path before hitting enter.
+`rm -rf` is permanent and has no undo. Check the path twice before pressing Enter.
 
-### Reading Files
+## Permissions and Ownership
+
+Every file in Linux has an owner, a group, and three sets of read (`r`), write (`w`), and execute (`x`) permission bits:
 
 ```bash
-cat file.txt                # Print entire file
-head -20 file.txt           # First 20 lines
-tail -20 file.txt           # Last 20 lines
-tail -f log.txt             # Follow a log file in real time (Ctrl+C to stop)
-less file.txt               # Scroll through a file (q to quit)
+ls -l train.sh
+# -rwxr-xr-- 1 ubuntu ubuntu 2048 Mar 19 10:00 train.sh
+#  ^^^             owner permissions: read, write, execute (7)
+#     ^^^          group permissions: read, execute (5)
+#        ^^^       everyone else: read only (4)
 ```
 
-### Searching
+Common fixes for `Permission denied` errors:
 
 ```bash
-grep "error" training.log           # Find lines containing "error"
-grep -r "learning_rate" .           # Search all files in current directory
-grep -i "cuda" config.yaml          # Case-insensitive search
+chmod +x train.sh                   # Add execute permission to a script
+chmod 755 deploy.sh                 # Owner: rwx (7), group/others: r-x (5)
+chmod 600 ~/.ssh/id_ed25519         # Owner: rw- (6), no access for others (required by SSH)
 
-find . -name "*.py"                 # Find all Python files under current dir
-find . -name "*.ckpt" -size +1G     # Find checkpoint files larger than 1GB
-```
-
-## Permissions
-
-Every file in Linux has an owner and permission bits. You'll run into this when scripts won't execute or you can't write to a directory.
-
-```bash
-ls -l train.py
-# -rwxr-xr-- 1 user group 2048 Mar 19 10:00 train.py
-#  ^^^             owner permissions: read, write, execute
-#     ^^^          group permissions: read, execute
-#        ^^        everyone else: read only
-```
-
-Common fixes:
-
-```bash
-chmod +x train.sh           # Make a script executable
-chmod 755 deploy.sh         # Owner: full, others: read+execute
-chmod 644 config.yaml       # Owner: read+write, others: read only
-
-chown user:group file.txt   # Change who owns a file (needs sudo)
-```
-
-When something says "Permission denied," it's almost always a permissions issue. `chmod +x` or `sudo` will fix most cases.
-
-## Package Management (apt)
-
-Ubuntu uses `apt`. This is how you install system-level software.
-
-```bash
-sudo apt update             # Refresh the package list (always do this first)
-sudo apt install -y htop    # Install a package (-y skips confirmation)
-sudo apt install -y build-essential  # C compiler, make, etc. Needed by many Python packages
-sudo apt install -y tmux    # Terminal multiplexer (keep sessions alive after disconnect)
-
-apt list --installed        # What's installed?
-sudo apt remove htop        # Uninstall
-```
-
-Common packages you'll install on a fresh GPU box:
-
-```bash
-sudo apt update && sudo apt install -y \
-    build-essential \
-    git \
-    curl \
-    wget \
-    tmux \
-    htop \
-    unzip \
-    python3-venv
+sudo chown -R ubuntu:ubuntu /data   # Give your user ownership of a mounted volume
 ```
 
 ## Users and sudo
 
-You're usually logged in as a regular user. Some operations need root (admin) access.
+You normally log in as an unprivileged user (such as `ubuntu`). System-wide changes require root (administrator) privileges via `sudo`:
 
 ```bash
-whoami                      # What user am I?
-sudo command                # Run a single command as root
-sudo su                     # Become root (exit to go back, use sparingly)
+whoami                      # Print current username
+id                          # Print user ID (UID) and group memberships (e.g., docker)
+sudo apt update             # Run a single command with root privileges
 ```
 
-On cloud GPU instances, you're typically the only user and already have sudo access. Don't run everything as root. Use sudo only when needed.
+Do not run Python training scripts or `uv pip install` under `sudo`. Running user workloads as root creates root-owned files in your project and pollutes system Python.
 
-## Processes and systemd
+## Package Management (apt)
 
-When your training hangs, or you need to check what's running:
+Ubuntu and Debian manage system libraries and command-line tools with `apt`:
 
 ```bash
-htop                        # Interactive process viewer (q to quit)
-ps aux | grep python        # Find running Python processes
-kill 12345                  # Gracefully stop process with PID 12345
-kill -9 12345               # Force kill (use when graceful doesn't work)
-nvidia-smi                  # GPU processes and memory usage
+sudo apt update                         # Refresh package index (always run first)
+sudo apt install -y htop nvtop tmux     # Install packages (-y skips confirmation)
+apt list --installed                    # List installed packages
+sudo apt remove htop                    # Remove a package
 ```
 
-systemd manages services (background daemons). You'll use it if you run inference servers:
+Bootstrap a fresh Ubuntu GPU instance with the common build and monitoring tools:
 
 ```bash
-sudo systemctl start nginx          # Start a service
-sudo systemctl stop nginx           # Stop it
-sudo systemctl restart nginx        # Restart it
-sudo systemctl status nginx         # Check if it's running
-sudo systemctl enable nginx         # Start automatically on boot
+sudo apt update && sudo apt install -y \
+    build-essential git curl wget tmux htop unzip python3-venv
 ```
 
-## Disk Space
+## Services and Signals (systemd)
 
-GPU boxes often have limited disk space. Models and datasets fill it fast.
+Lesson 10 covered interactive job control and `htop`. Long-lived background daemons (such as Docker, SSH, nginx, or an inference server) are managed by `systemd`:
 
 ```bash
-df -h                       # Disk usage for all mounted drives
-df -h /home                 # Disk usage for /home specifically
-
-du -sh *                    # Size of each item in current directory
-du -sh ~/.cache             # Size of your cache (pip, huggingface models land here)
-du -sh /data/checkpoints/   # Check how big your checkpoints are
-
-# Find the biggest space hogs
-du -h --max-depth=1 / 2>/dev/null | sort -hr | head -20
+sudo systemctl status docker        # Check whether a service is active
+sudo systemctl restart docker       # Restart after a config change
+sudo systemctl enable nginx         # Start service automatically on boot
+journalctl -u docker -n 50          # Read the last 50 log lines for a service
 ```
 
-Common space savers:
+When stopping a hung process by PID, send a polite termination signal before forcing exit:
 
 ```bash
-# Clear pip cache
-pip cache purge
-
-# Clear apt cache
-sudo apt clean
-
-# Remove old checkpoints you don't need
-rm -rf checkpoints/epoch_01/ checkpoints/epoch_02/
+kill 12345                  # Sends SIGTERM: lets Python flush files and clean up
+kill -9 12345               # Sends SIGKILL: immediate kernel termination (last resort)
 ```
 
-## Networking
+## Disk Space and Cache Cleanup
 
-You'll download models, transfer files, and hit APIs from the command line.
+Cloud GPU root disks are often small (30-100 GB), and model caches fill them quickly:
 
 ```bash
-# Download files
-wget https://example.com/model.bin                   # Download a file
-curl -O https://example.com/data.tar.gz              # Same thing with curl
-curl -s https://api.example.com/health | python3 -m json.tool  # Hit an API, pretty-print JSON
-
-# Transfer files between machines
-scp model.bin user@remote:/data/                     # Copy file to remote machine
-scp user@remote:/data/results.csv .                  # Copy file from remote to local
-scp -r user@remote:/data/checkpoints/ ./local-dir/   # Copy directory
-
-# Sync directories (faster than scp for large transfers, resumes on failure)
-rsync -avz --progress ./data/ user@remote:/data/
-rsync -avz --progress user@remote:/results/ ./results/
+df -h                                               # Free space across all mounted drives
+du -sh ~/.cache/* | sort -h                         # Largest folders inside ~/.cache
+du -h --max-depth=1 / 2>/dev/null | sort -hr | head -20  # Top space consumers on /
 ```
 
-Use `rsync` over `scp` for anything large. It only transfers changed bytes and handles interrupted connections.
-
-## tmux: Keep Sessions Alive
-
-When you SSH into a remote box, closing your laptop kills your training run. tmux prevents this.
+Reclaim disk space without deleting active source code:
 
 ```bash
-tmux new -s train           # Start a new session named "train"
-# ... start your training, then:
-# Ctrl+B, then D            # Detach (training keeps running)
-
-tmux ls                     # List sessions
-tmux attach -t train        # Reattach to session
-
-# Inside tmux:
-# Ctrl+B, then %            # Split pane vertically
-# Ctrl+B, then "            # Split pane horizontally
-# Ctrl+B, then arrow keys   # Switch between panes
+uv cache clean              # Clear uv wheel cache (or: pip cache purge)
+sudo apt clean              # Clear downloaded .deb archives
+rm -rf ~/.cache/huggingface/hub/models--old-model   # Remove unused cached weights
 ```
-
-Always run long training jobs inside tmux. Always.
 
 ## WSL2 for Windows Users
 
-If you're on Windows, WSL2 gives you a real Linux environment without dual-booting.
+On Windows, WSL2 runs a real Linux kernel inside a lightweight utility VM:
 
 ```bash
-# In PowerShell (admin)
+# In Administrator PowerShell
 wsl --install -d Ubuntu-24.04
-
-# After restart, open Ubuntu from Start menu
-sudo apt update && sudo apt upgrade -y
 ```
 
-WSL2 runs a real Linux kernel. Everything in this lesson works inside it. Your Windows files are at `/mnt/c/Users/YourName/` from inside WSL.
+Keep datasets and repositories inside the Linux filesystem (`~/projects`), not under `/mnt/c/Users/...`, because cross-OS filesystem reads under `/mnt/c` are significantly slower during data loading. Install the NVIDIA GPU driver on Windows only (never install a Linux NVIDIA display driver inside WSL2), and CUDA works automatically inside Ubuntu.
 
-GPU passthrough works with NVIDIA drivers installed on the Windows side. Install the Windows NVIDIA driver (not the Linux one), and CUDA will be available inside WSL2.
+## macOS to Linux Differences
 
-## Gotchas: macOS to Linux
-
-Things that will trip you up if you're coming from macOS:
+Common differences when moving scripts from a Mac laptop to a Linux GPU server:
 
 | macOS | Linux | Notes |
 |-------|-------|-------|
-| `brew install` | `sudo apt install` | Different package names sometimes. `brew install htop` vs `sudo apt install htop` works the same, but `brew install readline` vs `sudo apt install libreadline-dev` does not. |
-| `open file.txt` | `xdg-open file.txt` | But you won't have a GUI on a remote box. Use `cat` or `less`. |
-| `pbcopy` / `pbpaste` | Not available | Pipe to/from clipboard doesn't exist over SSH. |
-| `~/.zshrc` | `~/.bashrc` | macOS defaults to zsh. Most Linux servers use bash. |
-| `/opt/homebrew/` | `/usr/bin/`, `/usr/local/bin/` | Binaries live in different places. |
-| `sed -i '' 's/a/b/' file` | `sed -i 's/a/b/' file` | macOS sed needs an empty string after `-i`. Linux does not. |
-| Case-insensitive filesystem | Case-sensitive filesystem | `Model.py` and `model.py` are two different files on Linux. |
-| Line endings `\n` | Line endings `\n` | Same. But Windows uses `\r\n`, which breaks bash scripts. Run `dos2unix` to fix. |
-
-## Quick Reference Card
-
-```
-Navigation:     pwd, ls, cd, find
-Files:          cp, mv, rm, mkdir, cat, head, tail, less
-Search:         grep, find
-Permissions:    chmod, chown, sudo
-Packages:       apt update, apt install
-Processes:      htop, ps, kill, nvidia-smi
-Services:       systemctl start/stop/restart/status
-Disk:           df -h, du -sh
-Network:        curl, wget, scp, rsync
-Sessions:       tmux new/attach/detach
-```
+| `brew install` | `sudo apt install` | Library packages often add `-dev`, such as `libreadline-dev` |
+| `open file.txt` | `xdg-open file.txt` | Headless servers have no GUI: inspect files with `cat` or `less` |
+| `pbcopy` / `pbpaste` | Unavailable | Local clipboard pipes do not exist over remote SSH sessions |
+| `~/.zshrc` | `~/.bashrc` | macOS defaults to `zsh`, while Ubuntu servers default to `bash` |
+| `/opt/homebrew/` | `/usr/bin/`, `/usr/local/bin/` | Executables and headers live in standard FHS directories |
+| `sed -i '' 's/a/b/' file` | `sed -i 's/a/b/' file` | BSD `sed` on macOS requires `''` after `-i`, GNU `sed` on Linux forbids it |
+| Case-insensitive APFS | Case-sensitive ext4/xfs | `Model.py` and `model.py` are two distinct files on Linux |
+| `\n` line endings | `\n` line endings | Windows `\r\n` breaks Linux shell scripts (fix with `sed -i 's/\r$//' script.sh`) |
 
 ```figure
 s0-process-fork
@@ -300,20 +179,20 @@ s0-process-fork
 
 ## Exercises
 
-1. SSH into any Linux machine (or open WSL2) and navigate to your home directory. Create a project folder, create three empty files inside it with `touch`, then list them with `ls -la`.
-2. Install `htop` with apt, run it, and identify which process is using the most memory.
-3. Start a tmux session, run `sleep 300` inside it, detach, list sessions, and reattach.
-4. Use `df -h` to check available disk space, then use `du -sh ~/.cache/*` to find what's taking up space in your cache.
-5. Transfer a file from your local machine to a remote one using `scp`, then do the same transfer with `rsync` and compare the experience.
+1. Connect to a Linux machine (or WSL2), create a folder in `~`, create three empty files with `touch`, and verify ownership and permissions with `ls -la`.
+2. Write a one-line shell script `hello.sh` containing `#!/usr/bin/env bash` and `echo "ready"`. Run `./hello.sh` to trigger `Permission denied`, fix it with `chmod +x`, and run it again.
+3. Install `htop` with `apt`, sort processes by memory usage, and identify the top memory consumer.
+4. Check available disk space with `df -h`, then list the largest subdirectories in `~/.cache` sorted by size.
+5. Inspect a system service with `systemctl status` (such as `ssh` or `docker`) and read its recent logs with `journalctl -n 20`.
 
 ### Hints
 
-**Exercise 1.** Use `cd ~`, `mkdir`, and `cd` into the new folder, then run `touch` with three file names. In the `ls -la` output, check that the three files show a size of 0 and your user name as owner.
+**Exercise 1.** Run `cd ~`, `mkdir linux-check`, `cd linux-check`, and `touch a.txt b.txt c.txt`. In `ls -la`, confirm that all three files have size `0` and show your username as owner.
 
-**Exercise 2.** Install with `sudo apt install -y htop`, start it, and press `F6` (or click the column name) to sort by `MEM%`. The process at the top of the list uses the most memory.
+**Exercise 2.** Before `chmod +x hello.sh`, `ls -l hello.sh` shows `-rw-r--r--` with no `x` bit, so `./hello.sh` fails. After `chmod +x hello.sh`, `ls -l` shows `-rwxr-xr-x` and `./hello.sh` prints `ready`.
 
-**Exercise 3.** Use `tmux new -s train` from the lesson, run `sleep 300`, and detach with `Ctrl+B` then `d`. Run `tmux ls` to see the session, then `tmux attach -t train`; the `sleep` must still run.
+**Exercise 3.** Run `sudo apt update && sudo apt install -y htop`, launch `htop`, and press `F6` to sort by `MEM%`. The top row shows the process using the most RAM.
 
-**Exercise 4.** Run `df -h` and read the `Avail` column for the file system that holds your home folder. Then run `du -sh ~/.cache/* | sort -h` so that the largest folder is on the last line.
+**Exercise 4.** Run `df -h` and check the `Avail` column for `/` or `/home`. Then run `du -sh ~/.cache/* | sort -h` so the largest cache directory appears last.
 
-**Exercise 5.** Copy a file with `scp file.txt user@host:~/`, then run `rsync -avP file.txt user@host:~/` for the same file. Run the `rsync` command a second time: it sends almost nothing, because the file on the remote side did not change.
+**Exercise 5.** Run `systemctl status ssh` (or `systemctl status docker`) and check the `Active:` line. Follow with `sudo journalctl -u ssh -n 20` to inspect recent service events.

@@ -5,20 +5,20 @@
 **Type:** Learn
 **Languages:** --
 **Prerequisites:** Phase 0, Lesson 01
-**Time:** ~35 minutes
+**Time:** ~45 minutes
 
 ## Learning Objectives
 
 - Use piping, redirects, and `grep` to filter and process training logs from the command line
 - Create persistent tmux sessions with multiple panes for concurrent training and GPU monitoring
 - Monitor system and GPU resources with `htop`, `nvtop`, and `nvidia-smi`
-- Transfer files between local and remote machines using SSH, `scp`, and `rsync`
+- Transfer files and forward ports between local and remote machines using SSH, `scp`, and `rsync`
 
 ## The Problem
 
-You will spend more time in the terminal than in any editor. Training runs, GPU monitoring, log tailing, remote SSH sessions, environment management. Every AI workflow touches the shell. If you're slow here, you're slow everywhere.
+You will spend more time in the terminal than in any editor. Training runs, GPU monitoring, log tailing, remote SSH sessions, and environment management all run in the shell. If you are slow here, you are slow everywhere.
 
-This lesson covers the terminal skills that matter for AI work. No history of Unix. No deep-dive into Bash scripting. Just what you need.
+This lesson covers the terminal skills that matter for AI work. No history of Unix, and no long detour into Bash scripting. Just the commands and workflows you use every day.
 
 ## The Concept
 
@@ -33,7 +33,7 @@ graph TD
     end
 ```
 
-Three things running at once. One terminal. You can detach, go home, SSH back in, and reattach. The training keeps running.
+Three things running at once. One terminal. You can detach, go home, connect again over SSH, and reattach while training keeps running.
 
 ```figure
 s0-shell-pipeline
@@ -43,15 +43,15 @@ s0-shell-pipeline
 
 ### Step 1: Know your shell
 
-Check which shell you're running:
+Check which shell you are running:
 
 ```bash
 echo $SHELL
 ```
 
-Most systems use `bash` or `zsh`. Both work fine. The commands in this course work in either.
+Most systems use `bash` or `zsh`. Both work well, and the commands in this course work in either.
 
-Key things to know:
+Key shortcuts and navigation commands:
 
 ```bash
 # Move around
@@ -59,7 +59,7 @@ cd ~/projects/ai-engineering-from-scratch
 pwd
 ls -la
 
-# History search (most useful shortcut you'll learn)
+# History search (most useful shortcut you will learn)
 # Ctrl+R then type part of a previous command
 # Press Ctrl+R again to cycle through matches
 
@@ -75,11 +75,11 @@ clear   # or Ctrl+L
 
 ### Step 2: Piping and redirects
 
-Piping connects commands together. This is how you process logs, filter output, and chain tools. You will use this constantly.
+Piping connects commands together. This is how you process logs, filter output, and chain tools.
 
 ```bash
 # Count how many times "loss" appears in a log
-cat train.log | grep "loss" | wc -l
+grep "loss" train.log | wc -l
 
 # Extract just the loss values from training output
 grep "loss:" train.log | awk '{print $NF}' > losses.txt
@@ -109,16 +109,16 @@ The four redirects and the pipe you need:
 
 ### Step 3: Background processes
 
-Training runs take hours. You don't want to keep your terminal open the whole time.
+Training runs take hours. You do not want to keep your terminal open the whole time.
 
 ```bash
 # Run in background (output still goes to terminal)
 python train.py &
 
-# Run in background, immune to hangup (closing terminal won't kill it)
+# Run in background, immune to hangup (closing terminal does not kill it)
 nohup python train.py > train.log 2>&1 &
 
-# Check what's running in background
+# Check what is running in background
 jobs
 ps aux | grep train.py
 
@@ -155,17 +155,10 @@ sudo apt install tmux
 # Start a named session
 tmux new -s training
 
-# Split horizontally
-# Ctrl+B then "
-
-# Split vertically
-# Ctrl+B then %
-
-# Navigate between panes
-# Ctrl+B then arrow keys
-
-# Detach (session keeps running)
-# Ctrl+B then d
+# Split horizontally: Ctrl+B then "
+# Split vertically:   Ctrl+B then %
+# Move between panes: Ctrl+B then arrow keys
+# Detach (session keeps running): Ctrl+B then d
 
 # Reattach
 tmux attach -t training
@@ -191,9 +184,8 @@ watch -n1 nvidia-smi
 # Ctrl+B, % to split vertically, tail the logs
 tail -f logs/experiment.log
 
-# Now detach with Ctrl+B, d
-# SSH out, go get coffee, come back
-# tmux attach -t train
+# Detach with Ctrl+B, d — reconnect later with:
+tmux attach -t train
 ```
 
 ### Step 5: Monitoring with htop and nvtop
@@ -216,56 +208,41 @@ watch -n1 nvidia-smi
 nvidia-smi --query-compute-apps=pid,name,used_memory --format=csv
 ```
 
-`htop` keybindings you'll use:
+`htop` keybindings you will use:
 - `F6` or `>` to sort by column (sort by memory to find memory leaks)
 - `F5` to toggle tree view (see child processes)
 - `F9` to kill a process
 - `/` to search for a process name
 
-### Step 6: SSH for remote GPU boxes
+### Step 6: SSH, file transfer, and port forwarding
 
-When you rent a cloud GPU (Lambda, RunPod, Vast.ai), you connect via SSH.
+When you rent a cloud GPU (Lambda, RunPod, Vast.ai), you connect via SSH using the `~/.ssh/config` host alias you configured in Lesson 08:
 
 ```bash
-# Basic connection
+# Connect directly or with a specific key
 ssh user@gpu-box-ip
-
-# With a specific key
 ssh -i ~/.ssh/my_gpu_key user@gpu-box-ip
 
-# Copy files to remote
+# Copy single files to and from remote
 scp model.pt user@gpu-box-ip:~/models/
-
-# Copy files from remote
 scp user@gpu-box-ip:~/results/metrics.json ./
 
-# Sync a whole directory (faster for many files)
-rsync -avz ./data/ user@gpu-box-ip:~/data/
+# Sync a directory (only sends changed bytes and resumes interrupted transfers)
+rsync -avz --progress ./data/ user@gpu-box-ip:~/data/
 
-# Port forward (access remote Jupyter/TensorBoard locally)
+# Forward a remote port (open remote Jupyter or TensorBoard at localhost:8888)
 ssh -L 8888:localhost:8888 user@gpu-box-ip
-# Now open localhost:8888 in your browser
-
-# SSH config for convenience
-# Add to ~/.ssh/config:
-# Host gpu
-#     HostName 192.168.1.100
-#     User ubuntu
-#     IdentityFile ~/.ssh/gpu_key
-#
-# Then just:
-# ssh gpu
 ```
 
 ### Step 7: Useful aliases for AI work
 
-Add these to your `~/.bashrc` or `~/.zshrc`:
+Source `code/shell_aliases.sh` from your `~/.bashrc` or `~/.zshrc`:
 
 ```bash
 source phases/00-setup-and-tooling/10-terminal-and-shell/code/shell_aliases.sh
 ```
 
-Or copy the ones you want. The key aliases:
+Or copy the ones you want:
 
 ```bash
 # GPU status at a glance
@@ -281,43 +258,35 @@ alias ae='source .venv/bin/activate'
 alias watchloss='tail -f logs/*.log | grep --line-buffered "loss"'
 ```
 
-See `code/shell_aliases.sh` for the full set.
-
 ### Step 8: Common AI terminal patterns
 
 These come up repeatedly in practice:
 
 ```bash
-# Run training, log everything, notify when done
-python train.py 2>&1 | tee train.log; echo "DONE" | mail -s "Training complete" you@email.com
+# Run training and stream output to both terminal and log file
+python train.py 2>&1 | tee train.log
 
 # Compare two experiment logs side by side
 diff <(grep "accuracy" exp1.log) <(grep "accuracy" exp2.log)
 
-# Find the largest model files (clean up disk space)
+# Find the largest model files
 find . -name "*.pt" -o -name "*.safetensors" | xargs du -h | sort -rh | head -20
 
-# Download a model from Hugging Face
-wget https://huggingface.co/model/resolve/main/model.safetensors
-
-# Untar a dataset
+# Download a file and unpack a compressed archive
+curl -LO https://example.com/dataset.tar.gz
 tar xzf dataset.tar.gz -C ./data/
 
-# Count lines in all Python files (see how big your project is)
+# Count lines in all Python files
 find . -name "*.py" | xargs wc -l | tail -1
 
-# Check disk space (training data fills disks fast)
-df -h
-du -sh ./data/*
-
-# Environment variable check before training
+# Inspect relevant environment variables before training
 env | grep -i cuda
 env | grep -i torch
 ```
 
 ## Use It
 
-Here's when each tool comes into play during this course:
+When each tool comes into play during this course:
 
 | Tool | When you use it |
 |------|----------------|
@@ -338,21 +307,21 @@ Here's when each tool comes into play during this course:
 
 ### Hints
 
-**Exercise 1.** Start with `tmux new -s practice`, then split with the prefix `Ctrl+B` followed by `"` and `%`, and move between panes with `Ctrl+B` and an arrow key. Detach with `Ctrl+B` then `d`, run `tmux ls`, and attach again with `tmux attach -t practice`; all three programs must still run.
+**Exercise 1.** Start with `tmux new -s practice`, split with `Ctrl+B` followed by `"` and `%`, and move between panes with `Ctrl+B` and an arrow key. Detach with `Ctrl+B` then `d`, run `tmux ls`, and reattach with `tmux attach -t practice`. All three programs must still be running.
 
 **Exercise 2.** Copy the lines from `code/shell_aliases.sh` to the end of `~/.zshrc` or `~/.bashrc`, then run `source` on that file. Run `alias` or `type <name>` for one of the new aliases to confirm that the shell knows it.
 
-**Exercise 3.** First run `tail -5 fake_train.log` to see the line format. Then filter with `grep loss` and print only the last field with `awk '{print $NF}'`; the output must be 100 numbers that get smaller.
+**Exercise 3.** First run `tail -5 fake_train.log` to see the line format. Filter with `grep loss` and print the last field with `awk '{print $NF}'`. The output must be 100 decreasing numbers.
 
-**Exercise 4.** Copy the `Host gpu` block from the lesson into `~/.ssh/config` and change `HostName` and `User` to your server, or to `localhost` and your user name. Run `ssh -G gpu` to print the settings that SSH will use. If you have a reachable SSH server that accepts your key, run `ssh gpu` to connect.
+**Exercise 4.** Copy a `Host gpu` block (from Lesson 08) into `~/.ssh/config` and set `HostName` and `User` to your server, or to `localhost` and your user name. Run `ssh -G gpu` to print the resolved SSH settings.
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
-|------|----------------|----------------------|
+| Term | What people say | What it means |
+|------|----------------|---------------|
 | Shell | "The terminal" | The program that interprets your commands (bash, zsh, fish) |
 | tmux | "Terminal multiplexer" | A program that lets you run multiple terminal sessions inside one window, and detach/reattach |
 | Pipe | "The bar thing" | The `\|` operator that sends one command's output as input to another |
 | PID | "Process ID" | A unique number assigned to every running process, used to monitor or kill it |
-| nohup | "No hangup" | Runs a command immune to the hangup signal, so closing the terminal won't kill it |
+| nohup | "No hangup" | Runs a command immune to the hangup signal, so closing the terminal does not kill it |
 | SSH | "Connecting to the server" | Secure Shell, an encrypted protocol for running commands on a remote machine |
