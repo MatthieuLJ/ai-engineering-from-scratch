@@ -1,37 +1,37 @@
 # Debugging and Profiling
 
-> The worst AI bugs don't crash. They train silently on garbage and report a beautiful loss curve.
+> The worst numerical bugs do not crash. They run silently on bad inputs and print plausible numbers.
 
 **Type:** Build
 **Language:** Python
-**Prerequisites:** Lesson 1 (Dev Environment), basic PyTorch familiarity
-**Time:** ~60 minutes
+**Prerequisites:** Phase 0, Lessons 01, 06, and 09
+**Time:** ~75 minutes
 
 ## Learning Objectives
 
-- Use conditional `breakpoint()` and `debug_print` to inspect tensor shapes, dtypes, and NaN values mid-training
-- Profile training loops with `cProfile`, `line_profiler`, and `tracemalloc` to find bottlenecks
-- Detect common AI bugs: shape mismatches, NaN loss, data leakage, and wrong-device tensors
-- Set up TensorBoard to visualize loss curves, weight histograms, and gradient distributions
+- Inspect array shapes, dtypes, value ranges, and `NaN` or `Inf` entries with targeted `debug_print` checks and conditional `breakpoint()` calls
+- Replace ad-hoc prints in long runs with timestamped `logging` to both console and disk
+- Profile execution time and memory allocations using `time.perf_counter()`, `cProfile`, `line_profiler`, and `tracemalloc`
+- Detect silent data and numerical bugs: accidental `(N,)` vs `(N, 1)` broadcasting, `NaN`/`Inf` propagation, integer dtype truncation, and train/test data overlap
 
 ## The Problem
 
-AI code fails differently than regular code. A web app crashes with a stack trace. A misconfigured training loop runs for 8 hours, burns $200 in GPU time, and produces a model that predicts the mean of every input. The code never errored. The bug was a tensor on the wrong device, a forgotten `.detach()`, or labels leaking into features.
+Numerical and data pipelines fail differently from web applications. A broken web handler usually raises an exception and prints a stack trace. A broken numerical script can run for hours, burn cloud compute, and finish with exit code 0 while producing meaningless numbers. No exception fired because an array broadcast silently to the wrong shape, a division produced `NaN`, or test records leaked into the training split.
 
-You need debugging tools that catch these silent failures before they waste your time and compute.
+You need lightweight debugging and profiling habits that expose silent numerical bugs and resource bottlenecks before long runs start.
 
 ## The Concept
 
-AI debugging operates at three levels:
+Debugging numerical Python code works across three layers:
 
 ```mermaid
 graph TD
-    L3["3. Training Dynamics<br/>Loss curves, gradient norms, activations"] --> L2
-    L2["2. Tensor Operations<br/>Shapes, dtypes, devices, NaN/Inf values"] --> L1
-    L1["1. Standard Python<br/>Breakpoints, logging, profiling, memory"]
+    L3["3. Pipeline Integrity & Bottlenecks<br/>Split overlap, CPU time, peak memory"] --> L2
+    L2["2. Array Sanity<br/>Shapes, dtypes, value ranges, NaN and Inf"] --> L1
+    L1["1. Standard Python Execution<br/>Breakpoints, structured logging, VS Code debugger"]
 ```
 
-Most people jump straight to level 3 (staring at TensorBoard). But 80% of AI bugs live at levels 1 and 2.
+Check from the bottom up. Confirm execution state and array shapes on one small batch first. Verify that splits do not overlap, then profile time and memory before scaling up.
 
 ```figure
 s0-flame-hot
@@ -39,51 +39,56 @@ s0-flame-hot
 
 ## Build It
 
-### Part 1: Print Debugging (Yes, It Works)
+### Part 1: Targeted Array Inspection (`debug_print`)
 
-Print debugging gets dismissed. It shouldn't. For tensor code, a targeted print statement beats stepping through a debugger because you need to see shapes, dtypes, and value ranges all at once.
-
-```python
-def debug_print(name, tensor):
-    print(f"{name}: shape={tensor.shape}, dtype={tensor.dtype}, "
-          f"device={tensor.device}, "
-          f"min={tensor.min().item():.4f}, max={tensor.max().item():.4f}, "
-          f"mean={tensor.mean().item():.4f}, "
-          f"has_nan={tensor.isnan().any().item()}")
-```
-
-Call this after every suspicious operation. When the bug is found, remove the prints. Simple.
-
-### Part 2: Python Debugger (pdb and breakpoint)
-
-The built-in debugger is underrated for AI work. Drop `breakpoint()` into your training loop and inspect tensors interactively.
+In numerical code, one structured summary prints shape, dtype, bounds, and `NaN` or `Inf` flags together. That beats stepping line by line:
 
 ```python
-def training_step(model, batch, criterion, optimizer):
-    inputs, labels = batch
-    outputs = model(inputs)
-    loss = criterion(outputs, labels)
+import numpy as np
 
-    if loss.item() > 100 or torch.isnan(loss):
-        breakpoint()
 
-    loss.backward()
-    optimizer.step()
+def debug_print(name, arr):
+    arr = np.asarray(arr)
+    has_nan = bool(np.isnan(arr).any())
+    has_inf = bool(np.isinf(arr).any())
+    finite = arr[np.isfinite(arr)]
+    lo = float(finite.min()) if finite.size else float("nan")
+    hi = float(finite.max()) if finite.size else float("nan")
+    mean = float(finite.mean()) if finite.size else float("nan")
+    print(
+        f"{name}: shape={arr.shape}, dtype={arr.dtype}, "
+        f"min={lo:.4f}, max={hi:.4f}, mean={mean:.4f}, "
+        f"nan={has_nan}, inf={has_inf}"
+    )
 ```
 
-When the debugger drops you in, useful commands:
+Call `debug_print` right after loading a batch or transforming features, then remove or disable it once shapes and ranges match expectations.
 
-- `p outputs.shape` to check shapes
-- `p loss.item()` to see the loss value
-- `p torch.isnan(outputs).sum()` to count NaNs
-- `p model.fc1.weight.grad` to check gradients
-- `c` to continue, `q` to quit
+### Part 2: Conditional Breakpoints (`breakpoint()` and `pdb`)
 
-This is conditional debugging. You only stop when something looks wrong. For a 10,000-step training run, that matters.
+Stepping through every iteration of a 10,000-step loop is impractical. Trigger Python's built-in `breakpoint()` only when an invariant breaks:
 
-### Part 3: Python Logging
+```python
+def normalize_batch(batch, step):
+    denom = batch.std(axis=0)
+    scaled = (batch - batch.mean(axis=0)) / denom
 
-Replace print statements with logging when your debugging goes beyond a quick check.
+    if np.isnan(scaled).any() or np.isinf(scaled).any():
+        breakpoint()  # pause only on the failing batch
+
+    return scaled
+```
+
+At the `(Pdb)` prompt, inspect live variables directly:
+
+- `p step` to see which iteration failed
+- `p batch.shape, denom.shape` to verify dimensions
+- `p np.where(denom == 0)` to find zero-variance columns causing `0 / 0`
+- `c` to continue execution, or `q` to abort
+
+### Part 3: Structured Logging
+
+When a script runs unattended inside `tmux`, terminal output scrolls away. Write timestamped log records to both stdout and a file:
 
 ```python
 import logging
@@ -92,268 +97,136 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
     handlers=[
-        logging.FileHandler("training.log"),
-        logging.StreamHandler()
-    ]
+        logging.FileHandler("pipeline.log"),
+        logging.StreamHandler(),
+    ],
 )
 logger = logging.getLogger(__name__)
 
-logger.info("Starting training: lr=%.4f, batch_size=%d", lr, batch_size)
-logger.warning("Loss spike detected: %.4f at step %d", loss.item(), step)
-logger.error("NaN loss at step %d, stopping", step)
+logger.info("Loaded dataset: rows=%d, cols=%d", 50000, 128)
+logger.warning("Zero-variance column at index %d", 14)
+logger.error("NaN detected at batch %d, stopping run", 42)
 ```
-
-Logging gives you timestamps, severity levels, and file output. When a training run fails at 3 AM, you want a log file, not terminal output that scrolled off screen.
 
 ### Part 4: Timing Code Sections
 
-Knowing where time goes is the first step to optimization.
+Measure where wall-clock time goes before optimizing anything. Always use `time.perf_counter()`, which offers the highest resolution monotonic clock in Python:
 
 ```python
 import time
 
-class Timer:
-    def __init__(self, name=""):
-        self.name = name
 
-    def __enter__(self):
-        self.start = time.perf_counter()
-        return self
-
-    def __exit__(self, *args):
-        elapsed = time.perf_counter() - self.start
-        print(f"[{self.name}] {elapsed:.4f}s")
-
-with Timer("data loading"):
-    batch = next(dataloader_iter)
-
-with Timer("forward pass"):
-    outputs = model(batch)
-
-with Timer("backward pass"):
-    loss.backward()
+def timed_call(label, fn, *args):
+    start = time.perf_counter()
+    result = fn(*args)
+    elapsed = time.perf_counter() - start
+    print(f"[{label}] {elapsed:.4f}s")
+    return result
 ```
 
-Common finding: data loading takes 60% of training time. The fix is `num_workers > 0` in your DataLoader, not a faster GPU.
+A frequent finding in AI pipelines is that reading CSV files or parsing JSON strings on CPU takes more time than the matrix math itself. Converting inputs to Parquet or binary arrays (Lesson 09) fixes an I/O bottleneck that faster hardware cannot solve.
 
-### Part 5: cProfile and line_profiler
+### Part 5: Function and Line Profiling (`cProfile` and `line_profiler`)
 
-When you need more than manual timers:
+When a script is slow and you do not know which function is responsible, run Python's built-in `cProfile` sorted by cumulative time:
 
 ```bash
-python -m cProfile -s cumtime train.py
+python3 -m cProfile -s cumtime your_script.py | head -n 25
 ```
 
-This shows every function call sorted by cumulative time. For line-by-line profiling:
+Once `cProfile` identifies the slow function, inspect individual lines with `line_profiler` inside your active `.venv`:
 
 ```bash
-pip install line_profiler
+uv pip install line_profiler
 ```
 
-```python
-@profile
-def train_step(model, data, target):
-    output = model(data)
-    loss = F.cross_entropy(output, target)
-    loss.backward()
-    return loss
+Decorate the target function with `@profile` and run `kernprof -l -v your_script.py` to see exact time spent per line.
 
-# Run with: kernprof -l -v train.py
-```
+### Part 6: Memory Profiling (`tracemalloc` and `memory_profiler`)
 
-### Part 6: Memory Profiling
-
-#### CPU Memory with tracemalloc
+Track peak Python heap allocations by file and line number with standard-library `tracemalloc`:
 
 ```python
 import tracemalloc
 
 tracemalloc.start()
 
-# your code here
-model = build_model()
-data = load_dataset()
+rows = [list(range(1000)) for _ in range(5000)]
+matrix = np.ones((2000, 2000), dtype=np.float64)
+
+current, peak = tracemalloc.get_traced_memory()
+print(f"Current: {current / 1e6:.2f} MB, Peak: {peak / 1e6:.2f} MB")
 
 snapshot = tracemalloc.take_snapshot()
-top_stats = snapshot.statistics("lineno")
-for stat in top_stats[:10]:
+for stat in snapshot.statistics("lineno")[:5]:
     print(stat)
+
+tracemalloc.stop()
 ```
 
-#### CPU Memory with memory_profiler
+For line-by-line process RSS growth across external C extensions, install `memory_profiler` (`uv pip install memory_profiler`), decorate the target function with `@profile`, and run `python3 -m memory_profiler your_script.py`. On an NVIDIA GPU host, pair this with `nvidia-smi` (Lessons 03 and 10) to monitor device VRAM alongside host RAM.
 
-```bash
-pip install memory_profiler
-```
+### Part 7: Four Silent Numerical and Data Bugs
+
+#### 1. Accidental Broadcasting (`(N,)` vs `(N, 1)`)
+
+Subtracting a 1D vector of shape `(4,)` from a column vector of shape `(4, 1)` does **not** raise a shape error. NumPy broadcasts both dimensions into a `(4, 4)` matrix of all pairwise differences:
 
 ```python
-from memory_profiler import profile
+preds = np.array([[1.0], [2.0], [3.0], [4.0]])  # shape (4, 1)
+targets = np.array([1.0, 2.0, 3.0, 4.0])        # shape (4,)
 
-@profile
-def load_data():
-    raw = read_csv("data.csv")       # watch memory jump here
-    processed = preprocess(raw)       # and here
-    return processed
+diff = preds - targets
+print(diff.shape)  # (4, 4) — silent bug! Expected (4, 1) or (4,)
 ```
 
-Run with `python -m memory_profiler your_script.py` to see line-by-line memory usage.
+Assert expected shapes explicitly (`assert preds.shape == targets.shape`) at function boundaries so rank mismatches fail immediately.
 
-#### GPU Memory with PyTorch
+#### 2. `NaN` and `Inf` Propagation
+
+One `0.0 / 0.0` or `np.log(0.0)` produces `NaN` or `-Inf`, which then infects every downstream sum and mean without raising an exception:
 
 ```python
-import torch
-
-if torch.cuda.is_available():
-    print(torch.cuda.memory_summary())
-
-    print(f"Allocated: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
-    print(f"Cached: {torch.cuda.memory_reserved() / 1e9:.2f} GB")
+def assert_finite(name, arr):
+    arr = np.asarray(arr)
+    if not np.isfinite(arr).all():
+        n_nan = int(np.isnan(arr).sum())
+        n_inf = int(np.isinf(arr).sum())
+        raise ValueError(f"{name} contains non-finite values: nan={n_nan}, inf={n_inf}")
 ```
 
-When you hit OOM (Out of Memory):
+#### 3. Silent Integer Dtype Truncation
 
-1. Reduce batch size (first thing to try, always)
-2. Use `torch.cuda.empty_cache()` to free cached memory
-3. Use `del tensor` followed by `torch.cuda.empty_cache()` for large intermediates
-4. Use mixed precision (`torch.cuda.amp`) to halve memory usage
-5. Use gradient checkpointing for very deep models
-
-### Part 7: Common AI Bugs and How to Catch Them
-
-#### Shape Mismatch
-
-The most frequent bug. A tensor has shape `[batch, features]` when the model expects `[batch, channels, height, width]`.
+Writing floating-point updates into an integer array silently truncates decimals toward zero:
 
 ```python
-def check_shapes(model, sample_input):
-    print(f"Input: {sample_input.shape}")
-    hooks = []
-
-    def make_hook(name):
-        def hook(module, inp, out):
-            in_shape = inp[0].shape if isinstance(inp, tuple) else inp.shape
-            out_shape = out.shape if hasattr(out, "shape") else type(out)
-            print(f"  {name}: {in_shape} -> {out_shape}")
-        return hook
-
-    for name, module in model.named_modules():
-        hooks.append(module.register_forward_hook(make_hook(name)))
-
-    with torch.no_grad():
-        model(sample_input)
-
-    for h in hooks:
-        h.remove()
+counts = np.array([1, 2, 3])     # dtype is int64
+counts[0] = 0.75                 # silently stored as 0!
 ```
 
-Run this once with a sample batch. It maps every shape transformation in your model.
+Pass `dtype=np.float64` (or `np.float32`) explicitly whenever creating arrays that hold continuous features or weights.
 
-#### NaN Loss
+#### 4. Train/Test Split Overlap (Data Leakage)
 
-NaN loss means something exploded. Common causes:
-
-- Learning rate too high
-- Division by zero in custom loss
-- Log of zero or negative number
-- Exploding gradients in RNNs
+Duplicate records shared between training and test splits inflate evaluation scores while failing on real unseen inputs:
 
 ```python
-def detect_nan(model, loss, step):
-    if torch.isnan(loss):
-        print(f"NaN loss at step {step}")
-        for name, param in model.named_parameters():
-            if param.grad is not None:
-                if torch.isnan(param.grad).any():
-                    print(f"  NaN gradient in {name}")
-                if torch.isinf(param.grad).any():
-                    print(f"  Inf gradient in {name}")
-        return True
-    return False
-```
-
-#### Data Leakage
-
-Your model gets 99% accuracy on the test set. Sounds great. It's a bug.
-
-```python
-def check_data_leakage(train_set, test_set, id_column="id"):
-    train_ids = set(train_set[id_column].tolist())
-    test_ids = set(test_set[id_column].tolist())
-    overlap = train_ids & test_ids
+def check_split_overlap(train_ids, test_ids):
+    overlap = set(train_ids) & set(test_ids)
     if overlap:
-        print(f"DATA LEAKAGE: {len(overlap)} samples in both train and test")
-        return True
-    return False
+        raise ValueError(f"Split leakage: {len(overlap)} IDs appear in both train and test")
 ```
 
-Also check for temporal leakage: using future data to predict the past. Sort by timestamp before splitting.
+### Part 8: VS Code Interactive Debugger (`debugpy`)
 
-#### Wrong Device
-
-Tensors on different devices (CPU vs GPU) cause runtime errors. But sometimes a tensor silently stays on CPU while everything else is on GPU, and training just runs slowly.
-
-```python
-def check_devices(model, *tensors):
-    model_device = next(model.parameters()).device
-    print(f"Model device: {model_device}")
-    for i, t in enumerate(tensors):
-        if t.device != model_device:
-            print(f"  WARNING: tensor {i} on {t.device}, model on {model_device}")
-```
-
-### Part 8: TensorBoard Basics
-
-TensorBoard shows you what's happening inside training over time.
-
-```bash
-pip install tensorboard
-```
-
-```python
-from torch.utils.tensorboard import SummaryWriter
-
-writer = SummaryWriter("runs/experiment_1")
-
-for step in range(num_steps):
-    loss = train_step(model, batch)
-
-    writer.add_scalar("loss/train", loss.item(), step)
-    writer.add_scalar("lr", optimizer.param_groups[0]["lr"], step)
-
-    if step % 100 == 0:
-        for name, param in model.named_parameters():
-            writer.add_histogram(f"weights/{name}", param, step)
-            if param.grad is not None:
-                writer.add_histogram(f"grads/{name}", param.grad, step)
-
-writer.close()
-```
-
-Launch it:
-
-```bash
-tensorboard --logdir=runs
-```
-
-What to look for:
-
-- **Loss not decreasing**: Learning rate too low, or model architecture issue
-- **Loss oscillating wildly**: Learning rate too high
-- **Loss goes to NaN**: Numerical instability (see NaN section above)
-- **Train loss decreasing, val loss increasing**: Overfitting
-- **Weight histograms collapsing to zero**: Vanishing gradients
-- **Gradient histograms exploding**: Need gradient clipping
-
-### Part 9: VS Code Debugger
-
-For interactive debugging, configure VS Code with a `launch.json`:
+To inspect arrays visually with clickable breakpoints and a watch pane, create `.vscode/launch.json` using the `debugpy` extension from Lesson 08:
 
 ```json
 {
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Debug Training",
+            "name": "Debug Current Script",
             "type": "debugpy",
             "request": "launch",
             "program": "${file}",
@@ -364,46 +237,41 @@ For interactive debugging, configure VS Code with a `launch.json`:
 }
 ```
 
-Set breakpoints by clicking the gutter. Use the Variables pane to inspect tensor properties. The Debug Console lets you run arbitrary Python expressions mid-execution.
-
-Useful for stepping through data preprocessing pipelines where you want to see each transformation.
+Click the editor gutter to set a breakpoint, press `F5`, and evaluate array expressions such as `arr.shape` or `np.isnan(arr).sum()` in the Debug Console.
 
 ## Use It
 
-Here's the debugging workflow that catches most AI bugs:
+Apply this five-step checklist whenever a numerical script misbehaves or runs slowly:
 
-1. **Before training**: Run `check_shapes` with a sample batch. Verify input and output dimensions match expectations.
-2. **First 10 steps**: Use `debug_print` on loss, outputs, and gradients. Confirm nothing is NaN and values are in reasonable ranges.
-3. **During training**: Log loss, learning rate, and gradient norms. Use TensorBoard for visualization.
-4. **When something breaks**: Drop `breakpoint()` at the failure point. Inspect tensors interactively.
-5. **For performance**: Time your data loading vs forward vs backward pass. Profile memory if you're near OOM.
+1. **Check shapes and dtypes on one batch**: Call `debug_print` and `assert a.shape == b.shape` to rule out silent `(N,)` vs `(N, 1)` broadcasting and integer truncation.
+2. **Verify split isolation**: Run `check_split_overlap` on record IDs before computing statistics or evaluating results.
+3. **Fail fast on non-finite numbers**: Guard iterative loops with `assert_finite` or a conditional `breakpoint()` to stop on the exact step where `NaN` or `Inf` first appears.
+4. **Log long runs to disk**: Write timestamped `logging` output to a file so overnight `tmux` runs leave an audit trail.
+5. **Measure before optimizing**: Time data loading versus computation with `perf_counter()` and `cProfile`, and check peak memory with `tracemalloc`.
 
 ## Ship It
 
-Run the debugging toolkit script:
+Run the standalone debugging and profiling toolkit from the repository root:
 
 ```bash
-python phases/00-setup-and-tooling/12-debugging-and-profiling/code/debug_tools.py
+python3 phases/00-setup-and-tooling/12-debugging-and-profiling/code/debug_tools.py
 ```
 
-See `outputs/prompt-debug-ai-code.md` for a prompt that helps diagnose AI-specific bugs.
+See `outputs/prompt-debug-ai-code.md` for a structured prompt that helps diagnose silent numerical and data bugs.
 
 ## Exercises
 
-1. Run `debug_tools.py` and read through each section's output. Modify the dummy model to introduce a NaN (hint: divide by zero in the forward pass) and watch the detector catch it.
-2. Profile a training loop with `cProfile` and identify the slowest function.
-3. Use `tracemalloc` to find which line in your data loading pipeline allocates the most memory.
-4. Set up TensorBoard for a simple training run and identify whether the model is overfitting.
-5. Use `breakpoint()` inside a training loop. Practice inspecting tensor shapes, devices, and gradient values from the debugger prompt.
+1. Run `debug_tools.py` and inspect each section. Modify `demo_nan_guard` to pass `0.0` into `np.log` and confirm `assert_finite` reports `-Inf`.
+2. Reproduce the `(N, 1)` minus `(N,)` broadcasting bug on a 1,000-element vector, observe the `(1000, 1000)` memory blowup with `tracemalloc`, and fix it with `.reshape(-1)` or shape assertions.
+3. Profile a script that parses 50,000 CSV rows and computes column means using `python3 -m cProfile -s cumtime`. Compare parsing time against arithmetic time.
+4. Drop a conditional `breakpoint()` inside a loop over batches where batch 37 contains a zero denominator, and use `pdb` commands (`p`, `c`, `q`) to locate the bad column index.
 
 ### Hints
 
-**Exercise 1.** Run `python3 phases/00-setup-and-tooling/12-debugging-and-profiling/code/debug_tools.py` and read the output of each demo function. Then change the model in `demo_nan_detection` so that its output divides by zero, and run again; `detect_nan` must print a NaN warning with the step number.
+**Exercise 1.** Run `python3 phases/00-setup-and-tooling/12-debugging-and-profiling/code/debug_tools.py` first. Then call `assert_finite("log_test", np.log(np.array([1.0, 0.0])))` inside a `try`/`except ValueError` block and verify that `inf=1` appears in the error message.
 
-**Exercise 2.** Run the loop under `python -m cProfile -s cumtime your_script.py`, or wrap it in `cProfile.Profile()`. Read the top rows of the `cumtime` column; the function with the largest time that is your own code is the slowest one.
+**Exercise 2.** Allocate `a = np.ones((1000, 1))` and `b = np.ones((1000,))` inside `tracemalloc.start()`. `a - b` allocates an 8 MB `(1000, 1000)` `float64` array, whereas `a.squeeze(-1) - b` allocates only 8 KB.
 
-**Exercise 3.** Call `tracemalloc.start()` before the data loading code and `tracemalloc.take_snapshot()` after it, as in `demo_memory_tracking`. Print `snapshot.statistics("lineno")[:5]`; the first line shows the file and line number with the largest allocation.
+**Exercise 3.** Generate rows in memory or a temporary CSV file, run `python3 -m cProfile -s cumtime script.py | head -n 20`, and compare cumulative time in `csv` / `float` parsing against `numpy.mean`.
 
-**Exercise 4.** Log the training loss and the validation loss to a `SummaryWriter` at each epoch, then run `tensorboard --logdir=runs`. If the training loss continues to go down while the validation loss goes up, the model overfits.
-
-**Exercise 5.** Put `breakpoint()` inside the loop after `loss.backward()` and run the script. At the `(Pdb)` prompt, print `x.shape`, `x.device`, and `next(model.parameters()).grad`, then type `c` to continue to the next step.
+**Exercise 4.** Guard `breakpoint()` with `if (denom == 0).any():`. At `(Pdb)`, type `p step` and `p np.where(denom == 0)` to print the exact batch and column index, then `q` to exit.
