@@ -4,7 +4,6 @@
         "ms-python.vscode-pylance",
         "ms-toolsai.jupyter",
         "ms-python.debugpy",
-        "ms-python.black-formatter",
         "charliermarsh.ruff",
         "eamodio.gitlens",
         "ms-vscode-remote.remote-ssh",

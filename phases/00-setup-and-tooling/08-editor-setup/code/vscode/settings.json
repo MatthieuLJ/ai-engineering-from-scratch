@@ -5,14 +5,12 @@
     "python.analysis.inlayHints.variableTypes": false,
 
     "[python]": {
-        "editor.defaultFormatter": "ms-python.black-formatter",
+        "editor.defaultFormatter": "charliermarsh.ruff",
         "editor.formatOnSave": true,
         "editor.codeActionsOnSave": {
             "source.organizeImports": "explicit"
         }
     },
-
-    "black-formatter.args": ["--line-length", "88"],
 
     "ruff.lint.run": "onSave",
 
