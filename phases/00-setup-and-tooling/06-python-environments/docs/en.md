@@ -5,7 +5,7 @@
 **Type:** Build
 **Languages:** Shell
 **Prerequisites:** Phase 0, Lesson 01
-**Time:** ~30 minutes
+**Time:** ~75 minutes
 
 ## Learning Objectives
 
@@ -20,10 +20,10 @@ You install PyTorch 2.4 for a fine-tuning project. Next week, a different projec
 
 This is dependency hell. It happens constantly in AI/ML work because:
 
-- PyTorch, JAX, and TensorFlow each ship their own CUDA bindings
+- PyTorch, JAX, and TensorFlow each bundle their own CUDA bindings
 - Model libraries pin specific framework versions
 - A global `pip install` overwrites whatever was there before
-- CUDA 11.8 builds don't work with CUDA 12.x drivers (and vice versa)
+- CUDA 11.8 builds do not work with CUDA 12.x drivers (and vice versa)
 
 The fix: every project gets its own isolated environment with its own packages.
 
@@ -57,6 +57,7 @@ s0-env-isolation
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
+source $HOME/.local/bin/env
 
 uv python install 3.12
 
@@ -81,7 +82,7 @@ uv add torch numpy matplotlib
 
 ### Option 2: venv (Built-in)
 
-If you can't install `uv`, Python ships with `venv`:
+If you cannot install `uv`, Python includes `venv` in its standard library:
 
 ```bash
 python3 -m venv .venv
@@ -91,14 +92,14 @@ source .venv/bin/activate  # Linux/macOS
 pip install torch numpy
 ```
 
-Slower than `uv`, but works everywhere Python is installed.
+Slower than `uv`, and available everywhere Python is installed.
 
 ### Option 3: conda (When You Need It)
 
 Conda manages non-Python dependencies like CUDA toolkits, cuDNN, and C libraries. Use it when:
 
 - You need a specific CUDA toolkit version without installing it system-wide
-- You're on a shared cluster where you can't install system packages
+- You are on a shared cluster where you cannot install system packages
 - A library's install instructions say "use conda"
 
 ```bash
@@ -116,25 +117,25 @@ One rule: if you use conda for an environment, use conda for all packages in tha
 
 ### For This Course: Per-Phase Strategy
 
-You could create one environment for the whole course. Don't. Different phases need different (sometimes conflicting) dependencies.
+Avoid using a single crowded environment across all 20 phases. Later phases sometimes require conflicting model, CUDA, or SDK versions.
 
 Strategy:
 
 ```
 ai-engineering-from-scratch/
-├── .venv/                    <-- shared lightweight env for phases 0-3
+├── .venv/                              <-- shared lightweight env for phases 0-2
 ├── phases/
-│   ├── 04-neural-networks/
-│   │   └── .venv/            <-- PyTorch env
-│   ├── 05-cnns/
-│   │   └── .venv/            <-- same PyTorch env (symlink or shared)
-│   ├── 08-transformers/
-│   │   └── .venv/            <-- might need different transformer versions
-│   └── 11-llm-apis/
-│       └── .venv/            <-- API SDKs, no torch needed
+│   ├── 03-deep-learning-core/
+│   │   └── .venv/                      <-- PyTorch + JAX env
+│   ├── 04-computer-vision/
+│   │   └── .venv/                      <-- vision + diffusion packages
+│   ├── 07-transformers-deep-dive/
+│   │   └── .venv/                      <-- transformer + tokenizer versions
+│   └── 11-llm-engineering/
+│       └── .venv/                      <-- API SDKs and retrieval libraries
 ```
 
-The script in `code/env_setup.sh` creates the base environment for this course.
+The script in `code/env_setup.sh` creates the base `.venv` at the repository root.
 
 ## pyproject.toml Basics
 
@@ -167,7 +168,7 @@ uv pip install -e ".[torch,llm]" # everything
 
 ## Lockfiles
 
-A lockfile pins every dependency (including transitive ones) to exact versions. This guarantees reproducibility: anyone who installs from the lockfile gets exactly the same packages.
+A lockfile pins every dependency (including transitive ones) to exact versions. This guarantees reproducibility: anyone who installs from the lockfile gets identical package versions.
 
 ```bash
 # uv generates uv.lock automatically when using uv add
@@ -188,14 +189,14 @@ Commit your lockfile to git. When someone clones the repo, they install from the
 pip install torch  # BAD: installs to system Python
 
 source .venv/bin/activate
-pip install torch  # GOOD: installs to virtual environment
+uv pip install torch  # GOOD: installs to virtual environment
 ```
 
 Check where your packages go:
 
 ```bash
 which python       # should show .venv/bin/python, not /usr/bin/python
-which pip           # should show .venv/bin/pip
+which pip          # should show .venv/bin/pip
 ```
 
 ### 2. Mixing pip and conda
@@ -230,7 +231,7 @@ Your shell prompt should show the environment name:
 echo ".venv/" >> .gitignore
 ```
 
-Virtual environments are 200MB-2GB. They're local, not portable between machines. Commit `pyproject.toml` and the lockfile instead.
+Virtual environments are 200MB-2GB. They are local to one machine and operating system. Commit `pyproject.toml` and the lockfile instead.
 
 ### 5. CUDA version mismatch
 
@@ -261,20 +262,20 @@ This creates a `.venv` at the repo root with core dependencies installed and ver
 
 ### Hints
 
-**Exercise 1.** Run `bash phases/00-setup-and-tooling/06-python-environments/code/env_setup.sh` from the repository root. Read each line of output; when a check fails, fix that one item and run the script again until no check fails.
+**Exercise 1.** Run `bash phases/00-setup-and-tooling/06-python-environments/code/env_setup.sh` from the repository root. Read each line of output. When a check fails, fix that item and run the script again until every check passes.
 
-**Exercise 2.** Make the second environment in a new folder with `uv venv`, activate it, and install an older numpy with a version pin such as `numpy==1.26.4`. Run `python -c "import numpy; print(numpy.__version__)"` in each environment; the two versions must be different.
+**Exercise 2.** Make the second environment in a new folder with `uv venv`, activate it, and install an older numpy with a version pin such as `numpy==1.26.4`. Run `python -c "import numpy; print(numpy.__version__)"` in each environment. The two versions must differ.
 
-**Exercise 3.** Start from the example in pyproject.toml Basics and list `torch` and `anthropic` under `dependencies`. Run `uv pip install -e .` or `uv sync` in a new environment; the file is correct when both packages import without an error.
+**Exercise 3.** Start from the example in pyproject.toml Basics and list `torch` and `anthropic` under `dependencies`. Run `uv pip install -e .` or `uv sync` in a new environment. Both packages must import without an error.
 
 **Exercise 4.** Deactivate every environment, run `pip install --user <small package>`, then run `pip show <package>` and read the `Location` line. Uninstall it with `pip uninstall <package>` and run `pip show` again to confirm that it is gone.
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
-|------|----------------|----------------------|
+| Term | What people say | What it means |
+|------|----------------|---------------|
 | Virtual environment | "A venv" | An isolated directory containing a Python interpreter and packages, separate from the system Python |
 | Lockfile | "Pinned dependencies" | A file listing every package and its exact version, guaranteeing identical installs across machines |
 | pyproject.toml | "The new setup.py" | The standard Python project configuration file, replacing setup.py/setup.cfg/requirements.txt |
-| Transitive dependency | "A dependency of a dependency" | Package B depends on C; if you install A which depends on B, C is a transitive dependency of A |
+| Transitive dependency | "A dependency of a dependency" | Package B depends on C. Installing A, which depends on B, makes C a transitive dependency of A. |
 | CUDA mismatch | "My GPU isn't working" | PyTorch was compiled for a different CUDA version than what your GPU driver supports |
