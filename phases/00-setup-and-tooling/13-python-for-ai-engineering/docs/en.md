@@ -419,7 +419,7 @@ print(sys.getsizeof(as_list), sys.getsizeof(as_generator))
 print(sum(as_list) == sum(as_generator))
 ```
 
-On 64-bit CPython, the list reports about 8 MB and the generator about 200 bytes. `sys.getsizeof` counts only the pointers of the list, and the integer objects use more memory. Build It measures the real peak with `tracemalloc`, which we used in the debugging and profiling lesson.
+On 64-bit CPython, the list reports about 8 MB and the generator about 200 bytes. The `sys.getsizeof` call counts only the list pointers, not the integer objects. Build It measures the real peak with `tracemalloc`, as in the debugging and profiling lesson.
 
 ### 6. Context managers and exceptions
 
@@ -502,9 +502,9 @@ if __name__ == "__main__":
 {'values': 'Sequence[float]', 'return': 'float'}
 ```
 
-With `from __future__ import annotations`, Python stores each hint as a string, as the last line shows. `Sequence` means any object with `len()` and indexes, such as a list or a tuple. `Iterable` means any object that a `for` loop accepts. Many course files import the same names from `typing`, which also works.
+With `from __future__ import annotations`, Python stores each hint as a string. The `Sequence` type means any object with `len()` and indexes, such as a list or tuple. The `Iterable` type means any object that a `for` loop accepts. Many course files import both names from `typing`.
 
-Every `.py` file is a module. When you run a file with `python3 file.py`, Python sets its `__name__` to `"__main__"`. When another file imports it, `__name__` is the module name. The guard calls `main()` only in the first case. Because of the guard, the tests in `code/tests/` can import `main.py` without a start of the demo.
+Every `.py` file is a module. When you run a file with `python3 file.py`, Python sets its `__name__` to `"__main__"`. When another file imports it, `__name__` is the module name. The guard calls `main()` only in the first case. Because of the guard, the tests in `code/tests/` can import `main.py` without starting the demo.
 
 ### 8. Files, JSON, CSV, and sorting
 
@@ -592,7 +592,7 @@ print(list(islice(range(100), 5, 10)))
 [5, 6, 7, 8, 9]
 ```
 
-`Counter` counts hashable items, such as labels or tokens. `defaultdict(list)` creates an empty list the first time that you use a new key, so a grouping loop needs no key check. `deque(maxlen=3)` removes the oldest item when you add a fourth, which gives a moving window over recent losses. `enumerate` gives each item with its index.
+The `Counter` class counts hashable items such as labels or tokens. A `defaultdict(list)` creates an empty list on the first lookup of a new key. A `deque(maxlen=3)` drops the oldest item when a fourth arrives, forming a moving window. The `enumerate` function pairs each item with its index.
 
 `product` gives every combination of its inputs, which is a hyperparameter grid. `chain` joins iterables end to end. `islice` takes a slice of any iterator, including a generator. The mini-batch generator in Build It uses `islice`.
 
@@ -677,7 +677,7 @@ with tempfile.TemporaryDirectory() as tmp:
 [Record(features=(1.5, 60.0), label=1)]
 ```
 
-The first row sets the feature names and their order. `DictReader` and `json.loads` keep the keys in file order, and a dict keeps the order in which keys were added. The JSON standard does not define an order for the keys in an object, so `row_to_record` reads each row by name, in the order of the first row. A missing label, a missing or extra feature, or an unknown file type raises `ValueError` with a message, so a bad file stops the run at the start. `main.py` also has `save_records`, which writes the same two formats.
+The first row sets the feature names and their order. Both `DictReader` and `json.loads` preserve key order from the file. Because JSON objects have no guaranteed key order, `row_to_record` reads each field by name. Missing labels, mismatched features, or unknown extensions raise `ValueError` immediately. Finally, `save_records` in `main.py` writes both formats.
 
 ### Step 2: A seeded train and test split
 
@@ -754,7 +754,7 @@ epoch 0: [4, 4, 2]
 epoch 1: [4, 4, 2]
 ```
 
-`islice` takes up to `batch_size` items from the iterator. `batches` needs only `iter()`, so it accepts lists, files, and other generators. The last batch is smaller when the length is not a multiple of the batch size. `drop_last=True` removes that batch, for a model that needs a fixed batch shape.
+The `islice` helper takes up to `batch_size` items from the iterator. Because `batches` needs only `iter()`, it accepts lists, files, and generators. A remainder produces a shorter final batch. Passing `drop_last=True` omits that final batch when a model requires fixed batch shapes.
 
 The work is in two functions because a generator function runs no code until the first `next()`. With the check inside the generator, `batches(data, 0)` would return with no error. The error would come later, from inside the training loop. The outer function is a normal function, so it checks the argument at once. The epoch loop calls `batches()` again for each epoch, because a generator gives its items only once.
 
@@ -817,7 +817,7 @@ With `strict=True`, `zip` raises `ValueError` when the two vectors have differen
 
 `code/main.py` connects the pieces. It makes 400 records from two clusters, saves them as CSV and JSON, and loads both files back. Then it splits the records, fits the standardizer on the training split, and computes class centroids from batches of 48.
 
-A nearest-centroid classifier stores the mean feature vector of each class. It predicts the class whose mean is closest to the input. `fit_centroids` adds up the rows one batch at a time, so it never needs the full training set in memory. `predict` uses `min()` with a `key=` function to find the closest centroid.
+A nearest-centroid classifier stores the mean feature vector of each class and predicts the closest class mean. Because `fit_centroids` sums rows one batch at a time, the full training set need not stay in memory. Then `predict` calls `min()` with a `key=` function to pick the nearest centroid.
 
 ```bash
 python3 phases/00-setup-and-tooling/13-python-for-ai-engineering/code/main.py
@@ -1032,13 +1032,13 @@ It reports each finding with a location, the problem, and a fix.
 
 ### Hints
 
-**Exercise 1.** Import `run_demo` from `code/main.py` and call it with `seed=7` and with `seed=8`, then print both results with `format_report`. The values that come from random data change; the split sizes depend only on `n` and `test_fraction`, so they stay the same.
+**Exercise 1.** Import `run_demo` from `code/main.py` and call it with `seed=7` and with `seed=8`, then print both results with `format_report`. Values derived from random data change. Split sizes depend only on `n` and `test_fraction`, so they stay the same.
 
-**Exercise 2.** Sort a copy of the list first, then take the middle item for odd lengths and the mean of the two middle items for even lengths. Compare your result with `statistics.median` on lists such as `[3, 1, 2]` and `[4, 1, 3, 2]`; both must give the same numbers.
+**Exercise 2.** Sort a copy of the list first. Return the middle item for odd lengths, or the mean of the two middle items for even lengths. Compare your output with `statistics.median` on `[3, 1, 2]` and `[4, 1, 3, 2]`.
 
 **Exercise 3.** Read `load_records` in `code/main.py` and keep its parsing step, but `yield` each `Record` instead of appending it to a list. Use `save_records` with `make_dataset(200_000)` to make the file, then compare `peak_bytes(lambda: load_records(path))` with `peak_bytes(lambda: sum(1 for _ in your_generator(path)))`. The generator must be consumed inside the callable, or `peak_bytes` measures only its creation. It must report a much smaller peak.
 
-**Exercise 4.** Use `dot` as the model for the pure Python version and call it once for each row, then use `np.array(matrix) @ np.array(vector)` for NumPy. Time both with `best_time` and print one table row for each size; the two results must be equal before you compare the times.
+**Exercise 4.** Use `dot` as the model for the pure Python version and call it once for each row, then use `np.array(matrix) @ np.array(vector)` for NumPy. Time both with `best_time` and print one table row per size. Confirm that both return equal results before comparing times.
 
 **Exercise 5.** Read each file with `Path.read_text`, parse it with `ast.parse`, and use `any(isinstance(node, ast.ListComp) for node in ast.walk(tree))` to test one construct. Count each file one time, because the table in The Concept counts files.
 
