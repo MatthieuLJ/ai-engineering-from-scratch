@@ -5,7 +5,7 @@
 **Type:** Learn
 **Languages:** --
 **Prerequisites:** Phase 0, Lesson 01
-**Time:** ~30 minutes
+**Time:** ~45 minutes
 
 ## Learning Objectives
 
@@ -16,7 +16,7 @@
 
 ## The Problem
 
-You're about to write hundreds of code files across 20 phases. Without version control you will lose work, break things you can't undo, and have no way to collaborate with others.
+You are about to write hundreds of code files across 20 phases. Without version control you will lose work, break things you cannot undo, and have no way to collaborate with others.
 
 Git is the tool. GitHub is where the code lives. This lesson covers what you need for this course and nothing more.
 
@@ -75,7 +75,7 @@ git merge experiment/new-optimizer
 
 ### Step 4: Working with this course repo
 
-You can't push to the course repo itself — only maintainers have write access. Fork it on GitHub first (the Fork button, top right) so `origin` points at your own copy:
+You cannot push to the course repo itself because only maintainers have write access. Fork it on GitHub first (the Fork button, top right) so `origin` points at your own copy:
 
 ```bash
 git clone https://github.com/YOUR-USERNAME/ai-engineering-from-scratch.git
@@ -88,7 +88,7 @@ git push origin my-progress
 
 ## Use It
 
-For this course, you need exactly these commands:
+For this course, you need these five commands:
 
 | Command | When |
 |---------|------|
@@ -96,9 +96,9 @@ For this course, you need exactly these commands:
 | `git add` + `git commit` | Save your work |
 | `git push` | Back it up to GitHub |
 | `git checkout -b` | Try something without breaking main |
-| `git log --oneline` | See what you've done |
+| `git log --oneline` | See what you have done |
 
-That's it. You don't need rebase, cherry-pick, or submodules for this course.
+That is all you need. You do not need rebase, cherry-pick, or submodules for this course.
 
 ## Exercises
 
@@ -110,14 +110,14 @@ That's it. You don't need rebase, cherry-pick, or submodules for this course.
 
 **Exercise 1.** Click Fork on GitHub, then `git clone` the URL of your own fork. After `git push -u origin my-progress`, open your fork on GitHub and confirm that the branch list shows `my-progress` with your file.
 
-**Exercise 2.** Add one pattern per extension, such as `*.pt`, to a `.gitignore` file in the repository root. Create an empty file with each extension and run `git status`; none of them may appear in the list of untracked files.
+**Exercise 2.** Add one pattern per extension, such as `*.pt`, to a `.gitignore` file in the repository root. Create an empty file with each extension and run `git status`. None of them can appear in the list of untracked files.
 
 **Exercise 3.** Run `git log --oneline` and then `git log --oneline -- phases/00-setup-and-tooling` to show only the commits that changed this phase. Pick one commit and run `git show --stat <hash>` to see which lesson files it added.
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
-|------|----------------|----------------------|
+| Term | What people say | What it means |
+|------|----------------|---------------|
 | Commit | "Saving" | A snapshot of your entire project at a point in time |
 | Branch | "A copy" | A pointer to a commit that moves forward as you work |
 | Merge | "Combining code" | Taking changes from one branch and applying them to another |
