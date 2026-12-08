@@ -2,31 +2,33 @@ import random
 
 
 class Vector:
-    def __init__(self, data):
-        self.data = list(data)
-        self.size = len(self.data)
+    def __init__(self, components):
+        self.components = list(components)
+        self.dim = len(self.components)
+        self.data = self.components
+        self.size = self.dim
 
     def __repr__(self):
-        return f"Vector({self.data})"
+        return f"Vector({self.components})"
 
     def __add__(self, other):
-        return Vector([a + b for a, b in zip(self.data, other.data)])
+        return Vector([a + b for a, b in zip(self.components, other.components)])
 
     def __sub__(self, other):
-        return Vector([a - b for a, b in zip(self.data, other.data)])
+        return Vector([a - b for a, b in zip(self.components, other.components)])
 
     def __mul__(self, scalar):
-        return Vector([x * scalar for x in self.data])
+        return Vector([x * scalar for x in self.components])
 
     def dot(self, other):
-        return sum(a * b for a, b in zip(self.data, other.data))
+        return sum(a * b for a, b in zip(self.components, other.components))
 
     def magnitude(self):
-        return sum(x ** 2 for x in self.data) ** 0.5
+        return sum(x ** 2 for x in self.components) ** 0.5
 
     def normalize(self):
         mag = self.magnitude()
-        return Vector([x / mag for x in self.data])
+        return Vector([x / mag for x in self.components])
 
 
 class Matrix:

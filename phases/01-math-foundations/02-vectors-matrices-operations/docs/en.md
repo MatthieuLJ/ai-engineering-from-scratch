@@ -30,20 +30,9 @@ This lesson builds that fluency from scratch.
 
 ## The Concept
 
-### Vectors: ordered lists of numbers
-
-A vector is a list of numbers with a direction and magnitude. In AI, vectors represent data points, features, or parameters.
-
-```
-v = [3, 4]        -- a 2D vector
-w = [1, 0, -2]    -- a 3D vector
-```
-
-A 2D vector `[3, 4]` points to coordinates (3, 4) on a plane. Its length (magnitude) is 5 (the 3-4-5 triangle).
-
 ### Matrices: grids of numbers
 
-A matrix is a 2D grid. Rows and columns. An $m \times n$ matrix has $m$ rows and $n$ columns.
+Lesson 01 built `Vector` for 1D points and directions. A matrix extends that to a 2D grid of rows and columns. An $m \times n$ matrix has $m$ rows and $n$ columns.
 
 ```math
 A = \begin{bmatrix} 1 & 2 & 3 \\ 4 & 5 & 6 \end{bmatrix} \quad \text{2x3 matrix (2 rows, 3 columns)}
@@ -120,34 +109,7 @@ tensor-broadcast
 
 ## Build It
 
-### Step 1: Vector class
-
-```python
-class Vector:
-    def __init__(self, data):
-        self.data = list(data)
-        self.size = len(self.data)
-
-    def __repr__(self):
-        return f"Vector({self.data})"
-
-    def __add__(self, other):
-        return Vector([a + b for a, b in zip(self.data, other.data)])
-
-    def __sub__(self, other):
-        return Vector([a - b for a, b in zip(self.data, other.data)])
-
-    def __mul__(self, scalar):
-        return Vector([x * scalar for x in self.data])
-
-    def dot(self, other):
-        return sum(a * b for a, b in zip(self.data, other.data))
-
-    def magnitude(self):
-        return sum(x ** 2 for x in self.data) ** 0.5
-```
-
-### Step 2: Matrix class with core operations
+### Step 1: Matrix class with core operations
 
 ```python
 class Matrix:
@@ -231,7 +193,7 @@ class Matrix:
         ])
 ```
 
-### Step 3: See it work
+### Step 2: See it work
 
 ```python
 A = Matrix([[1, 2], [3, 4]])
@@ -247,7 +209,7 @@ I = Matrix.identity(2)
 print("A @ A^-1 =", A.matmul(A.inverse_2x2()).data)
 ```
 
-### Step 4: Connect to neural networks
+### Step 3: Connect to neural networks
 
 ```python
 import random
