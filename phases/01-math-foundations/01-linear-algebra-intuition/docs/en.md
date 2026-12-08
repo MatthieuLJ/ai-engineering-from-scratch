@@ -216,6 +216,10 @@ class Vector:
     def cosine_similarity(self, other):
         return self.dot(other) / (self.magnitude() * other.magnitude())
 
+    def project_onto(self, other):
+        scalar = self.dot(other) / other.dot(other)
+        return Vector([scalar * x for x in other.components])
+
     def __repr__(self):
         return f"Vector({self.components})"
 
@@ -259,6 +263,24 @@ class Matrix:
             [self.rows[j][i] for j in range(self.shape[0])]
             for i in range(self.shape[1])
         ])
+
+    def rank(self):
+        rows = [row[:] for row in self.rows]
+        m, n = self.shape
+        r = 0
+        for col in range(n):
+            pivot = next((row for row in range(r, m) if abs(rows[row][col]) > 1e-10), None)
+            if pivot is None:
+                continue
+            rows[r], rows[pivot] = rows[pivot], rows[r]
+            scale = rows[r][col]
+            rows[r] = [x / scale for x in rows[r]]
+            for row in range(m):
+                if row != r and abs(rows[row][col]) > 1e-10:
+                    factor = rows[row][col]
+                    rows[row] = [rows[row][j] - factor * rows[r][j] for j in range(n)]
+            r += 1
+        return r
 
     def __repr__(self):
         return f"Matrix({self.rows})"
@@ -309,33 +331,9 @@ println("This is a neural network layer.")
 
 ```python
 def is_linearly_independent(vectors):
-    n = len(vectors)
-    dim = len(vectors[0].components)
-    mat = Matrix([v.components[:] for v in vectors])
-    rows = [row[:] for row in mat.rows]
-    rank = 0
-    for col in range(dim):
-        pivot = None
-        for row in range(rank, len(rows)):
-            if abs(rows[row][col]) > 1e-10:
-                pivot = row
-                break
-        if pivot is None:
-            continue
-        rows[rank], rows[pivot] = rows[pivot], rows[rank]
-        scale = rows[rank][col]
-        rows[rank] = [x / scale for x in rows[rank]]
-        for row in range(len(rows)):
-            if row != rank and abs(rows[row][col]) > 1e-10:
-                factor = rows[row][col]
-                rows[row] = [rows[row][j] - factor * rows[rank][j] for j in range(dim)]
-        rank += 1
-    return rank == n
-
-
-def project(a, b):
-    scalar = a.dot(b) / b.dot(b)
-    return Vector([scalar * x for x in b.components])
+    if not vectors:
+        return True
+    return Matrix([v.components for v in vectors]).rank() == len(vectors)
 
 
 def gram_schmidt(vectors):
@@ -343,8 +341,7 @@ def gram_schmidt(vectors):
     for v in vectors:
         w = v
         for u in orthonormal:
-            proj = project(w, u)
-            w = w - proj
+            w = w - w.project_onto(u)
         if w.magnitude() < 1e-10:
             continue
         orthonormal.append(w.normalize())
