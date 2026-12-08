@@ -5,7 +5,7 @@
 **Type:** Build
 **Languages:** Python, Node.js, Rust
 **Prerequisites:** None
-**Time:** ~45 minutes
+**Time:** ~75 minutes
 
 ## Learning Objectives
 
@@ -16,9 +16,9 @@
 
 ## The Problem
 
-You're about to learn AI engineering across 500+ lessons using Python, TypeScript, Rust, and Julia. If your environment is broken, every single lesson becomes a fight against tooling instead of learning.
+You are about to learn AI engineering across 500+ lessons using Python, TypeScript, Rust, and Julia. If your environment is broken, every single lesson becomes a fight against tooling instead of learning.
 
-Most people skip environment setup. Then they spend hours debugging import errors, version conflicts, and missing CUDA drivers. We're going to do this once, properly.
+Most people skip environment setup. Then they spend hours debugging import errors, version conflicts, and missing CUDA drivers. We are going to do this once, properly.
 
 ## The Concept
 
@@ -57,10 +57,11 @@ wsl --install -d Ubuntu-24.04
 
 ### Step 2: Python with uv
 
-We use `uv` — it's 10-100x faster than pip and handles virtual environments automatically.
+We use `uv`: it is 10-100x faster than pip and manages virtual environments automatically. Activate `.venv` before installing packages in every later lesson.
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
+source $HOME/.local/bin/env  # reload PATH in the current shell
 
 uv python install 3.12
 
@@ -96,9 +97,9 @@ npm install -g pnpm
 node -e "console.log('Node', process.version)"
 ```
 
-The fnm installer checks for `unzip` first and exits with `Not installing fnm due to missing dependencies.` when it is absent: on Linux it unpacks a zip archive, on macOS it installs through Homebrew. macOS ships `unzip`; Ubuntu, Debian, and WSL2 get it from the Step 1 apt line (`sudo apt install -y unzip` if you skipped that step).
+The fnm installer checks for `unzip` first and exits with `Not installing fnm due to missing dependencies.` when it is absent. On Linux it unpacks a zip archive, and on macOS it installs through Homebrew. macOS includes `unzip` by default. Ubuntu, Debian, and WSL2 get it from Step 1 (`sudo apt install -y unzip`).
 
-**macOS / Apple Silicon (M1/M2/M3/M4):** If the installer stops with `Error: Cannot install under Rosetta 2 in ARM default prefix (/opt/homebrew)`, your terminal is running under Rosetta 2 (`arch` prints `i386`) while Homebrew is a native arm64 build. Install fnm forcing arm64, wire it into your shell, then rerun the commands above from `fnm install 22`:
+**macOS / Apple Silicon (M1/M2/M3/M4):** If the installer stops with `Error: Cannot install under Rosetta 2 in ARM default prefix (/opt/homebrew)`, your terminal is running under Rosetta 2 (`arch` prints `i386`) while Homebrew is a native arm64 build. Install fnm forcing arm64, add it to your shell config, then rerun the commands above from `fnm install 22`:
 
 ```bash
 arch -arm64 brew install fnm
@@ -138,7 +139,7 @@ nvidia-smi
 uv pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu124
 ```
 
-**macOS / Apple Silicon (M1/M2/M3/M4):** There is no CUDA on a Mac — that's expected, not a failure. Do **not** pass `--index-url .../cuXXX` (those wheels are Linux/Windows only, so the install fails). Install the plain build, which includes Apple's MPS (Metal) GPU backend:
+**macOS / Apple Silicon (M1/M2/M3/M4):** There is no CUDA on a Mac. That is expected, not a failure. Do **not** pass `--index-url .../cuXXX` (those wheels are Linux/Windows only, so the install fails). Install the plain build, which includes Apple's MPS (Metal) GPU backend:
 
 ```bash
 uv pip install torch torchvision torchaudio
@@ -204,10 +205,10 @@ stack. Here is what you will use across the curriculum:
 
 | Language | Used In | Package Manager |
 |----------|---------|-----------------|
-| Python | Phases 1-12 (ML, DL, NLP, Vision, Audio, LLMs) | uv |
-| TypeScript | Phases 13-17 (Tools, Agents, Swarms, Infra) | pnpm |
-| Rust | Phases 12, 15-17 (Performance-critical systems) | cargo |
-| Julia | Phase 1 (Math foundations) | Pkg |
+| Python | Phases 0-19 (All phases, ML, DL, LLMs, Agents, Capstones) | uv |
+| TypeScript | Phases 0-3, 13-19 (Tools, Protocols, Agents, Swarms, Capstones) | pnpm |
+| Rust | Phases 0, 2-3, 12-19 (Performance-critical kernels and systems) | cargo |
+| Julia | Phases 1-3 (Math, ML, and deep learning foundations) | Pkg |
 
 ## Ship It
 
@@ -225,6 +226,6 @@ See `outputs/prompt-env-check.md` for a prompt that helps AI assistants diagnose
 
 **Exercise 1.** Run `python3 phases/00-setup-and-tooling/01-dev-environment/code/verify.py --route beginner` from the repository root and fix the first failed line before you look at the next one. The check is done when you run the script again and every required probe passes.
 
-**Exercise 2.** Make the environment with `uv venv` in the repository root, activate it, then install PyTorch with the command from Step 6 that matches your hardware. Run `python -c "import torch; print(torch.__version__)"` inside the environment; a version number means the install worked.
+**Exercise 2.** Make the environment with `uv venv` in the repository root, activate it, and install PyTorch with the command from Step 6 that matches your hardware. Run `python -c "import torch; print(torch.__version__)"` inside the environment. A version number means the install worked.
 
 **Exercise 3.** Use the four runtimes from the stack in The Concept: Python, TypeScript on Node.js, Rust, and Julia. Write one small file for each and run it with `python3`, `npx tsx` (Node.js cannot run a `.ts` file directly), `cargo run` or `rustc`, and `julia`. Each run must print your message and exit with code 0.
