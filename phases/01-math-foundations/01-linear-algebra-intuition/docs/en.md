@@ -82,6 +82,10 @@ a \cdot b &= a_1 \times b_1 + a_2 \times b_2 + \cdots + a_n \times b_n \\[4pt]
 
 This is literally how search engines, recommendation systems, and RAG work -- find vectors with high dot products.
 
+```figure
+cosine-similarity
+```
+
 ### Linear Independence
 
 Vectors are linearly independent if no vector in the set can be written as a combination of the others. If $v_1, v_2, v_3$ are independent, they span a 3D space. If one is a combination of the others, they only span a plane.
@@ -150,6 +154,10 @@ $\mathop{\mathrm{proj}}_b(a) = (3 \cdot 1 + 4 \cdot 0) / (1 \cdot 1 + 0 \cdot 0)
 
 The projection drops the y-component. This is dimensionality reduction in its simplest form -- throw away the directions you don't care about.
 
+```figure
+vector-projection
+```
+
 ### Gram-Schmidt Process
 
 Converting any set of independent vectors into an orthonormal basis. Orthonormal means every vector has length 1 and every pair is perpendicular.
@@ -178,10 +186,6 @@ This is how QR decomposition works internally. Q is the orthonormal basis, R cap
 - Solving linear systems (more stable than Gaussian elimination)
 - Computing eigenvalues (QR algorithm)
 - Least-squares regression (the standard numerical method)
-
-```figure
-eigen-directions
-```
 
 ## Build It
 
