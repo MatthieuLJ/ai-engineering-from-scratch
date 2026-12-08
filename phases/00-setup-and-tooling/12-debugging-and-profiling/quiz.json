@@ -2,38 +2,63 @@
   "questions": [
     {
       "stage": "pre",
-      "question": "What makes debugging AI/ML code fundamentally different from debugging a typical web application?",
-      "options": ["AI code always requires a GPU attached to debug it", "Standard tools like print statements don't work on AI code", "AI bugs often run silently and produce wrong results", "AI code is written in languages debuggers don't support"],
-      "correct": 2,
-      "explanation": "The worst AI bugs produce valid-looking output. A misconfigured training loop might run for hours without errors while the model learns nothing useful, unlike web apps that crash with stack traces."
+      "question": "Why are bugs in numerical and data pipelines often harder to spot than bugs in a typical web handler?",
+      "options": [
+        "Numerical code can only be executed and inspected on a remote GPU server",
+        "Silent broadcasts, NaN values, or leaked rows finish with exit code 0",
+        "Python disables exceptions and stack traces whenever NumPy is imported",
+        "Standard tools like logging and breakpoints cannot inspect array values"
+      ],
+      "correct": 1,
+      "explanation": "Many numerical and data bugs do not raise an exception. An unintended broadcast, a silent integer truncation, or train/test overlap runs to completion and prints plausible but invalid numbers."
     },
     {
       "stage": "pre",
-      "question": "What does a profiler measure?",
-      "options": ["How much time and memory each part of the code uses", "How many bugs exist in each module of the codebase", "Which lines of code the unit tests cover", "Whether each function returns the correct output"],
+      "question": "What is the main purpose of running cProfile and tracemalloc before optimizing a slow script?",
+      "options": [
+        "Measuring which functions and lines use the most CPU time and heap memory",
+        "Automatically rewriting pure-Python loops into compiled C array routines",
+        "Checking whether every module conforms to formatting and type-hint rules",
+        "Preventing pseudo-random number generators from repeating identical seeds"
+      ],
       "correct": 0,
-      "explanation": "Profilers measure resource consumption -- execution time per function, memory allocation, and GPU utilization -- helping you find bottlenecks and optimize performance."
+      "explanation": "Profilers measure where wall-clock time and memory allocations actually occur, frequently revealing that file parsing or an unexpected intermediate array dominates runtime."
     },
     {
       "stage": "post",
-      "question": "Your model achieves 99% accuracy on the test set. What AI-specific bug should you suspect first?",
-      "options": ["The batch size is too large for the dataset", "Data leakage between the training and test sets", "The learning rate is too high for the optimizer", "The model has too many parameters for the data"],
-      "correct": 1,
-      "explanation": "Suspiciously high accuracy often indicates data leakage -- overlap between training and test data, or features that contain the target label. Always check for train/test overlap."
-    },
-    {
-      "stage": "post",
-      "question": "What is the most common finding when profiling a training loop's time breakdown?",
-      "options": ["GPU memory allocation is the main bottleneck in each step", "The backward pass takes about 90% of each step's time", "Data loading takes longer than forward and backward combined", "Writing logs and checkpoints takes most of the time"],
+      "question": "In NumPy, what happens when you compute 'preds - targets' where preds has shape (1000, 1) and targets has shape (1000,)?",
+      "options": [
+        "NumPy raises a ValueError immediately because the two array ranks differ",
+        "NumPy flattens preds in place and returns a 1D array of shape (1000,)",
+        "NumPy broadcasts both arrays into a (1000, 1000) pairwise matrix",
+        "NumPy reduces both inputs and returns a single scalar mean difference"
+      ],
       "correct": 2,
-      "explanation": "Data loading often takes 60%+ of training time when num_workers=0 in the DataLoader. The fix is setting num_workers > 0 to load data in parallel with GPU computation."
+      "explanation": "A (1000, 1) column array combined with a (1000,) 1D array broadcasts across both axes into a (1000, 1000) matrix, silently computing pairwise differences and multiplying memory use by 1,000x."
     },
     {
       "stage": "post",
-      "question": "You see NaN loss at step 500. Which approach will help you find the root cause?",
-      "options": ["Run detect_nan on gradients and add breakpoint() where it fails", "Restart training from scratch with a different random seed", "Increase the batch size to smooth out noisy gradients", "Switch the optimizer from Adam to SGD to damp the updates"],
+      "question": "An evaluation script reports 99.8% test accuracy on a noisy dataset. Which pipeline check should you run first?",
+      "options": [
+        "Replace time.perf_counter() timers with full cProfile function tracing",
+        "Convert all feature arrays from 64-bit floats down to 32-bit integers",
+        "Remove file logging handlers so disk writes cannot slow evaluation",
+        "Verify that zero record IDs overlap between the train and test splits"
+      ],
+      "correct": 3,
+      "explanation": "Suspiciously high test performance on noisy data is a classic symptom of data leakage, such as duplicate or overlapping records appearing in both train and test splits."
+    },
+    {
+      "stage": "post",
+      "question": "An iterative 10,000-step numerical loop produces NaN outputs starting partway through the run. What is the fastest way to isolate the cause?",
+      "options": [
+        "Trigger a conditional breakpoint() when np.isnan() or np.isinf() first turns True",
+        "Print every element of every array across all 10,000 iterations to stdout",
+        "Overwrite any NaN entries with zeros after the final iteration completes",
+        "Re-run the script ten times with new seeds until the NaN stops appearing"
+      ],
       "correct": 0,
-      "explanation": "First identify WHERE the NaN originates by checking gradients for each parameter. A conditional breakpoint at the NaN step lets you inspect tensor values interactively. Common causes: learning rate too high, log(0), or division by zero."
+      "explanation": "Because NaN infects every downstream calculation once created, pausing execution at the exact first iteration where non-finite values appear lets you inspect the offending denominator or input."
     }
   ]
 }

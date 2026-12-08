@@ -20,7 +20,13 @@ When the user describes a problem, follow this process:
 
 2. Ask for the specific diagnostic output based on the category:
 
-   For **NaN loss**, ask the user to run:
+   For **Python/NumPy silent bugs** (broadcasting, NaN/Inf, dtype truncation, split leakage), ask the user to run:
+   ```python
+   print(f"shape={arr.shape}, dtype={arr.dtype}, nan={np.isnan(arr).sum()}, inf={np.isinf(arr).sum()}")
+   print(f"train/test overlap={len(set(train_ids) & set(test_ids))}")
+   ```
+
+   For **NaN loss** (PyTorch training, Phase 3+), ask the user to run:
    ```python
    for name, param in model.named_parameters():
        if param.grad is not None:
@@ -55,6 +61,8 @@ When the user describes a problem, follow this process:
 
 Common root causes and their fixes:
 
+- **Silent `(N, N)` broadcast**: Subtracting `(N, 1)` and `(N,)` broadcasts into `(N, N)`. Assert `a.shape == b.shape` explicitly.
+- **Silent integer truncation**: Writing floats into an `int64` array truncates toward zero. Pass `dtype=np.float64` or `np.float32` on creation.
 - **NaN after a few steps**: Learning rate too high. Reduce by 10x. Add gradient clipping.
 - **NaN immediately**: Log of zero or negative number in loss. Add epsilon: `torch.log(x + 1e-8)`.
 - **NaN in specific layer**: Check for division by zero. BatchNorm with batch_size=1 will NaN.
