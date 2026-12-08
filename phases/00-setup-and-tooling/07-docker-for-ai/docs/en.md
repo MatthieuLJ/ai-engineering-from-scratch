@@ -5,7 +5,7 @@
 **Type:** Build
 **Languages:** Docker
 **Prerequisites:** Phase 0, Lessons 01 and 03
-**Time:** ~60 minutes
+**Time:** ~75 minutes
 
 ## Learning Objectives
 
@@ -22,7 +22,7 @@ AI projects are dependency nightmares. A typical stack includes Python, PyTorch,
 
 ## The Concept
 
-Docker wraps your code, runtime, libraries, and system tools into an isolated unit called a container. Think of it as a lightweight virtual machine, except it shares the host OS kernel instead of running its own, so it starts in seconds instead of minutes.
+Docker wraps your code, runtime, libraries, and system tools into an isolated unit called a container. A container resembles a lightweight virtual machine, except it shares the host OS kernel. Sharing the kernel lets containers start in seconds instead of minutes.
 
 ```mermaid
 graph TD
@@ -45,7 +45,7 @@ graph TD
 
 2. **Model weights are large.** A 7B parameter model is 14 GB in fp16. You do not want to re-download it every time you rebuild. Docker volumes let you mount a models directory from the host.
 
-3. **Multi-service architectures are common.** A real AI application is not just a Python script. It is an inference server, a vector database for RAG, maybe a web frontend. Docker Compose orchestrates all of these with one command.
+3. **Multi-service architectures are common.** A real AI application is not just a Python script. It combines an inference server, a database, and often a web frontend. Docker Compose orchestrates all of these with one command.
 
 ### Key vocabulary
 
@@ -101,7 +101,7 @@ docker run hello-world
 
 ### Step 2: Install NVIDIA Container Toolkit (Linux with NVIDIA GPU)
 
-This lets Docker containers access your GPU. macOS and Windows (WSL2) users can skip this; Docker Desktop handles GPU passthrough differently on those platforms.
+This lets Docker containers access your GPU. On macOS and Windows (WSL2), skip this step because Docker Desktop handles GPU passthrough differently.
 
 ```bash
 distribution=$(. /etc/os-release;echo $ID$VERSION_ID)
@@ -216,7 +216,7 @@ docker build -t ai-dev -f phases/00-setup-and-tooling/07-docker-for-ai/code/Dock
 
 This takes a while the first time (downloading CUDA base image + PyTorch). Subsequent builds use cached layers.
 
-**macOS / Apple Silicon (M1/M2/M3/M4):** The `--platform=linux/amd64` on the `FROM` line is what makes this build succeed on a Mac. The CUDA base image also ships an arm64 variant and Docker Desktop picks it automatically on Apple Silicon, but PyTorch publishes its `cu124` wheels for x86_64 only, so the `pip install torch==2.6.0+cu124` layer fails with `No matching distribution found for torch==2.6.0+cu124`. Pinning the platform pulls the x86_64 image and runs it under emulation: the build is slower and the container has no GPU (there is no CUDA on a Mac either way). Drop `--gpus all` from the `docker run` commands below on a Mac. For GPU work on Apple Silicon, run the lessons natively with the MPS build from Lesson 01 and keep this image for x86_64 Linux hosts with an NVIDIA GPU.
+**macOS / Apple Silicon (M1/M2/M3/M4):** The `--platform=linux/amd64` flag on `FROM` makes this build succeed on a Mac. The CUDA base image publishes an arm64 build that Docker Desktop selects automatically on Apple Silicon. PyTorch publishes `cu124` wheels for x86_64 only, so an arm64 build fails on `torch==2.6.0+cu124`. Pinning `linux/amd64` runs the x86_64 image under emulation on CPU without GPU access. Drop `--gpus all` from `docker run` on a Mac, and run native MPS from Lesson 01 for Apple Silicon GPU work.
 
 Run it:
 
@@ -264,7 +264,7 @@ The model lives on your host filesystem. Rebuild the container as often as you w
 
 ### Step 6: Docker Compose for multi-service AI apps
 
-A real RAG application needs an inference server and a vector database. Docker Compose runs both with one command.
+Production AI apps often run an application container alongside a database service. Here Qdrant (a vector database covered in Phase 11) stands in as a second networked service started by Docker Compose.
 
 See `code/docker-compose.yml`:
 
@@ -310,15 +310,16 @@ cd phases/00-setup-and-tooling/07-docker-for-ai/code
 docker compose up -d
 ```
 
-Now your AI dev container can reach the vector database at `http://qdrant:6333` by service name. Docker Compose creates a shared network automatically.
+Now your AI dev container can reach the second service at `http://qdrant:6333` by service name. Docker Compose creates a shared network automatically.
 
-Test the connection from inside the AI container:
+Test the connection from inside the AI container using Python's standard library (no extra client package required):
 
 ```python
-from qdrant_client import QdrantClient
+import json
+import urllib.request
 
-client = QdrantClient(host="qdrant", port=6333)
-print(client.get_collections())
+with urllib.request.urlopen("http://qdrant:6333/collections") as resp:
+    print(json.loads(resp.read()))
 ```
 
 Stop everything:
@@ -359,14 +360,14 @@ docker logs -f <container_id>
 
 You now have a reproducible AI development environment. For the rest of this course:
 
-- Use `docker compose up` to start your dev environment and vector database together
+- Use `docker compose up` to start your dev environment and companion services together
 - Mount your code, models, and data as volumes so nothing is lost between rebuilds
 - When a lesson requires a new Python package, add it to the Dockerfile and rebuild
 - Share your Dockerfile with teammates. They get the exact same environment.
 
 ### No GPU?
 
-Remove the `--gpus all` flag and the NVIDIA deploy block. The container still works for CPU-based lessons. PyTorch detects the absence of CUDA and falls back to CPU automatically.
+Remove the `--gpus all` flag and the NVIDIA deploy block. The container still works for CPU-based lessons. PyTorch detects the absence of CUDA and uses CPU automatically.
 
 ## Exercises
 
@@ -379,16 +380,16 @@ Remove the `--gpus all` flag and the NVIDIA deploy block. The container still wo
 
 **Exercise 1.** Build with the `docker build -t ai-dev -f phases/00-setup-and-tooling/07-docker-for-ai/code/Dockerfile .` command from the lesson, then run the import inside `docker run --rm ai-dev`. On a Mac, leave out `--gpus all`, as the lesson explains. The container must print a version that starts with `2.6.0`.
 
-**Exercise 2.** Run `docker compose up -d` in the `code/` folder, then open a shell in the `ai-dev` service with `docker compose exec ai-dev bash`. Inside it, run `curl http://qdrant:6333/collections`; a JSON reply means the service name resolves on the compose network.
+**Exercise 2.** Run `docker compose up -d` in the `code/` folder, then open a shell in the `ai-dev` service with `docker compose exec ai-dev bash`. Inside it, run `curl http://qdrant:6333/collections`. A JSON reply confirms that the service name resolves on the compose network.
 
-**Exercise 3.** Add a `RUN pip install flask` line to the Dockerfile, rebuild, and start the server with `host="0.0.0.0"`, because a server bound to localhost inside the container is not reachable from outside. Open `http://localhost:5000` on your machine to confirm that the port mapping works.
+**Exercise 3.** Add `RUN pip install flask` to the Dockerfile, rebuild, and start the server with `host="0.0.0.0"`. A server bound to localhost inside a container is unreachable from the host. Open `http://localhost:5000` on your machine to confirm that port mapping works.
 
-**Exercise 4.** Run `docker images ai-dev` and write down the SIZE column. Change `devel` to `runtime` in the `FROM` line, build with a new tag, and compare the two sizes; the runtime image leaves out the compilers and headers.
+**Exercise 4.** Run `docker images ai-dev` and write down the SIZE column. Change `devel` to `runtime` in the `FROM` line, build with a new tag, and compare both sizes. The runtime image omits compilers and headers.
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
-|------|----------------|----------------------|
+| Term | What people say | What it means |
+|------|----------------|---------------|
 | Container | "Lightweight VM" | An isolated process using the host kernel, with its own filesystem and network |
 | Image layer | "Cached step" | Each Dockerfile instruction creates a layer. Unchanged layers are cached, so rebuilds are fast. |
 | NVIDIA Container Toolkit | "GPU in Docker" | A runtime hook that exposes host GPUs to containers via `--gpus` flag |
