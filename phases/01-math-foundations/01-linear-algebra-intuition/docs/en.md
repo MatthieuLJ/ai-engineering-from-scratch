@@ -16,15 +16,15 @@
 
 ## The Problem
 
-Open any ML paper. Within the first page, you'll see vectors, matrices, dot products, and transformations. Without linear algebra intuition, these are just symbols. With it, you can see what a neural network is actually doing -- moving points around in space.
+Open any ML paper. Within the first page, you will see vectors, matrices, dot products, and transformations. Without linear algebra intuition, these are just symbols. With it, you can see what a neural network is doing: moving points around in space.
 
-You don't need to be a mathematician. You need to see what these operations mean geometrically, then code them yourself.
+You do not need to be a mathematician. You need to see what these operations mean geometrically, then code them yourself.
 
 ## The Concept
 
 ### Vectors Are Points (and Directions)
 
-A vector is just a list of numbers. But those numbers mean something -- they're coordinates in space.
+A vector is a list of numbers. Those numbers have geometric meaning: they are coordinates in space.
 
 **2D vector [3, 2]:**
 
@@ -80,7 +80,7 @@ a \cdot b &= a_1 \times b_1 + a_2 \times b_2 + \cdots + a_n \times b_n \\[4pt]
 \end{aligned}
 ```
 
-This is literally how search engines, recommendation systems, and RAG work -- find vectors with high dot products.
+This is how search engines, recommendation systems, and RAG work: find vectors with high dot products.
 
 ```figure
 cosine-similarity
@@ -90,7 +90,7 @@ cosine-similarity
 
 Vectors are linearly independent if no vector in the set can be written as a combination of the others. If $v_1, v_2, v_3$ are independent, they span a 3D space. If one is a combination of the others, they only span a plane.
 
-Why it matters for AI: your feature matrix should have linearly independent columns. If two features are perfectly correlated (linearly dependent), the model cannot distinguish their effects. This causes multicollinearity in regression -- the weight matrix becomes unstable, and small input changes produce wild output swings.
+Why it matters for AI: your feature matrix should have linearly independent columns. If two features are perfectly correlated (linearly dependent), the model cannot distinguish their effects. This causes multicollinearity in regression: the weight matrix becomes unstable, and small input changes produce wild output swings.
 
 **Concrete example:**
 
@@ -100,9 +100,9 @@ v2 = [0, 1, 0]
 v3 = [2, 1, 0]   # v3 = 2*v1 + v2
 ```
 
-$v_1$ and $v_2$ are independent -- neither is a scalar multiple or combination of the other. But $v_3 = 2 v_1 + v_2$, so $\lbrace v_1, v_2, v_3 \rbrace$ is a dependent set. These three vectors all lie in the xy-plane. No matter how you combine them, you cannot reach [0, 0, 1]. You have three vectors but only two dimensions of freedom.
+$v_1$ and $v_2$ are independent because neither is a scalar multiple or combination of the other. Because $v_3 = 2 v_1 + v_2$, $\lbrace v_1, v_2, v_3 \rbrace$ is a dependent set. These three vectors all lie in the xy-plane. No matter how you combine them, you cannot reach [0, 0, 1]. You have three vectors and only two dimensions of freedom.
 
-In a dataset: if feature_3 = 2*feature_1 + feature_2, adding feature_3 gives the model zero new information. Worse, it makes the normal equations singular -- there is no unique solution for the weights.
+In a dataset: if feature_3 = 2*feature_1 + feature_2, adding feature_3 gives the model zero new information. Worse, it makes the normal equations singular, so there is no unique solution for the weights.
 
 ### Basis and Rank
 
@@ -117,7 +117,7 @@ Rank of a matrix = number of linearly independent columns = number of linearly i
 
 | Situation | Rank | What it means for ML |
 |-----------|------|---------------------|
-| Full rank $(\text{rank} = \min(m, n))$ | Maximum possible | With at least as many rows as columns (full column rank), the least-squares solution is unique. With fewer rows than columns, infinitely many solutions fit exactly. |
+| Full rank $(\text{rank} = \min(m, n))$ | Maximum possible | Full column rank ($m \ge n$) yields a unique least-squares solution. Fewer rows than columns ($m < n$) yields infinitely many exact fits. |
 | Rank deficient $(\text{rank} < \min(m, n))$ | Below maximum | Features are redundant. Infinitely many weight solutions. Regularization needed. |
 | Rank 1 | 1 | Every column is a scaled copy of one vector. All data lies on a line. |
 | Near rank-deficient (small singular values) | Numerically low | Matrix is ill-conditioned. Tiny input noise causes large output changes. Use SVD truncation or ridge regression. |
@@ -133,7 +133,7 @@ Projecting vector **a** onto vector **b** gives the component of **a** in the di
 The residual $(a - \mathop{\mathrm{proj}}_b(a))$ is perpendicular to $b$. This orthogonal decomposition is the foundation of least-squares fitting.
 
 Projection is everywhere in ML:
-- Linear regression minimizes the distance from observations to the column space -- the solution IS a projection
+- Linear regression minimizes the distance from observations to the column space: the solution is a projection
 - PCA projects data onto the directions of maximum variance
 - Attention in transformers computes projections of queries onto keys
 
@@ -150,9 +150,11 @@ graph LR
 
 **Example:** $a = [3, 4]$, $b = [1, 0]$
 
-$\mathop{\mathrm{proj}}_b(a) = (3 \cdot 1 + 4 \cdot 0) / (1 \cdot 1 + 0 \cdot 0) \cdot [1, 0] = 3 \cdot [1, 0] = [3, 0]$
+```math
+\mathop{\mathrm{proj}}_b(a) = \frac{3 \cdot 1 + 4 \cdot 0}{1 \cdot 1 + 0 \cdot 0} [1, 0] = 3 [1, 0] = [3, 0]
+```
 
-The projection drops the y-component. This is dimensionality reduction in its simplest form -- throw away the directions you don't care about.
+The projection drops the y-component. This is dimensionality reduction in its simplest form: discard the directions you do not need.
 
 ```figure
 vector-projection
@@ -363,7 +365,7 @@ print(f"u2 · u3 = {basis[1].dot(basis[2]):.6f}")
 
 ## Use It
 
-Now the same thing with NumPy -- what you'll actually use in practice:
+Now run the same operations in NumPy, which you use in practice:
 
 ```python
 import numpy as np
@@ -399,12 +401,12 @@ print(f"Q is orthogonal: {np.allclose(Q @ Q.T, np.eye(3))}")
 print(f"R is upper triangular: {np.allclose(R, np.triu(R))}")
 ```
 
-You just built from scratch what NumPy does in one line. Now you know what's happening under the hood.
+You built from scratch what NumPy computes in one line, so you can inspect every step internally.
 
 ## Ship It
 
 This lesson produces:
-- `outputs/prompt-linear-algebra-tutor.md` -- a prompt for AI assistants to teach linear algebra through geometric intuition
+- `outputs/prompt-linear-algebra-tutor.md`: a prompt for AI assistants to teach linear algebra through geometric intuition
 
 ## Connections
 
@@ -441,17 +443,17 @@ LoRA deserves special mention. It fine-tunes large language models by decomposin
 
 **Exercise 4.** Use `gram_schmidt` on three independent vectors, then compute `dot` for each pair and `magnitude` for each vector. Compare with a tolerance such as `1e-9`, because floating point does not give exact zeros.
 
-**Exercise 5.** Make the third row or column the sum of the first two, so one direction repeats. `rank()` must return 2, and the columns then span a plane through the origin.
+**Exercise 5.** Make the third row or column the sum of the first two so one direction repeats. Then `Matrix.rank()` returns 2, and the columns span a plane through the origin.
 
 **Exercise 6.** Compute the scale $\frac{a \cdot b}{b \cdot b}$ and multiply $b$ by it, or call `project_onto`. Check that the remainder $a$ minus the projection has a dot product of 0 with [1, 1, 1].
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
-|------|----------------|----------------------|
+| Term | What people say | What it means |
+|------|----------------|---------------|
 | Vector | "An arrow" | A list of numbers representing a point or direction in n-dimensional space |
 | Matrix | "A table of numbers" | A transformation that maps vectors from one space to another |
-| Dot product | "Multiply and sum" | A measure of how aligned two vectors are -- the core of similarity search |
+| Dot product | "Multiply and sum" | A measure of how aligned two vectors are, powering similarity search |
 | Embedding | "Some AI magic" | A vector that represents the meaning of something (word, image, user) |
 | Linear independence | "They don't overlap" | No vector in the set can be written as a combination of the others |
 | Rank | "How many dimensions" | The number of linearly independent columns (or rows) in a matrix |
