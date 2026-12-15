@@ -67,9 +67,9 @@ def negative_log_likelihood(labels, all_logits):
 
 
 def perplexity(avg_cross_entropy, base="e"):
-    if base == "e":
+    if base == "e" or base == math.e:
         return math.exp(avg_cross_entropy)
-    return 2 ** avg_cross_entropy
+    return base ** avg_cross_entropy
 
 
 def conditional_entropy(joint_probs, base=2):

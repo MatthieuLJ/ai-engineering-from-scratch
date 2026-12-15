@@ -290,60 +290,32 @@ print(f"KL divergence (good):     {kl_divergence(true_dist, good_model):.4f} bit
 print(f"KL divergence (bad):      {kl_divergence(true_dist, bad_model):.4f} bits")
 ```
 
-### Step 3: Cross-entropy as classification loss
+### Step 3: Cross-entropy loss and perplexity
+
+Using the numerically stable `log_softmax` pattern from Lesson 06 avoids taking `log` of a tiny probability:
 
 ```python
-def softmax(logits):
-    max_logit = max(logits)
-    exps = [math.exp(z - max_logit) for z in logits]
-    total = sum(exps)
-    return [e / total for e in exps]
+def log_softmax(logits):
+    m = max(logits)
+    shifted = [z - m for z in logits]
+    log_sum = math.log(sum(math.exp(s) for s in shifted))
+    return [s - log_sum for s in shifted]
 
 def cross_entropy_loss(true_class, logits):
-    probs = softmax(logits)
-    return -math.log(probs[true_class])
+    return -log_softmax(logits)[true_class]
+
+def perplexity(avg_cross_entropy, base="e"):
+    if base == "e" or base == math.e:
+        return math.exp(avg_cross_entropy)
+    return base ** avg_cross_entropy
 
 logits = [2.0, 1.0, 0.1]
 true_class = 0
-
-probs = softmax(logits)
 loss = cross_entropy_loss(true_class, logits)
-
-print(f"Logits:      {logits}")
-print(f"Softmax:     {[f'{p:.4f}' for p in probs]}")
-print(f"True class:  {true_class}")
-print(f"Loss:        {loss:.4f} nats")
-print(f"Perplexity:  {math.exp(loss):.2f}")
+print(f"Loss: {loss:.4f} nats, Perplexity: {perplexity(loss):.2f}")
 ```
 
-### Step 4: Cross-entropy equals negative log-likelihood
-
-```python
-import random
-
-random.seed(42)
-
-n_samples = 1000
-n_classes = 3
-true_labels = [random.randint(0, n_classes - 1) for _ in range(n_samples)]
-model_logits = [[random.gauss(0, 1) for _ in range(n_classes)] for _ in range(n_samples)]
-
-ce_loss = sum(
-    cross_entropy_loss(label, logits)
-    for label, logits in zip(true_labels, model_logits)
-) / n_samples
-
-nll = -sum(
-    math.log(softmax(logits)[label])
-    for label, logits in zip(true_labels, model_logits)
-) / n_samples
-
-print(f"Cross-entropy loss:      {ce_loss:.6f}")
-print(f"Negative log-likelihood: {nll:.6f}")
-print(f"Difference:              {abs(ce_loss - nll):.2e}")
-```
-
-### Step 5: Mutual information
+### Step 4: Mutual information
 
 ```python
 def mutual_information(joint_probs, base=2):
