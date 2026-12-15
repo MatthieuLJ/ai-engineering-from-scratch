@@ -116,8 +116,9 @@ class Tensor:
                 f"Cannot reshape {self.size} elements into shape {tuple(new_shape)}"
             )
 
+        src = self if self.is_contiguous() else self.contiguous()
         result = Tensor.__new__(Tensor)
-        result._data = self._data[:]
+        result._data = src._data[:]
         result._shape = tuple(new_shape)
         result._strides = self._compute_strides(result._shape)
         return result
@@ -141,6 +142,18 @@ class Tensor:
         new_shape.insert(dim, 1)
         return self.reshape(tuple(new_shape))
 
+    def is_contiguous(self):
+        return self._strides == self._compute_strides(self._shape)
+
+    def contiguous(self):
+        if self.is_contiguous():
+            return self
+        data = [
+            self._data[sum(i * s for i, s in zip(idx, self._strides))]
+            for idx in iterproduct(*(range(s) for s in self._shape))
+        ]
+        return Tensor(data, shape=self._shape)
+
     def transpose(self, dim0, dim1):
         perm = list(range(self.rank))
         perm[dim0], perm[dim1] = perm[dim1], perm[dim0]
@@ -150,21 +163,10 @@ class Tensor:
         if sorted(dims) != list(range(self.rank)):
             raise ValueError(f"Invalid permutation {dims} for rank {self.rank}")
 
-        new_shape = tuple(self._shape[d] for d in dims)
         result = Tensor.__new__(Tensor)
-        result._shape = new_shape
-        result._strides = self._compute_strides(new_shape)
-        result._data = [0] * self.size
-
-        old_strides = self._strides
-        for old_indices in iterproduct(*(range(s) for s in self._shape)):
-            new_indices = tuple(old_indices[d] for d in dims)
-            old_flat = sum(i * s for i, s in zip(old_indices, old_strides))
-            new_flat = sum(
-                i * s for i, s in zip(new_indices, result._strides)
-            )
-            result._data[new_flat] = self._data[old_flat]
-
+        result._data = self._data
+        result._shape = tuple(self._shape[d] for d in dims)
+        result._strides = tuple(self._strides[d] for d in dims)
         return result
 
     def flatten(self, start_dim=0, end_dim=-1):
@@ -178,18 +180,20 @@ class Tensor:
         return self.reshape(tuple(new_shape))
 
     def _elementwise_op(self, other, op):
+        src = self if self.is_contiguous() else self.contiguous()
         if isinstance(other, (int, float)):
-            result_data = [op(x, other) for x in self._data]
-            return Tensor(result_data, shape=self._shape)
+            result_data = [op(x, other) for x in src._data]
+            return Tensor(result_data, shape=src._shape)
         if not isinstance(other, Tensor):
             raise TypeError(f"Unsupported type {type(other)}")
-        if self._shape != other._shape:
+        if src._shape != other._shape:
             raise ValueError(
-                f"Shape mismatch: {self._shape} vs {other._shape}. "
-                "Use broadcast() first."
+                f"Shape mismatch: {src._shape} vs {other._shape}. "
+                "Use broadcast_to() first."
             )
-        result_data = [op(a, b) for a, b in zip(self._data, other._data)]
-        return Tensor(result_data, shape=self._shape)
+        other_src = other if other.is_contiguous() else other.contiguous()
+        result_data = [op(a, b) for a, b in zip(src._data, other_src._data)]
+        return Tensor(result_data, shape=src._shape)
 
     def __add__(self, other):
         return self._elementwise_op(other, lambda a, b: a + b)
@@ -230,22 +234,22 @@ class Tensor:
     def to_list(self):
         if self.rank == 0:
             return self._data[0]
-        return self._build_nested(self._data, self._shape, 0)
+        return self._build_nested(self._data, self._shape, self._strides, 0)
 
-    def _build_nested(self, data, shape, offset):
+    def _build_nested(self, data, shape, strides, offset):
         if len(shape) == 1:
-            return data[offset:offset + shape[0]]
-        result = []
-        stride = reduce(lambda a, b: a * b, shape[1:], 1)
-        for i in range(shape[0]):
-            result.append(self._build_nested(data, shape[1:], offset + i * stride))
-        return result
+            return [data[offset + i * strides[0]] for i in range(shape[0])]
+        return [
+            self._build_nested(data, shape[1:], strides[1:], offset + i * strides[0])
+            for i in range(shape[0])
+        ]
 
     def __repr__(self):
         return f"Tensor(shape={self._shape}, data={self.to_list()})"
 
     def to_numpy(self):
-        return np.array(self._data).reshape(self._shape)
+        src = self if self.is_contiguous() else self.contiguous()
+        return np.array(src._data).reshape(src._shape)
 
 
 def demo_basic_tensor():

@@ -62,7 +62,7 @@ PyTorch uses NCHW (channels-first). TensorFlow defaults to NHWC (channels-last).
 
 ### How memory layout works
 
-A 2D array in memory is a 1D sequence of bytes. **Strides** tell you how many elements to skip to move one step along each axis.
+A 2D array in memory is a 1D sequence of numbers. **Strides** tell you how many elements to skip to advance one step along each axis. For a `(2, 3)` row-major matrix `[a, b, c, d, e, f]` with strides `(3, 1)`, element `(i, j)` lives at flat index `i * 3 + j`: so `(1, 2)` is at `1 * 3 + 2 = 5` (`f`).
 
 ```mermaid
 graph LR
@@ -74,7 +74,7 @@ graph LR
     end
 ```
 
-Transpose does not move data. It swaps the strides, making the tensor **non-contiguous** -- the elements for a row are no longer adjacent in memory.
+Transpose does not move data. It swaps the strides from `(3, 1)` to `(1, 3)` while sharing the same buffer, making the tensor **non-contiguous** until you call `.contiguous()`.
 
 ### Broadcasting rules
 
@@ -177,13 +177,15 @@ Transpose swaps two axes. Permute reorders all axes. This is how you convert bet
 
 ```python
 mat = Tensor(list(range(6)), shape=(2, 3))
-tr = mat.transpose(0, 1)
+tr = mat.transpose(0, 1)           # zero-copy view: strides (1, 3)
+assert not tr.is_contiguous()
+tr_copy = tr.contiguous()          # packed row-major copy
 
 t4d = Tensor(list(range(24)), shape=(1, 2, 3, 4))
 perm = t4d.permute((0, 2, 3, 1))
 ```
 
-After transpose or permute, the tensor is non-contiguous in memory. In PyTorch, `view` fails on non-contiguous tensors -- use `reshape` or call `.contiguous()` first.
+After transpose or permute, the tensor shares its backing buffer with reordered strides. In PyTorch, `view` fails on non-contiguous tensors, so use `reshape` or call `.contiguous()` first.
 
 ### Step 4: Element-wise operations and reductions
 
