@@ -440,17 +440,15 @@ def compress_image_svd(image_matrix, k):
     compressed = U[:, :k] @ np.diag(S[:k]) @ Vt[:k, :]
     return compressed
 
-image = np.random.seed(42)
 rows, cols = 200, 300
-image = np.random.randn(rows, cols)
+X, Y = np.meshgrid(np.linspace(-3, 3, cols), np.linspace(-3, 3, rows))
+image = np.sin(X) * np.cos(Y) + 0.5 * np.sin(2 * X + Y) + 0.2 * np.cos(3 * Y)
 
-for k in [1, 5, 10, 20, 50]:
+for k in [1, 2, 5, 10, 20]:
     compressed = compress_image_svd(image, k)
     error = np.linalg.norm(image - compressed) / np.linalg.norm(image)
-    original_size = rows * cols
-    compressed_size = k * (rows + cols + 1)
-    ratio = compressed_size / original_size
-    print(f"k={k:>3d}  error={error:.4f}  storage={ratio:.1%}")
+    ratio = k * (rows + cols + 1) / (rows * cols)
+    print(f"k={k:>3d}  error={error:.6f}  storage={ratio:.1%}")
 ```
 
 ### Step 4: Noise reduction
