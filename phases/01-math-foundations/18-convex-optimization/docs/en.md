@@ -16,11 +16,11 @@
 
 ## The Problem
 
-Lesson 08 taught you gradient descent, momentum, and Adam. Those optimizers walk downhill on any surface. But they come with no guarantees. Gradient descent on a non-convex landscape might land in a bad local minimum, get stuck on a saddle point, or oscillate forever. You used it anyway because neural networks are non-convex and there is no alternative.
+Lesson 08 taught you gradient descent, momentum, and Adam. Those optimizers walk downhill on any loss function, but they come with no guarantees. On a non-convex loss, gradient descent can stall at a saddle point, hit a poor local minimum, or oscillate forever. You used it anyway because neural networks are non-convex and there is no alternative.
 
 But many problems in machine learning are convex. Linear regression, logistic regression, SVMs, LASSO, ridge regression. For these, something stronger exists: optimization with mathematical guarantees. A convex problem has no false valleys: every local minimum is a global minimum. For a smooth convex function that has a minimum, gradient descent with a suitable step size converges to it. No restarts needed. No learning rate schedules. No prayer.
 
-Understanding convexity does three things. First, it tells you when your problem is easy (convex) versus hard (non-convex). Second, it gives you faster tools like Newton's method for convex problems. Third, it explains concepts that appear throughout ML: regularization as a constraint, duality in SVMs, and why deep learning works despite violating every nice property convexity gives you.
+Understanding convexity does three things. First, it separates easy (convex) from hard (non-convex) problems. Second, it gives you faster tools like Newton's method. Third, it explains regularization constraints, SVM duality, and why deep learning works without convexity.
 
 ## The Concept
 
@@ -30,7 +30,7 @@ A set $S$ is convex if for any two points in $S$, the line segment between them 
 
 | Convex sets | Not convex |
 |---|---|
-| **Rectangle**: any two points inside can be connected by a line segment that stays inside | **Star/crescent shape**: a line between two interior points can pass outside the set |
+| **Rectangle**: every line segment between two interior points stays inside | **Star/crescent**: some interior segments exit the set |
 | **Triangle**: same property holds for all interior points | **Donut/annulus**: the hole means some line segments leave the set |
 | The line segment between any two points stays within the set | The line segment between some pairs of points exits the set |
 
@@ -49,7 +49,7 @@ Examples of non-convex sets:
 
 ### Convex functions
 
-A function $f$ is convex if its domain is a convex set and for any two points $x, y$ in its domain and any $t \in [0, 1]$:
+A function $f$ is convex if its domain is convex and for all $x, y$ in its domain and $t \in [0, 1]$:
 
 ```math
 f(tx + (1-t)y) \le t f(x) + (1-t) f(y)
@@ -59,9 +59,9 @@ Geometrically: the line segment between any two points on the graph lies above o
 
 | Property | Convex function | Non-convex function |
 |---|---|---|
-| **Line segment test** | The line between any two points on the graph lies **above or on** the curve | The line between some points on the graph dips **below** the curve |
+| **Line segment test** | Segment between two graph points lies **above or on** the curve | Segment between some points dips **below** the curve |
 | **Shape** | Single bowl/valley curving upward | Multiple peaks and valleys with mixed curvature |
-| **Local minima** | Every local minimum is the global minimum | Multiple local minima may exist at different heights |
+| **Local minima** | Every local minimum is the global minimum | Multiple local minima can exist at different heights |
 
 Common convex functions:
 - $f(x) = x^2$ (parabola)
@@ -112,7 +112,7 @@ Consequences:
 | SVM (hinge loss) | Yes | Maximum of linear functions |
 | LASSO (L1 regression) | Yes | Sum of convex functions is convex |
 | Ridge regression (L2) | Yes | Quadratic + quadratic = convex |
-| Neural network (any loss) | No | Nonlinear activations create non-convex landscape |
+| Neural network (any loss) | No | Nonlinear activations create non-convex loss |
 | k-means clustering | No | Discrete assignment step |
 | Matrix factorization | No | Product of unknowns |
 
@@ -201,7 +201,7 @@ At the solution, the gradient of $L$ is zero:
 \end{aligned}
 ```
 
-Geometric intuition: at the constrained minimum, the gradient of $f$ must be parallel to the gradient of the constraint $g$. If they were not parallel, you could move along the constraint surface and reduce $f$ further.
+Geometric intuition: at the constrained minimum, the gradient of $f$ must be parallel to the gradient of $g$. Otherwise, you could move along the constraint boundary and reduce $f$ further.
 
 ```mermaid
 graph LR
@@ -242,15 +242,15 @@ The KKT conditions (necessary for optimality):
 \end{aligned}
 ```
 
-Complementary slackness is the key insight: either the constraint is active ($g_i = 0$, the solution sits on the boundary) or the multiplier is zero (the constraint does not matter).
+Complementary slackness is the key insight. Either a constraint is active ($g_i = 0$, solution on the boundary) or its multiplier is zero.
 
 Worked example: minimize $f(x) = (x - 2)^2$ subject to $g(x) = x - c \le 0$. Stationarity gives $2(x - 2) + \lambda = 0$:
-- **Active constraint ($c = 1$):** the unconstrained minimum $x = 2$ violates $x \le 1$, so the solution hits the boundary $x^* = 1$ with $\lambda = 2 > 0$ ($\lambda g(x^*) = 2 \cdot 0 = 0$).
+- **Active constraint ($c = 1$):** $x = 2$ violates $x \le 1$, so $x^* = 1$ and $\lambda = 2 > 0$. Here $\lambda g(x^*) = 2 \cdot 0 = 0$.
 - **Inactive constraint ($c = 5$):** the unconstrained minimum $x^* = 2$ already satisfies $2 \le 5$, so $g(2) = -3 < 0$ forces $\lambda = 0$.
 
 ### Regularization as constrained optimization
 
-By Lagrange duality, minimizing $\text{Loss}(w)$ subject to $\lVert w \rVert_2^2 \le t$ (Ridge) or $\lVert w \rVert_1 \le t$ (LASSO) is equivalent to adding $\lambda \lVert w \rVert_2^2$ or $\lambda \lVert w \rVert_1$ directly to the loss. As Lesson 14 showed, the $L_1$ diamond has corners on the axes (producing sparse zero weights), while the smooth $L_2$ ball shrinks weights without zeroing them.
+By Lagrange duality, minimizing loss under $\lVert w \rVert_2^2 \le t$ (Ridge) matches adding $\lambda \lVert w \rVert_2^2$ to the loss. The same holds for $\lVert w \rVert_1 \le t$ (LASSO) and $\lambda \lVert w \rVert_1$. Lesson 14 showed that $L_1$ corners lie on the axes (sparse zeros), while the $L_2$ ball shrinks weights smoothly.
 
 ### Duality
 
@@ -413,7 +413,7 @@ print("L-BFGS-B weights:", np.round(result.x, 4))
 
 ## Exercises
 
-1. **Convexity gallery.** Test these functions for convexity using the checker: $f(x) = x^4$, $f(x) = \sin(x)$, $f(x,y) = x^2 + y^2$, $f(x,y) = xy$, $f(x) = \max(x, 0)$. Explain why each result makes sense.
+1. **Convexity gallery.** Test five functions with `check_convexity`: $x^4$, $\sin(x)$, $x^2 + y^2$, $xy$, and $\max(x, 0)$. Explain why each result makes sense.
 
 2. **Newton vs gradient descent race.** Run both methods on $f(x,y) = 50x^2 + y^2$ from the starting point $(10, 10)$. How many steps does each need to reach loss < 1e-10? What happens to gradient descent when the condition number (ratio of largest to smallest Hessian eigenvalue) increases?
 
@@ -425,15 +425,15 @@ print("L-BFGS-B weights:", np.round(result.x, 4))
 
 ### Hints
 
-**Exercise 1.** Predict each result before you run `check_convexity`: in one dimension, look at the sign of $f''(x)$; in two dimensions, look at the eigenvalues of the Hessian. For $f(x,y) = xy$, the Hessian has eigenvalues 1 and -1, so the checker must report that it is not convex.
+**Exercise 1.** Predict each result before running `check_convexity`. In 1D check the sign of $f''(x)$. In 2D check the Hessian eigenvalues. For $f(x,y) = xy$, the Hessian has eigenvalues 1 and -1, so it is not convex.
 
 **Exercise 2.** Call `optimize_gd` and `newtons_method` with the gradient and the Hessian of $f$. Newton's method solves a quadratic in one step. For gradient descent, the learning rate must be less than $2/100$ because of the $50x^2$ term, so the $y$ direction moves slowly. Repeat with $100x^2$ and count the steps again.
 
-**Exercise 3.** Use `lagrange_solve` with $g(x,y) = x + 2y - 4$. At the answer, check that $x + 2y = 4$ and that $\nabla f = (2(x-3), 2(y-3))$ is a multiple of $\nabla g = (1, 2)$.
+**Exercise 3.** Use `lagrange_solve` with $g(x,y) = x + 2y - 4$. Check that $x + 2y = 4$. Verify that $\nabla f = (2(x-3), 2(y-3))$ is a multiple of $\nabla g = (1, 2)$.
 
 **Exercise 4.** The unconstrained minimum (3, 2) is outside the diamond, so the answer is on its boundary. Use projected gradient descent: take a gradient step, then project back onto $\lvert x \rvert + \lvert y \rvert \le 1$. Check that the result satisfies the constraint with equality and compare it with `demo_regularization_geometry`.
 
-**Exercise 5.** Call `rosenbrock_hessian` at each point and pass the result to `hessian_eigenvalues_2d`. At (1, 1), both eigenvalues are positive and their ratio is very large, so the valley is narrow in one direction and flat in the other. Compare that ratio with the ratio at (-1, 1).
+**Exercise 5.** Call `rosenbrock_hessian` at each point and pass the result to `hessian_eigenvalues_2d`. At `(1, 1)`, both eigenvalues are positive with a huge ratio, showing a narrow valley. Compare that ratio with `(-1, 1)`.
 
 ## Key Terms
 
@@ -454,11 +454,11 @@ print("L-BFGS-B weights:", np.round(result.x, 4))
 | Strong duality | Primal and dual optimal values are equal. Holds for convex problems satisfying Slater's condition |
 | L-BFGS | Approximate second-order method that stores the last $m$ gradient differences instead of the full Hessian |
 | Saddle point | A point where the gradient is zero but it is a minimum in some directions and a maximum in others |
-| Overparameterization | Using more parameters than training examples. Smooths the loss landscape and reduces bad local minima |
+| Overparameterization | Using more parameters than training examples. Smooths the loss geometry and reduces bad local minima |
 
 ## Further Reading
 
 - [Boyd & Vandenberghe: Convex Optimization](https://web.stanford.edu/~boyd/cvxbook/) - the standard textbook, freely available online
 - [Bottou, Curtis, Nocedal: Optimization Methods for Large-Scale Machine Learning (2018)](https://arxiv.org/abs/1606.04838) - bridges convex optimization theory and deep learning practice
-- [Choromanska et al.: The Loss Surfaces of Multilayer Networks (2015)](https://arxiv.org/abs/1412.0233) - why non-convex neural network landscapes are not as bad as they seem
-- [Nocedal & Wright: Numerical Optimization](https://link.springer.com/book/10.1007/978-0-387-40065-5) - comprehensive reference for Newton's method, L-BFGS, and constrained optimization
+- [Choromanska et al. (2015): The Loss Surfaces of Multilayer Networks](https://arxiv.org/abs/1412.0233) - why non-convex neural network losses are easier to optimize than expected
+- [Nocedal & Wright: Numerical Optimization](https://link.springer.com/book/10.1007/978-0-387-40065-5) - reference for Newton's method, L-BFGS, and constrained optimization
