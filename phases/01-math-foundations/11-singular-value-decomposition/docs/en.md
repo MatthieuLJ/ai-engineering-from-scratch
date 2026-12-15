@@ -1,6 +1,6 @@
 # Singular Value Decomposition
 
-> Singular value decomposition (SVD) factors any matrix into three simpler ones: a rotation or reflection, a non-negative scaling along each axis, and a second rotation or reflection. It is the Swiss Army knife of linear algebra, and every matrix has one. In this lesson you implement SVD by power iteration, then use it for image compression, noise reduction, and the pseudoinverse.
+> Singular value decomposition (SVD) factors any matrix into a rotation, a non-negative scaling, and a second rotation. Every matrix has one. In this lesson you build SVD by power iteration and use it for compression, denoising, and the pseudoinverse.
 
 **Type:** Build
 **Languages:** Python, Julia
@@ -69,7 +69,7 @@ Each component of the SVD has a distinct geometric meaning.
 
 **Singular values (diagonal of $\Sigma$):** These are the scaling factors. The i-th singular value tells you how much the matrix stretches vectors along the i-th right singular vector. A singular value of zero means the matrix crushes that direction entirely.
 
-**Left singular vectors (columns of $U$):** These form an orthonormal basis for the output space ($\mathbb{R}^m$). The i-th left singular vector is the direction in output space where the i-th right singular vector lands (after scaling).
+**Left singular vectors (columns of $U$):** These form an orthonormal basis for the output space ($\mathbb{R}^m$). The i-th left singular vector is the output direction that the i-th right singular vector maps to after scaling.
 
 The relationship between them:
 
@@ -95,7 +95,7 @@ The full matrix is the sum of r such matrices, where r is the rank.
 
 This form is the foundation of low-rank approximation. Each term adds one layer of structure. The first term captures the single most important pattern. The second captures the next most important. And so on. Truncating this sum gives you the best possible approximation at any given rank.
 
-Concrete $2 \times 2$ example: for $A = \begin{bmatrix}3 & 2\\2 & 3\end{bmatrix}$, the singular values are $\sigma_1 = 5$ and $\sigma_2 = 1$, with $u_1 = v_1 = \frac{1}{\sqrt{2}}(1, 1)$ and $u_2 = v_2 = \frac{1}{\sqrt{2}}(1, -1)$. The rank-1 term $\sigma_1 u_1 v_1^T = \begin{bmatrix}2.5 & 2.5\\2.5 & 2.5\end{bmatrix}$ captures the main pattern, and adding $\sigma_2 u_2 v_2^T = \begin{bmatrix}0.5 & -0.5\\-0.5 & 0.5\end{bmatrix}$ recovers $A$ exactly.
+Concrete $2 \times 2$ example: take $A = \begin{bmatrix}3 & 2\\2 & 3\end{bmatrix}$. Its singular values are $\sigma_1 = 5$ and $\sigma_2 = 1$. Its unit singular vectors are $u_1 = v_1 = (1, 1)/\sqrt{2}$ and $u_2 = v_2 = (1, -1)/\sqrt{2}$. The rank-1 term $\sigma_1 u_1 v_1^T$ gives all `2.5` entries. Adding $\sigma_2 u_2 v_2^T$ (diagonal `+0.5`, off-diagonal `-0.5`) recovers $A$ exactly.
 
 ```math
 \begin{aligned}
@@ -242,7 +242,7 @@ LSA was one of the first successful methods for capturing semantic similarity fr
 
 ### SVD for noise reduction
 
-Noisy data concentrates signal in the top singular values while spreading noise across all of them. Truncating at the gap between large signal values ($\sigma_1, \dots, \sigma_k$) and the flat noise floor ($\sigma_{k+1}, \dots, \sigma_r$) recovers the clean signal.
+Noisy data concentrates signal in the top singular values while spreading noise across all of them. Truncate at the gap between large signal values and the flat noise floor to recover the clean signal.
 
 ```mermaid
 graph TD
@@ -337,7 +337,7 @@ This means everything you learned about dimensionality reduction in Lesson 10 is
 
 ### Step 1: SVD from scratch using power iteration
 
-Repeatedly multiplying a random vector by $A^T A$ amplifies the component along the largest eigenvector $v_1$ by $\sigma_1^2$ each step, so it dominates after normalization. Subtracting the rank-1 term $\sigma_1 u_1 v_1^T$ (deflation) removes that direction so the next pass finds $v_2$, and so on.
+Multiplying a random vector repeatedly by $A^T A$ amplifies the component along $v_1$ by $\sigma_1^2$ each step. After normalization, $v_1$ dominates. Subtracting $\sigma_1 u_1 v_1^T$ (deflation) removes that direction so the next pass finds $v_2$.
 
 ```python
 import numpy as np
@@ -492,7 +492,7 @@ This lesson produces:
 
 ### Hints
 
-**Exercise 1.** Compute $A^T A$, get its eigenvalues and eigenvectors with `np.linalg.eigh`, and sort them in descending order. The singular values are the square roots of the eigenvalues; check that $U \Sigma V^T$ rebuilds $A$ and compare the error with `svd_from_scratch` and `np.linalg.svd`.
+**Exercise 1.** Compute $A^T A$, get its eigenvalues and eigenvectors with `np.linalg.eigh`, and sort them in descending order. The singular values are the square roots of the eigenvalues. Check that $U \Sigma V^T$ rebuilds $A$ and compare the error with `svd_from_scratch` and `np.linalg.svd`.
 
 **Exercise 2.** Call `truncated_svd` for each rank, rebuild the image with `reconstruct`, and use `compression_ratio(m, n, k)` for the size. The relative error must fall as the rank grows, and the first rank where you see no clear blocks is the answer.
 
@@ -500,18 +500,18 @@ This lesson produces:
 
 **Exercise 4.** Give each topic a block of 5 terms with high counts for its documents, then add small noise. Print the singular values: the first 3 must be much larger than the 4th. Then color the 3D coordinates by topic and check that each topic forms one group.
 
-**Exercise 5.** Make the clean matrix as the product of a 50x3 and a 3x40 random matrix, then add noise for each $\sigma$. For each $k$, compare the rank $k$ reconstruction with the clean matrix; expect the best $k$ near 3 for low noise and smaller for high noise.
+**Exercise 5.** Make the clean matrix as the product of a 50x3 and a 3x40 random matrix, then add noise for each $\sigma$. Compare each rank-$k$ reconstruction with the clean matrix. Expect the best $k$ near 3 for low noise and smaller for high noise.
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
+| Term | What people say | What it means |
 |------|----------------|----------------------|
 | SVD | "Factor any matrix" | Decompose $A$ into $U \Sigma V^T$ where $U$ and $V$ are orthogonal and $\Sigma$ is diagonal with non-negative entries. Works for any matrix of any shape. |
 | Singular value | "How important this component is" | The $i$-th diagonal entry of $\Sigma$. Measures how much the matrix stretches along the i-th principal direction. Always non-negative, sorted in decreasing order. |
 | Left singular vector | "Output direction" | A column of $U$. The direction in output space that the $i$-th right singular vector maps to (after scaling by $\sigma_i$). |
 | Right singular vector | "Input direction" | A column of $V$. The direction in input space that the matrix maps to the $i$-th left singular vector (after scaling by $\sigma_i$). |
 | Truncated SVD | "Low-rank approximation" | Keep only the top $k$ singular values and their vectors. Produces the provably best $\text{rank-}k$ approximation to the original matrix (Eckart-Young theorem). |
-| Rank | "True dimensionality" | The number of non-zero singular values. Tells you how many independent directions the matrix actually uses. |
+| Rank | "True dimensionality" | The number of non-zero singular values. Tells you how many independent directions the matrix uses. |
 | Pseudoinverse | "Generalized inverse" | $V \Sigma^+ U^T$. Inverts non-zero singular values, leaves zeros as zeros. Solves least-squares problems for non-square or singular matrices. |
 | Condition number | "How sensitive to errors" | $\sigma_{\max} / \sigma_{\min}$. A large condition number means small input changes cause large output changes. SVD reveals this directly. |
 | Latent factor | "Hidden variable" | A dimension in the low-rank space discovered by SVD. In recommendations, a latent factor might correspond to genre preference. In NLP, it might correspond to a topic. |
