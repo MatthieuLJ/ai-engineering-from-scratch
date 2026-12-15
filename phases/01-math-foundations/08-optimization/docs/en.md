@@ -289,21 +289,16 @@ Expected output: Adam converges fastest. SGD with momentum follows a smoother pa
 
 ## Use It
 
-In practice, use PyTorch or JAX optimizers. They handle parameter groups, weight decay, gradient clipping, and GPU acceleration.
+For low- and medium-dimensional optimization, `scipy.optimize.minimize` provides quasi-Newton solvers like BFGS and L-BFGS-B that converge in dozens of steps:
 
 ```python
-import torch
+from scipy.optimize import minimize
 
-model = torch.nn.Linear(784, 10)
-
-sgd = torch.optim.SGD(model.parameters(), lr=0.01, momentum=0.9)
-adam = torch.optim.Adam(model.parameters(), lr=0.001)
-adamw = torch.optim.AdamW(model.parameters(), lr=0.001, weight_decay=0.01)
-
-scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(adam, T_max=100)
+result = minimize(rosenbrock, x0=[-1.0, 1.0], jac=rosenbrock_gradient, method="BFGS")
+print(f"BFGS -> x={result.x[0]:.6f}, y={result.x[1]:.6f}, steps={result.nit}, loss={result.fun:.2e}")
 ```
 
-Rules of thumb:
+For neural networks with millions of weights, you will use PyTorch's `SGD`, `Adam`, `AdamW`, and `CosineAnnealingLR` in Phase 3. Rules of thumb:
 
 - Start with Adam (lr=0.001). It works for most problems without tuning.
 - Switch to SGD with momentum (lr=0.01, momentum=0.9) when you need the best final accuracy and can afford more tuning.
