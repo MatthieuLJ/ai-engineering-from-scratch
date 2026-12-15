@@ -336,7 +336,9 @@ The recursive FFT requires power-of-2 length. Split into even and odd, recurse, 
 ```python
 def fft(x):
     N = len(x)
-    if N <= 1:
+    if N == 0:
+        return []
+    if N == 1:
         return [x[0] if isinstance(x[0], Complex) else Complex(x[0])]
     if N % 2 != 0:
         return dft(x)
@@ -352,13 +354,26 @@ def fft(x):
         result[k] = even[k] + t
         result[k + N // 2] = even[k] - t
     return result
+
+def ifft(X):
+    N = len(X)
+    if N == 0:
+        return []
+    conj_X = [xk.conjugate() for xk in X]
+    result = fft(conj_X)
+    return [Complex(r.real / N, -r.imag / N) for r in result]
 ```
 
-### Step 4: Spectral analysis helpers
+### Step 4: Spectral analysis, windowing, and FFT convolution
 
 ```python
 def power_spectrum(X):
     return [xk.real ** 2 + xk.imag ** 2 for xk in X]
+
+def hann_window(N):
+    if N <= 1:
+        return [1.0] * N
+    return [0.5 * (1 - math.cos(2 * math.pi * n / (N - 1))) for n in range(N)]
 
 def convolve_fft(x, h):
     N = len(x) + len(h) - 1
@@ -373,8 +388,7 @@ def convolve_fft(x, h):
     H = fft(h_padded)
 
     Y = [xk * hk for xk, hk in zip(X, H)]
-
-    y = idft(Y)
+    y = ifft(Y)
     return [y[n].real for n in range(N)]
 ```
 
@@ -405,20 +419,16 @@ windowed = signal * window
 spectrum = np.fft.fft(windowed)
 ```
 
-For convolution:
+For convolution and spectrograms:
 
 ```python
-from scipy.signal import fftconvolve
+from scipy.signal import fftconvolve, stft
 
-result = fftconvolve(signal, kernel, mode='full')
-```
+sample_rate = 256
+kernel = np.array([0.25, 0.5, 0.25])
+smoothed = fftconvolve(signal, kernel, mode="full")
 
-For spectrograms:
-
-```python
-from scipy.signal import stft
-
-frequencies, times, Zxx = stft(signal, fs=sample_rate, nperseg=256)
+frequencies, times, Zxx = stft(signal, fs=sample_rate, nperseg=64)
 spectrogram = np.abs(Zxx) ** 2
 ```
 

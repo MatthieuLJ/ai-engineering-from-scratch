@@ -123,10 +123,14 @@ def spectral_analysis(signal, sample_rate):
 
 
 def hann_window(N):
+    if N <= 1:
+        return [1.0] * N
     return [0.5 * (1 - math.cos(2 * math.pi * n / (N - 1))) for n in range(N)]
 
 
 def hamming_window(N):
+    if N <= 1:
+        return [1.0] * N
     return [0.54 - 0.46 * math.cos(2 * math.pi * n / (N - 1)) for n in range(N)]
 
 
