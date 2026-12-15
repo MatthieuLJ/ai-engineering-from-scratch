@@ -100,7 +100,18 @@ That is a 19% relative error from a single subtraction. In ML, this happens when
 - Subtract nearly equal log-probabilities
 - Compute finite-difference gradients with too-small epsilon
 
-The fix: rearrange formulas to avoid subtracting large, nearly equal numbers. For variance, use the Welford algorithm or center the data first. For log-probabilities, work in log-space throughout.
+The fix: rearrange formulas to avoid subtracting large, nearly equal numbers. For variance, Welford's online algorithm tracks a running mean and sum of squared deviations in one pass:
+
+```python
+mean, m2 = 0.0, 0.0
+for n, x in enumerate(values, start=1):
+    delta = x - mean
+    mean += delta / n
+    m2 += delta * (x - mean)
+variance = m2 / len(values)
+```
+
+Because `delta = x - mean` is small even when `x` is near `1e9`, Welford's algorithm never squares giant numbers. For log-probabilities, work in log-space throughout.
 
 ### Overflow and Underflow
 
@@ -160,6 +171,10 @@ Proof:
 ```
 
 Set `c = max(x)` and overflow is eliminated.
+
+```figure
+logsumexp-stability
+```
 
 This trick appears everywhere in ML:
 - Softmax normalization
@@ -389,10 +404,6 @@ Fix: use `torch.nn.functional.log_softmax()` which implements log-sum-exp intern
 **Bug: Training diverges after switching from float32 to float16.**
 Cause: float16 cannot represent gradient magnitudes below 6e-8 or activations above 65,504.
 Fix: use mixed precision with loss scaling (AMP), or use bfloat16 instead.
-
-```figure
-logsumexp-stability
-```
 
 ## Build It
 
