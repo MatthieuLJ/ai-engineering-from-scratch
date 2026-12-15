@@ -9,9 +9,9 @@
 
 ## Learning Objectives
 
-- Build a minimal autograd engine (Value class) that records operations and computes gradients via reverse-mode autodiff
+- Build a minimal autograd engine (`Value` class) that records operations and computes gradients via reverse-mode autodiff
 - Implement forward and backward passes through a computation graph using topological sort
-- Construct and train a multi-layer perceptron on XOR using only the from-scratch autograd engine
+- Optimize parameters of a composed nonlinear function using only the from-scratch autograd engine
 - Verify autodiff correctness using gradient checking against numerical finite differences
 
 ## The Problem
@@ -146,28 +146,7 @@ An autograd engine needs three things:
 2. **Graph recording.** Every operation records its inputs and the local gradient function.
 3. **Backward pass.** Topological sort the graph, then walk it in reverse, applying the chain rule at each node.
 
-This is exactly what PyTorch's `autograd` does. The `torch.Tensor` class wraps values, records operations when `requires_grad=True`, and computes gradients when you call `.backward()`.
-
-### How PyTorch Autograd Works Under the Hood
-
-When you write PyTorch code:
-
-```python
-x = torch.tensor(2.0, requires_grad=True)
-y = x ** 2 + 3 * x + 1
-y.backward()
-print(x.grad)  # 7.0 = 2*x + 3 = 2*2 + 3
-```
-
-PyTorch internally:
-
-1. Creates a `Tensor` node for `x` with `requires_grad=True`
-2. Every operation (`**`, `*`, `+`) creates a new node and records the backward function
-3. `y.backward()` triggers reverse-mode autodiff through the recorded graph
-4. Each node's `grad_fn` computes local gradients and passes them to parent nodes
-5. Gradients accumulate in `.grad` attributes via addition (not replacement)
-
-The graph is dynamic (define-by-run). A new graph is built on every forward pass. This is why PyTorch supports control flow (if/else, loops) inside models.
+This is the exact mechanism behind PyTorch's `autograd` (Phase 3, Lesson 11), which builds a dynamic computation graph on every forward pass and accumulates gradients when `.backward()` runs.
 
 ## Build It
 
@@ -310,80 +289,32 @@ The basic Value class handles addition, multiplication, and relu. A real autogra
 
 The clever part: `__sub__` and `__truediv__` are defined in terms of existing operations. They get correct gradients for free because the chain rule composes through the underlying add/mul/pow operations.
 
-### Step 5: Mini MLP from scratch
+### Step 5: Optimizing a composed nonlinear function with autodiff
 
-With a complete Value class, you can build a neural network. No PyTorch. No NumPy. Just Values and the chain rule.
-
-```python
-import random
-
-class Neuron:
-    def __init__(self, n_inputs):
-        self.w = [Value(random.uniform(-1, 1)) for _ in range(n_inputs)]
-        self.b = Value(0.0)
-
-    def __call__(self, x):
-        act = sum((wi * xi for wi, xi in zip(self.w, x)), self.b)
-        return act.tanh()
-
-    def parameters(self):
-        return self.w + [self.b]
-
-class Layer:
-    def __init__(self, n_inputs, n_outputs):
-        self.neurons = [Neuron(n_inputs) for _ in range(n_outputs)]
-
-    def __call__(self, x):
-        return [n(x) for n in self.neurons]
-
-    def parameters(self):
-        return [p for n in self.neurons for p in n.parameters()]
-
-class MLP:
-    def __init__(self, sizes):
-        self.layers = [Layer(sizes[i], sizes[i+1]) for i in range(len(sizes)-1)]
-
-    def __call__(self, x):
-        for layer in self.layers:
-            x = layer(x)
-        return x[0] if len(x) == 1 else x
-
-    def parameters(self):
-        return [p for layer in self.layers for p in layer.parameters()]
-```
-
-A `Neuron` computes `tanh(w1*x1 + w2*x2 + ... + b)`. A `Layer` is a list of neurons. An `MLP` stacks layers. Every weight is a `Value`, so calling `loss.backward()` propagates gradients to every parameter.
-
-**Training on XOR:**
+With a complete `Value` class, you can fit parameters of a composed nonlinear function by gradient descent without writing a single derivative formula by hand:
 
 ```python
-random.seed(42)
-model = MLP([2, 4, 1])  # 2 inputs, 4 hidden neurons, 1 output
+w1, b1 = Value(0.8), Value(-0.2)
+w2, b2 = Value(0.5), Value(0.1)
+xs = [-2.0, -1.0, 0.0, 1.0, 2.0]
+ys = [-0.9, -0.5, 0.1, 0.7, 0.95]
 
-xs = [[0, 0], [0, 1], [1, 0], [1, 1]]
-ys = [-1, 1, 1, -1]  # XOR pattern (using -1/1 for tanh)
+for step in range(120):
+    preds = [w2 * (w1 * x + b1).tanh() + b2 for x in xs]
+    loss = sum((p - y) ** 2 for p, y in zip(preds, ys)) / len(xs)
 
-for step in range(100):
-    preds = [model(x) for x in xs]
-    loss = sum((p - y) ** 2 for p, y in zip(preds, ys))
-
-    for p in model.parameters():
+    for p in (w1, b1, w2, b2):
         p.grad = 0.0
     loss.backward()
 
-    lr = 0.05
-    for p in model.parameters():
-        p.data -= lr * p.grad
+    for p in (w1, b1, w2, b2):
+        p.data -= 0.1 * p.grad
 
-    if step % 20 == 0:
-        print(f"step {step:3d}  loss = {loss.data:.4f}")
-
-print("\nPredictions after training:")
-for x, y in zip(xs, ys):
-    print(f"  input={x}  target={y:2d}  pred={model(x).data:6.3f}")
+    if step % 30 == 0 or step == 119:
+        print(f"step {step:3d}  loss={loss.data:.5f}")
 ```
 
-This is micrograd. A complete neural network training loop in pure Python with automatic differentiation. Every commercial deep learning framework does the same thing at massive scale.
+Zeroing `.grad` before each `loss.backward()` is required because gradients accumulate with `+=`. The full script [`code/autodiff.py`](../code/autodiff.py) extends this same `Value` engine into `Neuron`, `Layer`, and `MLP` classes to solve XOR, and in Phase 3 you will scale the same reverse-mode loop to multi-layer neural networks.
 
 ### Step 6: Gradient checking
 
