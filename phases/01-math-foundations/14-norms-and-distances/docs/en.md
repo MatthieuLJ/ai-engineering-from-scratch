@@ -102,13 +102,10 @@ L1 and L2 are special cases of the Lp norm:
 \lVert x \rVert_p = (|x_1|^p + |x_2|^p + \cdots + |x_n|^p)^{1/p}
 ```
 
-Different values of $p$ produce different shaped "unit balls" (the set of all points at distance at most 1 from the origin; the shapes below are their boundaries):
+Different values of $p$ produce different shaped "unit balls" (all points at distance at most 1 from the origin):
 
-```
-p=1:    Diamond shape      (corners on axes)
-p=2:    Circle/sphere      (the usual round ball)
-p=3:    Superellipse       (rounded square)
-p=inf:  Square/hypercube   (flat sides along axes)
+```figure
+norm-unit-balls
 ```
 
 ### L-infinity Norm (Chebyshev distance)
@@ -211,13 +208,13 @@ where $S$ is the covariance matrix of the data.
 Intuitively: Mahalanobis distance first decorrelates and normalizes the data (whitening), then computes L2 distance in that transformed space. If $S$ is the identity matrix (uncorrelated, unit variance features), Mahalanobis distance reduces to Euclidean distance.
 
 ```
-Example: height and weight are correlated.
-Someone 6'2" and 180 lbs is not unusual.
-Someone 5'0" and 180 lbs is unusual.
+Example: height and weight have covariance S = [[4, 3], [3, 4]],
+with S^(-1) = (1/7) * [[4, -3], [-3, 4]].
+Point A = (1, 1) (along correlation):   L2 = 1.41, d_M = sqrt(2/7) = 0.53
+Point B = (1, -1) (against correlation): L2 = 1.41, d_M = sqrt(14/7) = 1.41
 
-Euclidean distance might say they are equally far from the mean.
-Mahalanobis distance correctly identifies the second as an outlier
-because it accounts for the height-weight correlation.
+Both have identical L2 distance from the origin, but Mahalanobis flags B
+as nearly 3x farther because it breaks the feature correlation.
 ```
 
 When to use Mahalanobis distance:
@@ -320,10 +317,10 @@ Wasserstein distance measures the minimum "work" needed to transform one probabi
 W(P, Q) = \inf_{\gamma} \mathbb{E}[d(x, y)] \quad \text{(over all transport plans } \gamma\text{)}
 ```
 
-For 1D distributions, it simplifies to the integral of the absolute difference of the cumulative distribution functions:
+For 1D distributions, it simplifies to the integral (or discrete sum) of the absolute difference between cumulative distribution functions:
 
 ```math
-W_1(P, Q) = \int |\text{CDF}_P(x) - \text{CDF}_Q(x)| \, dx
+W_1(P, Q) = \sum_{i} |\text{CDF}_P(i) - \text{CDF}_Q(i)|
 ```
 
 Why Wasserstein matters:
@@ -428,23 +425,55 @@ Product quant.    Compress vectors, search       FAISS (memory-constrained)
 
 HNSW (Hierarchical Navigable Small World) is the dominant algorithm in modern vector databases. It builds a multi-layer graph where each node connects to its approximate nearest neighbors. Search starts at the top layer (sparse, long jumps) and descends to the bottom layer (dense, short jumps).
 
-```figure
-norm-unit-balls
-```
-
 ## Build It
 
-### Step 1: All norm and distance functions
+### Step 1: Core norms and distances from scratch
 
-See `code/distances.py` for the complete implementation. Every function is built from scratch using only basic Python math. The file `code/distances.ts` is a TypeScript port with the same functions and demos.
+```python
+import math
+import numpy as np
 
-### Step 2: Same data, different distances, different neighbors
+def l1_distance(a, b):
+    return sum(abs(x - y) for x, y in zip(a, b))
 
-The demo in `distances.py` creates a dataset, picks a query point, and shows how the nearest neighbor changes depending on the distance metric. The point that is "closest" under L1 may not be closest under L2 or cosine.
+def l2_distance(a, b):
+    return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
 
-### Step 3: Embedding similarity search
+def lp_distance(a, b, p):
+    return sum(abs(x - y) ** p for x, y in zip(a, b)) ** (1.0 / p)
 
-The code includes a mock embedding similarity search that finds the most similar "documents" to a query using cosine similarity vs L2 distance, showing that the rankings can differ.
+def linf_distance(a, b):
+    return max(abs(x - y) for x, y in zip(a, b))
+
+def cosine_distance(a, b):
+    dot = sum(x * y for x, y in zip(a, b))
+    na = math.sqrt(sum(x * x for x in a))
+    nb = math.sqrt(sum(y * y for y in b))
+    return 1.0 - dot / (na * nb)
+```
+
+### Step 2: Mahalanobis, Jaccard, and 1D Wasserstein
+
+```python
+def mahalanobis_distance(x, y, cov_inv):
+    diff = np.asarray(x) - np.asarray(y)
+    return float(np.sqrt(diff @ cov_inv @ diff))
+
+def jaccard_similarity(set_a, set_b):
+    return len(set_a & set_b) / len(set_a | set_b)
+
+def wasserstein_1d(p, q):
+    cdf_p, cdf_q, total = 0.0, 0.0, 0.0
+    for pi, qi in zip(p, q):
+        cdf_p += pi
+        cdf_q += qi
+        total += abs(cdf_p - cdf_q)
+    return total
+```
+
+### Step 3: Run the full comparison suite
+
+`code/distances.py` (and its TypeScript port `code/distances.ts`) runs all metrics on shared datasets, showing how L1, L2, L-infinity, and cosine select different nearest neighbors and change KNN predictions.
 
 ## Use It
 
