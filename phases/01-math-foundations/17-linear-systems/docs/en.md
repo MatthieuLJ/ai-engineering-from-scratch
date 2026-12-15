@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript
-**Prerequisites:** Phase 1, Lessons 01 (Linear Algebra Intuition), 02 (Vectors & Matrices), 03 (Matrix Transformations)
+**Prerequisites:** Phase 1, Lessons 01-04 (Linear Algebra, Calculus), 11 (Singular Value Decomposition)
 **Time:** ~120 minutes
 
 ## Learning Objectives
@@ -18,9 +18,9 @@
 
 Every time you train a linear regression, you solve a linear system. Every time you compute a least-squares fit, you solve a linear system. Every time a neural network layer computes `y = Wx + b`, it is evaluating one side of a linear system. When you add regularization, you modify the system. When you use Gaussian processes, you factor a matrix. When you invert a covariance matrix for Mahalanobis distance, you solve a linear system.
 
-The equation $Ax = b$ appears everywhere. $A$ is a matrix of known coefficients. $b$ is a vector of known outputs. $x$ is the vector of unknowns you want to find. In linear regression, $A$ is your data matrix, $b$ is your target vector, and $x$ is the weight vector. The entire model reduces to: find $x$ such that $Ax$ is as close to $b$ as possible.
+The equation $Ax = b$ appears everywhere. Here $A$ holds known coefficients, $b$ holds known outputs, and $x$ holds the unknowns. In linear regression, $A$ is your data matrix, $b$ is your target vector, and $x$ is the weight vector. The entire model reduces to finding $x$ such that $Ax$ is as close to $b$ as possible.
 
-This lesson builds every major method for solving that equation from scratch. You will understand why some methods are fast and others are stable, why some work only for square systems and others handle overdetermined ones, and why the condition number of your matrix determines whether your answer means anything at all.
+This lesson builds every major linear solver from scratch. You will see why some methods are fast and others are stable. You will also learn how matrix conditioning determines whether your solution is trustworthy.
 
 ## The Concept
 
@@ -164,11 +164,11 @@ With partial pivoting, you get $PA = LU$ where $P$ is a permutation matrix recor
 
 ### QR decomposition
 
-QR decomposition factors $A = QR$, where $Q$ has orthonormal columns ($Q^T Q = I$, built by Gram-Schmidt orthogonalization from Lesson 01) and $R$ is upper triangular. Solving $Ax = b$ reduces to $Rx = Q^T b$ followed by back substitution, which is far more stable than LU or normal equations for least-squares problems.
+QR decomposition factors $A = QR$, where $Q$ has orthonormal columns ($Q^T Q = I$, via Gram-Schmidt in Lesson 01) and $R$ is upper triangular. Solving $Ax = b$ becomes $Rx = Q^T b$ plus back substitution. This is more stable than LU or normal equations for least squares.
 
 ### Cholesky decomposition
 
-When $A$ is symmetric ($A = A^T$) and positive definite (all eigenvalues positive), you can factor it as $A = L L^T$ where $L$ is lower triangular. This is the Cholesky decomposition.
+When $A$ is symmetric ($A = A^T$) and positive definite, you can factor it as $A = L L^T$ with lower triangular $L$. This is the Cholesky decomposition.
 
 ```
 A = L @ L^T
@@ -206,7 +206,7 @@ The minimizer satisfies the normal equations:
 A^T A x = A^T b
 ```
 
-Derivation: expand $\lVert Ax - b \rVert^2 = (Ax - b)^T (Ax - b) = x^T A^T A x - 2 x^T A^T b + b^T b$. Take the gradient with respect to $x$, set it to zero: $2 A^T A x - 2 A^T b = 0$.
+Expanding $\lVert Ax - b \rVert^2$ gives $x^T A^T A x - 2 x^T A^T b + b^T b$. Setting its gradient with respect to $x$ to zero gives $2 A^T A x - 2 A^T b = 0$.
 
 ```
 Original system (overdetermined, 4 equations, 2 unknowns):
@@ -276,7 +276,7 @@ Rules of thumb:
 - $\kappa \approx 10^k$: you lose about $k$ digits of precision from your floating-point arithmetic.
 - $\kappa \approx 10^{16}$ (for float64): the solution is meaningless. The matrix is effectively singular.
 
-In ML, ill-conditioning happens when features are nearly collinear. Regularization (adding $\lambda I$) improves the condition number from $\sigma_{\max} / \sigma_{\min}$ to $(\sigma_{\max} + \lambda) / (\sigma_{\min} + \lambda)$.
+In ML, ill-conditioning happens when features are nearly collinear. Adding $\lambda I$ shrinks $\kappa$ to $(\sigma_{\max}+\lambda)/(\sigma_{\min}+\lambda)$.
 
 ```figure
 linear-system-conditioning
@@ -329,7 +329,7 @@ Every method in this lesson appears in production ML:
 
 **Linear regression.** The closed-form solution solves the normal equations $X^T X w = X^T y$. This is done via Cholesky (if $n$ is small) or QR (if numerical stability matters) or SVD (if the matrix might be rank-deficient).
 
-**Ridge regression.** Adds $\lambda I$ to $X^T X$. The regularized system $(X^T X + \lambda I) w = X^T y$ is always solvable via Cholesky because $X^T X + \lambda I$ is symmetric positive definite for $\lambda > 0$.
+**Ridge regression.** Adds $\lambda I$ to $X^T X$. When $\lambda > 0$, $(X^T X + \lambda I)$ is symmetric positive definite, so Cholesky solves it cleanly.
 
 **Gaussian processes.** The predictive mean requires solving $K \alpha = y$ where $K$ is the kernel matrix. Cholesky factorization of $K$ is the standard approach. The log marginal likelihood uses $\log \det(K) = 2 \sum \log(\mathop{\mathrm{diag}}(L))$.
 
@@ -535,13 +535,13 @@ This lesson produces:
 
 **Exercise 3.** Expect a condition number above $10^{9}$. Solve with `np.linalg.solve` and with `ridge_regression(A, b, 0.01)`, then compare `np.linalg.norm(x)` and the residual norm for each. Both residuals can be small, but the solution without regularization usually has very large entries.
 
-**Exercise 4.** Make a symmetric positive definite matrix with `B @ B.T + n * np.eye(n)`, so that every eigenvalue is positive. Add a counter to the loop in your copy of `conjugate_gradient`, then check that the final residual norm is below 1e-8 and that the count is at most 100.
+**Exercise 4.** Make a symmetric positive definite matrix with `B @ B.T + n * np.eye(n)`, so every eigenvalue is positive. Run `conjugate_gradient(A, b, tol=1e-8)`. Verify the final residual norm is below `1e-8` and the iteration count is at most 100.
 
 **Exercise 5.** Use the same `B @ B.T + n * np.eye(n)` matrices for all three solvers and time each solve with `time.perf_counter`, taking the best of several runs. Cholesky needs about half the arithmetic of LU, so the ratio is clearest at the larger sizes.
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
+| Term | What people say | What it means |
 |------|----------------|----------------------|
 | Linear system | "Solve for x" | A set of linear equations $Ax = b$. Finding $x$ means finding the input that produces output $b$ under transformation $A$. |
 | Gaussian elimination | "Row reduce" | Systematically zero out entries below the diagonal using row operations, producing an upper triangular system solvable by back substitution. $O(n^3)$. |
@@ -561,7 +561,7 @@ This lesson produces:
 
 ## Further Reading
 
-- [MIT 18.06: Linear Algebra](https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/) (Gilbert Strang) -- the definitive course on linear systems and matrix factorizations
-- [Numerical Linear Algebra](https://people.maths.ox.ac.uk/trefethen/text.html) (Trefethen & Bau) -- the standard reference for understanding numerical stability, conditioning, and why algorithms fail
-- [Matrix Computations](https://www.press.jhu.edu/books/title/10678/matrix-computations) (Golub & Van Loan) -- the encyclopedic reference for every matrix algorithm
-- [3Blue1Brown: Inverse Matrices](https://www.3blue1brown.com/lessons/inverse-matrices) -- visual intuition for what solving $Ax = b$ means geometrically
+- [MIT 18.06: Linear Algebra](https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/) (Gilbert Strang) - the definitive course on linear systems and matrix factorizations
+- [Numerical Linear Algebra](https://people.maths.ox.ac.uk/trefethen/text.html) (Trefethen & Bau) - the standard reference for understanding numerical stability, conditioning, and why algorithms fail
+- [Matrix Computations](https://www.press.jhu.edu/books/title/10678/matrix-computations) (Golub & Van Loan) - the encyclopedic reference for every matrix algorithm
+- [3Blue1Brown: Inverse Matrices](https://www.3blue1brown.com/lessons/inverse-matrices) - visual intuition for what solving $Ax = b$ means geometrically
