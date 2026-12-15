@@ -95,14 +95,12 @@ The full matrix is the sum of r such matrices, where r is the rank.
 
 This form is the foundation of low-rank approximation. Each term adds one layer of structure. The first term captures the single most important pattern. The second captures the next most important. And so on. Truncating this sum gives you the best possible approximation at any given rank.
 
+Concrete $2 \times 2$ example: for $A = \begin{bmatrix}3 & 2\\2 & 3\end{bmatrix}$, the singular values are $\sigma_1 = 5$ and $\sigma_2 = 1$, with $u_1 = v_1 = \frac{1}{\sqrt{2}}(1, 1)$ and $u_2 = v_2 = \frac{1}{\sqrt{2}}(1, -1)$. The rank-1 term $\sigma_1 u_1 v_1^T = \begin{bmatrix}2.5 & 2.5\\2.5 & 2.5\end{bmatrix}$ captures the main pattern, and adding $\sigma_2 u_2 v_2^T = \begin{bmatrix}0.5 & -0.5\\-0.5 & 0.5\end{bmatrix}$ recovers $A$ exactly.
+
 ```math
 \begin{aligned}
 \text{Rank-1 approx:} \quad & A_1 = \sigma_1 u_1 v_1^T \\
-& \text{(captures the dominant pattern)} \\[6pt]
-\text{Rank-2 approx:} \quad & A_2 = \sigma_1 u_1 v_1^T + \sigma_2 u_2 v_2^T \\
-& \text{(captures the two most important patterns)} \\[6pt]
-\text{Rank-}k\text{ approx:} \quad & A_k = \text{sum of top } k \text{ terms} \\
-& \text{(optimal by the Eckart-Young theorem)}
+\text{Rank-}k\text{ approx:} \quad & A_k = \sum_{i=1}^{k} \sigma_i u_i v_i^T \quad \text{(optimal by Eckart-Young)}
 \end{aligned}
 ```
 
@@ -137,21 +135,21 @@ This connection tells you three things:
 
 ### Truncated SVD: low-rank approximation
 
-The Eckart-Young-Mirsky theorem states that the best $\text{rank-}k$ approximation to $A$ (in both Frobenius and spectral norm) is obtained by keeping only the top $k$ singular values and their corresponding vectors:
+The Eckart-Young-Mirsky theorem states that the best rank-$k$ approximation to $A$ keeps the top $k$ singular values and vectors. Here the Frobenius norm measures total matrix size: $\|A\|_F = \sqrt{\sum A_{ij}^2} = \sqrt{\sum \sigma_i^2}$.
 
 ```math
 \begin{aligned}
-& A_k = U_k \cdot \Sigma_k \cdot V_k^T \\[6pt]
-& \text{where:} \\
-& \quad U_k \text{ is } m \times k \quad \text{(first } k \text{ columns of } U\text{)} \\
-& \quad \Sigma_k \text{ is } k \times k \quad \text{(top-left } k \times k \text{ block of } \Sigma\text{)} \\
-& \quad V_k \text{ is } n \times k \quad \text{(first } k \text{ columns of } V\text{)} \\[6pt]
-& \text{Approximation error} = \sigma_{k+1} \quad \text{(in spectral norm)} \\
-& \text{Approximation error} = \sqrt{\sigma_{k+1}^2 + \cdots + \sigma_r^2} \quad \text{(in Frobenius norm)}
+A_k &= U_k \cdot \Sigma_k \cdot V_k^T \\[4pt]
+\|A - A_k\|_2 &= \sigma_{k+1} \quad \text{(spectral norm error)} \\
+\|A - A_k\|_F &= \sqrt{\sigma_{k+1}^2 + \cdots + \sigma_r^2} \quad \text{(Frobenius norm error)}
 \end{aligned}
 ```
 
-This is not just "a good" approximation. It is provably the best possible approximation of rank $k$. No other $\text{rank-}k$ matrix is closer to $A$.
+This is not just "a good" approximation. It is provably the best possible approximation of rank $k$. No other rank-$k$ matrix is closer to $A$.
+
+```figure
+svd-rank-reconstruction
+```
 
 | Component | Relative magnitude | Kept in rank-3 approx? |
 |-----------|-------------------|------------------------|
@@ -355,17 +353,13 @@ In sklearn, PCA is implemented using SVD, not eigendecomposition.
 It is faster and more numerically stable.
 ```
 
-This means everything you learned about dimensionality reduction in Lesson 10 is SVD under the hood. PCA is the most common application of SVD in machine learning.
-
-```figure
-svd-rank-reconstruction
-```
+This means everything you learned about dimensionality reduction in Lesson 10 is SVD. PCA is the most common application of SVD in machine learning.
 
 ## Build It
 
 ### Step 1: SVD from scratch using power iteration
 
-The idea: to find the largest singular value and its vectors, use power iteration on $A^T A$ (or $A A^T$). Then deflate the matrix and repeat for the next singular value.
+Repeatedly multiplying a random vector by $A^T A$ amplifies the component along the largest eigenvector $v_1$ by $\sigma_1^2$ each step, so it dominates after normalization. Subtracting the rank-1 term $\sigma_1 u_1 v_1^T$ (deflation) removes that direction so the next pass finds $v_2$, and so on.
 
 ```python
 import numpy as np
