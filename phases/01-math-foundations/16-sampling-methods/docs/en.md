@@ -22,7 +22,7 @@ If it always picks the highest-probability token, every response is identical. D
 
 Sampling is not limited to text generation. Reinforcement learning estimates policy gradients by sampling trajectories. VAEs learn latent representations by sampling from learned distributions and backpropagating through the randomness. Diffusion models generate images by sampling noise and iteratively denoising. Monte Carlo methods estimate integrals that have no closed-form solution. MCMC algorithms explore high-dimensional posterior distributions that are impossible to enumerate.
 
-Every generative AI system is a sampling system. The sampling strategy determines the quality, diversity, and controllability of the output. This lesson builds every major sampling method from scratch, starting from uniform random numbers and ending with the techniques that power modern LLMs and generative models.
+Every generative AI system is a sampling system. The sampling strategy determines the quality, diversity, and controllability of the output. This lesson builds every major sampling method from scratch. You start from uniform random numbers and finish with the techniques powering modern LLMs and generative models.
 
 ## The Concept
 
@@ -30,7 +30,7 @@ Every generative AI system is a sampling system. The sampling strategy determine
 
 Sampling appears in four fundamental roles across AI and machine learning:
 
-**Generation.** Language models, diffusion models, and GANs all produce output by sampling. The sampling algorithm directly controls creativity, coherence, and diversity. Temperature, top-k, and nucleus sampling are the knobs that engineers turn daily.
+**Generation.** Language models, diffusion models, and GANs all produce output by sampling. The sampling algorithm directly controls creativity, coherence, and diversity. Temperature, top-k, and nucleus sampling are the parameters engineers tune daily.
 
 **Training.** Stochastic gradient descent samples mini-batches. Dropout samples neurons to deactivate. Data augmentation samples random transformations. Importance sampling reweights samples to reduce gradient variance in reinforcement learning (PPO, TRPO).
 
@@ -144,7 +144,7 @@ Estimator:
   E_p[f(x)] ~ (1/N) * sum(f(x_i) * w(x_i))    where x_i ~ q(x)
 ```
 
-This is essential in reinforcement learning (Phase 8), where trajectories collected under an old policy $\pi_{\text{old}}$ are reweighted by $\pi_{\text{new}}(a \mid s) / \pi_{\text{old}}(a \mid s)$ to evaluate a new policy.
+This is essential in reinforcement learning (Phase 8). Trajectories from an old policy are reweighted by $\pi_{\text{new}}/\pi_{\text{old}}$ to evaluate a new policy.
 
 The variance of the importance sampling estimator depends on how similar $q$ is to $p$. If $q$ is very different from $p$, a few samples get enormous weights and dominate the estimate. Self-normalized importance sampling divides by the sum of weights to reduce this problem:
 
@@ -212,12 +212,12 @@ Metropolis-Hastings algorithm:
 
 For symmetric proposals $(q(x' \mid x) = q(x \mid x'))$, the ratio simplifies to $p(x')/p(x)$. This is the original Metropolis algorithm.
 
-**Why it works.** A Markov chain moves from state $x$ to $x'$ depending only on $x$ (covered formally in Lesson 22). The acceptance rule enforces **detailed balance**: the probability flow from $x$ to $x'$ equals the flow from $x'$ back to $x$, so $p(x)$ remains stable once reached.
+**Why it works.** A Markov chain moves from state $x$ to $x'$ depending only on $x$ (covered formally in Lesson 22). The acceptance rule enforces **detailed balance**. Probability flow from $x$ to $x'$ equals flow from $x'$ back to $x$, keeping $p(x)$ stable.
 
 **Practical considerations:**
 - Burn-in: discard early samples before the chain reaches equilibrium
 - Thinning: keep every $k$-th sample to reduce autocorrelation
-- Proposal scale: too small and the chain moves slowly (high acceptance, slow exploration); too large and most proposals are rejected (low acceptance, stuck in place)
+- Proposal scale: too small moves slowly, while too large rejects most proposals and stalls the chain
 - The optimal acceptance rate for a Gaussian proposal in high dimensions is approximately 0.234
 
 ### Gibbs Sampling
@@ -337,7 +337,7 @@ You cannot backpropagate directly through $z \sim \mathcal{N}(\mu, \sigma^2)$ be
 \epsilon \sim \mathcal{N}(0, 1), \qquad z = \mu + \sigma \epsilon
 ```
 
-Now $z$ has the same distribution $\mathcal{N}(\mu, \sigma^2)$, and gradients flow cleanly: $\partial z / \partial \mu = 1$ and $\partial z / \partial \sigma = \epsilon$. You will use this trick to train VAEs and diffusion models in Phase 9.
+Now $z$ has the same distribution $\mathcal{N}(\mu, \sigma^2)$. Its derivatives are $\partial z / \partial \mu = 1$ and $\partial z / \partial \sigma = \epsilon$. You will use this trick to train VAEs and diffusion models in Phase 9.
 
 ### Gumbel-Softmax (Differentiable Categorical Sampling)
 
@@ -366,7 +366,7 @@ tau (temperature) controls the approximation:
   tau = 1.0: soft approximation
 ```
 
-Gumbel-Softmax produces a continuous relaxation of a discrete sample. The output is a probability vector (soft one-hot) instead of a hard one-hot. Gradients flow through the softmax. During the forward pass in training, you can use the "straight-through" estimator: use the hard argmax for the forward pass but the soft Gumbel-Softmax gradients for the backward pass.
+Gumbel-Softmax produces a continuous relaxation of a discrete sample. The output is a probability vector (soft one-hot) instead of a hard one-hot. Gradients flow through the softmax. You can also use a "straight-through" estimator: hard argmax on the forward pass, soft Gumbel-Softmax gradients on the backward pass.
 
 **Applications:**
 - Discrete latent variables in VAEs
@@ -621,25 +621,25 @@ You built these from scratch. Now you know what the library calls are doing.
 
 3. Estimate the integral of $\sin(x)$ from 0 to $\pi$ using Monte Carlo with 1,000, 10,000, and 100,000 samples. Compare the error at each level. Verify that the error scales as $O(1/\sqrt{N})$.
 
-4. Implement Metropolis-Hastings to sample from a 2D distribution $p(x, y)$ proportional to $\exp(-(x^2 y^2 + x^2 + y^2 - 8x - 8y) / 2)$. Plot the samples and the chain trajectory. Experiment with different proposal standard deviations.
+4. Sample with Metropolis-Hastings from $p(x, y) \propto \exp(-(x^2 y^2 + x^2 + y^2 - 8x - 8y)/2)$. Plot the samples and trajectory across different proposal scales.
 
-5. Build a complete text generation demo: given a vocabulary of 10 words with logits, generate sequences of 20 tokens using (a) greedy, (b) temperature=0.7, (c) top-k=3, (d) top-p=0.9. Compare the diversity of outputs across 5 runs.
+5. Build a text generation demo over 10 words with fixed logits. Generate 20-token sequences using greedy, `temperature=0.7`, `top-k=3`, and `top-p=0.9`, then compare diversity across 5 runs.
 
 ### Hints
 
-**Exercise 1.** Solve $u = F(x)$ for $x$, which gives $x = \tan(\pi(u - 0.5))$. Check that the sample median is close to 0 and that about 6% of the samples have $\lvert x \rvert > 10$, which is $1 - (2/\pi)\arctan(10)$.
+**Exercise 1.** Solve $u = F(x)$ for $x$, which gives $x = \tan(\pi(u - 0.5))$. Check that the sample median is near 0. About 6% of samples should satisfy $\lvert x \rvert > 10$.
 
 **Exercise 2.** The Beta(2, 5) density is $30x(1-x)^4$. Find its largest value at the mode $x = 1/5$ and use that value as $M$ in `rejection_sample`. The theoretical acceptance rate is $1/M$, so compare it with the fraction of proposals that you accept.
 
 **Exercise 3.** The exact value is 2. Call `monte_carlo_integral(math.sin, 0, math.pi, n)` for each $n$ and repeat each run with several seeds. When $n$ grows by a factor of 10, the average error should fall by about $\sqrt{10} \approx 3.2$.
 
-**Exercise 4.** Write the log of the target, which is $-(x^2 y^2 + x^2 + y^2 - 8x - 8y)/2$, and pass it to `metropolis_hastings_2d`. Record the acceptance rate for each proposal standard deviation: a very small value accepts almost every step but moves slowly, and a very large value rejects almost every step.
+**Exercise 4.** Pass the log target $-(x^2 y^2 + x^2 + y^2 - 8x - 8y)/2$ to `metropolis_hastings_2d`. Record acceptance rates for each proposal scale. Very small scales accept nearly every step but crawl, while very large scales reject almost every step.
 
 **Exercise 5.** Greedy decoding takes the index of the largest logit at each step. Use `temperature_sample`, `top_k_sample`, and `top_p_sample` for the other three methods. Greedy must give the same sequence in all 5 runs, so count the distinct sequences for each method to measure diversity.
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
+| Term | What people say | What it means |
 |------|----------------|----------------------|
 | Sampling | "Drawing random values" | Generating values according to a probability distribution. The mechanism behind all generative AI |
 | Uniform distribution | "All equally likely" | Every value in $[a, b]$ has equal probability density $1/(b-a)$. The starting point for all sampling methods |
@@ -650,7 +650,7 @@ You built these from scratch. Now you know what the library calls are doing.
 | MCMC | "Random walk that converges" | Construct a Markov chain whose stationary distribution is the target. Metropolis-Hastings is the foundational algorithm |
 | Metropolis-Hastings | "Accept uphill, sometimes downhill" | Propose moves, accept based on density ratio. Detailed balance ensures convergence to target distribution |
 | Gibbs sampling | "One variable at a time" | Update each variable from its conditional distribution holding others fixed. 100% acceptance rate |
-| Temperature | "Confidence knob" | Divides logits by $T$ before softmax. $T<1$ sharpens (more confident), $T>1$ flattens (more diverse) |
+| Temperature | "Confidence setting" | Divides logits by $T$ before softmax. $T<1$ sharpens (more confident), $T>1$ flattens (more diverse) |
 | Top-k sampling | "Keep the k best" | Zero out all but the $k$ highest-probability tokens, renormalize, sample. Fixed candidate set size |
 | Nucleus sampling (top-p) | "Keep the probable ones" | Keep the smallest set of tokens whose cumulative probability exceeds $p$. Adaptive candidate set size |
 | Reparameterization trick | "Move randomness outside" | Write $z = \mu + \sigma \epsilon$ where $\epsilon \sim \mathcal{N}(0,1)$. Makes sampling differentiable. Essential for VAE training |
