@@ -83,13 +83,27 @@ D[i][j] &= 0 \quad \text{for } i \ne j
 \end{aligned}
 ```
 
-For the triangle example: $D = \mathop{\mathrm{diag}}(2, 2, 2)$ because every node connects to two others.
+For the triangle example: $D = \mathop{\mathrm{diag}}(2, 2, 2)$ because every node connects to two others. In any undirected graph, every edge adds 1 to two endpoints, giving the **handshaking lemma**: $\sum_v \deg(v) = 2|E|$.
 
 Degree tells you about node importance. High degree = hub node. The degree distribution of a network reveals its structure. Social networks follow power laws (few hubs, many leaf nodes). Random graphs have Poisson-distributed degrees.
 
+```figure
+graph-degree-distribution
+```
+
 ### BFS and DFS
 
-The two fundamental graph traversal algorithms. You need both.
+Consider a 4-node diamond graph with edges `(0, 1)`, `(0, 2)`, `(1, 3)`, and `(2, 3)`:
+
+```
+    1
+   / \
+  0   3
+   \ /
+    2
+```
+
+The two fundamental graph traversal algorithms explore it in different orders.
 
 **Breadth-First Search (BFS):** Explore all neighbors first, then neighbors' neighbors. Uses a queue (FIFO).
 
@@ -149,7 +163,7 @@ The Laplacian has remarkable properties:
 
 3. **The smallest non-zero eigenvalue (Fiedler value) measures connectivity.** A large Fiedler value means the graph is well-connected. A small Fiedler value means the graph has a weak point -- a bottleneck.
 
-4. **The eigenvector of the Fiedler value (Fiedler vector) reveals the best split.** Nodes with positive values go in one group, nodes with negative values go in the other. This is spectral clustering.
+4. **The eigenvector of the Fiedler value (Fiedler vector) reveals the best split.** Nodes with positive values go in one group, nodes with negative values go in the other. For the 4-node path `0 - 1 - 2 - 3`, the Fiedler vector is `[-0.65, -0.27, +0.27, +0.65]`, splitting `{0, 1}` from `{2, 3}` right across the middle bridge `(1, 2)`.
 
 ```mermaid
 graph TD
@@ -239,10 +253,6 @@ graph LR
 | Eigenvalues of L | Community detection, graph partitioning |
 | Spectral clustering | Unsupervised node grouping |
 | PageRank | Node importance, web search |
-
-```figure
-graph-degree-distribution
-```
 
 ## Build It
 
