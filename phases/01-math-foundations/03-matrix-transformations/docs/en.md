@@ -166,6 +166,10 @@ Composed: `R @ S = [[0, -0.5], [2, 0]]`
 
 Different results. Matrix multiplication is not commutative.
 
+```figure
+matrix-transform
+```
+
 ### Eigenvalues and eigenvectors
 
 Most vectors change direction when a matrix hits them. Eigenvectors are special: the matrix only scales them, never rotates them. The scaling factor is the eigenvalue.
@@ -187,6 +191,10 @@ Eigenvector [1, -1] with eigenvalue 1:
 ```
 
 The matrix stretches space by 3x along [1, 1] and keeps [1, -1] unchanged. Every other direction is a mix of these two.
+
+```figure
+eigen-directions
+```
 
 ### Eigendecomposition
 
@@ -224,10 +232,6 @@ det = -1:  area preserved but orientation flipped (reflection)
 | det(Scale sx, sy) | = sx * sy
 | det(Shear) | = 1           (area preserved)
 | det(Reflection) | = -1     (orientation flipped)
-```
-
-```figure
-matrix-transform
 ```
 
 ## Build It
