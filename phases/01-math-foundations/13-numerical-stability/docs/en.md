@@ -18,7 +18,7 @@
 
 Your model trains for three hours, then the loss becomes NaN. You add a print statement. The logits are fine at step 9,000. At step 9,001 they are `inf`. By step 9,002 every gradient is `nan` and training is dead.
 
-Or: your model trains to completion but accuracy is 2% worse than the paper claims. You check everything. Architecture matches. Hyperparameters match. Data matches. The problem is that the paper used float32 and you used float16 without the right scaling. Thirty-two bits of accumulated rounding error quietly ate your accuracy.
+Or: your model trains to completion but accuracy is 2% worse than the paper claims. You check everything. Architecture matches. Hyperparameters match. Data matches. The problem is that the paper used float32 and you used float16 without the right scaling. Accumulated rounding error silently ate your accuracy.
 
 Or: you implement cross-entropy loss from scratch. It works on small logits. When logits exceed 100, it returns `inf`. The softmax overflowed because `exp(100)` is larger than float32 can represent. Every ML framework handles this with a two-line trick. You did not know the trick existed.
 
@@ -96,7 +96,7 @@ Relative error: 19.2%
 
 That is a 19% relative error from a single subtraction. In ML, this happens whenever you:
 
-- Compute variance of data with a large mean: $\mathbb{E}[x^2] - \mathbb{E}[x]^2$ when $\mathbb{E}[x]$ is large
+- Compute variance via $\mathbb{E}[x^2] - \mathbb{E}[x]^2$ when the mean is large
 - Subtract nearly equal log-probabilities
 - Compute finite-difference gradients with too-small epsilon
 
@@ -263,7 +263,7 @@ The centered difference formula:
 \frac{df}{dx} \approx \frac{f(x + h) - f(x - h)}{2h}
 ```
 
-This is $O(h^2)$ accurate, much better than the forward difference $(f(x+h) - f(x)) / h$ which is only $O(h)$.
+This is $O(h^2)$ accurate. The forward difference $(f(x+h) - f(x)) / h$ is only $O(h)$.
 
 Choosing $h$: too large and the approximation is wrong. Too small and catastrophic cancellation destroys the answer. `h = 1e-5` to `1e-7` is typical.
 
@@ -290,7 +290,7 @@ float16:   [1 sign] [5 exponent]  [10 mantissa]   max ~65,504,    min normal ~6.
 bfloat16:  [1 sign] [8 exponent]  [7 mantissa]    max ~3.4e38,    same range as float32
 ```
 
-In pure float16, small gradients below ~6e-8 underflow to zero and activations above 65,504 overflow to `inf`. **Loss scaling** fixes underflow: multiply the loss by a constant (such as 1024) before backprop so gradients stay representable in float16, then divide by the same constant before updating float32 master weights.
+In pure float16, gradients below ~6e-8 underflow to zero and activations above 65,504 overflow. Loss scaling multiplies the loss by a constant (such as 1024) before backprop. You then divide the gradients by that constant before updating float32 master weights.
 
 Because bfloat16 keeps float32's 8-bit exponent, it handles large spikes and tiny gradients without loss scaling. Converting float32 to bfloat16 simply drops the bottom 16 mantissa bits.
 
@@ -489,11 +489,11 @@ These stable implementations reappear in Phase 3 when building the training loop
 
 ## Exercises
 
-1. **Catastrophic cancellation.** Compute the variance of [1000000.0, 1000001.0, 1000002.0] using the naive formula $\mathbb{E}[x^2] - \mathbb{E}[x]^2$ in float32. Then compute it using Welford's online algorithm. Compare the errors against the true variance (0.6667).
+1. **Catastrophic cancellation.** Compute the variance of `[1000000.0, 1000001.0, 1000002.0]` in float32 using $\mathbb{E}[x^2] - \mathbb{E}[x]^2$. Then compute it with Welford's algorithm and compare against `0.6667`.
 
 2. **Precision hunt.** Find the smallest positive float32 value `x` such that `1.0 + x == 1.0` in Python. This is the machine epsilon. Verify it matches `numpy.finfo(numpy.float32).eps`.
 
-3. **Log-sum-exp edge cases.** Test your `logsumexp_stable` function with: (a) all values equal, (b) one value much larger than the rest, (c) all values very negative (-1000). Verify it gives correct results where the naive version fails.
+3. **Log-sum-exp edge cases.** Test `logsumexp_stable` on three inputs: all values equal, one value much larger, and all values at `-1000`. Verify it succeeds where `logsumexp_naive` fails.
 
 4. **Gradient checking a neural network layer.** Implement a single linear layer `y = Wx + b` and its analytical backward pass. Use `numerical_gradient` to verify correctness for a 3x2 weight matrix.
 
@@ -501,7 +501,7 @@ These stable implementations reappear in Phase 3 when building the training loop
 
 ### Hints
 
-**Exercise 1.** Convert the three values with `np.float32` before you square them, then call `variance_naive` and `welford_variance`. A value near $10^{12}$ in float32 has a spacing much larger than 1, so expect the naive result to be far from 0.6667 and the Welford result to be close.
+**Exercise 1.** Convert the three values with `np.float32` before squaring, then call `variance_naive` and `welford_variance`. Near $10^{12}$ in float32, float spacing exceeds 1. Expect the naive result to miss 0.6667 while Welford stays close.
 
 **Exercise 2.** Start with `x = np.float32(1.0)` and halve it while `np.float32(1.0) + x != np.float32(1.0)`. Keep every value in float32, then compare the last value that still changed the sum with `numpy.finfo(numpy.float32).eps`, which is $2^{-23}$.
 
@@ -509,11 +509,11 @@ These stable implementations reappear in Phase 3 when building the training loop
 
 **Exercise 4.** For $y = Wx + b$ with a loss $L$, the gradient for $W$ is the outer product of the upstream gradient and $x$. Wrap the loss as a function of the flattened $W$, call `numerical_gradient`, and pass both results to `check_gradient`.
 
-**Exercise 5.** Sample the magnitudes on a log scale with `10 ** np.random.uniform(-9, -3, n)` and convert with `np.float16`. Float16 cannot keep values below about $6 \times 10^{-8}$, so expect roughly a quarter of the values to become zero before scaling and almost none after you multiply by 1024.
+**Exercise 5.** Sample magnitudes on a log scale with `10 ** np.random.uniform(-9, -3, n)` and cast to `np.float16`. Float16 underflows below $6 \times 10^{-8}$. Expect roughly a quarter of values to zero out before scaling and almost none after multiplying by 1024.
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
+| Term | What people say | What it means |
 |------|----------------|----------------------|
 | IEEE 754 | "The float standard" | International standard defining binary floating point formats, rounding rules, and special values (inf, nan). Every modern CPU and GPU implements it. |
 | Machine epsilon | "The precision limit" | The smallest value $e$ such that $1.0 + e \ne 1.0$ in a given float format. For float32, it is about 1.19e-7. |
@@ -522,9 +522,9 @@ These stable implementations reappear in Phase 3 when building the training loop
 | Underflow | "Number too small" | A result is closer to zero than the smallest representable positive number and becomes 0.0. exp(-104) underflows float32. |
 | Log-sum-exp trick | "Subtract the max first" | Computing $\log(\sum \exp(x))$ by factoring out $\exp(\max(x))$ to prevent overflow and underflow. Used in softmax, cross-entropy, and log-probability math. |
 | Stable softmax | "Softmax that does not explode" | Subtracting $\max(\text{logits})$ before exponentiating. Numerically identical result, no overflow possible. |
-| Gradient checking | "Verify your backprop" | Comparing analytical gradients from backpropagation against numerical gradients from finite differences to catch implementation bugs. |
+| Gradient checking | "Verify your backprop" | Comparing analytical gradients from backpropagation against numerical finite differences to find implementation bugs. |
 | Mixed precision | "Float16 forward, float32 backward" | Using lower-precision floats for speed-critical operations and higher-precision floats for numerically sensitive operations. Typical speedup is 2-3x. |
-| Loss scaling | "Prevent gradient underflow" | Multiplying the loss by a large constant before backprop so gradients stay in float16's representable range, then dividing by the same constant before weight updates. |
+| Loss scaling | "Prevent gradient underflow" | Multiplying the loss by a constant before backprop so gradients stay in float16 range, then dividing before weight updates. |
 | bfloat16 | "Brain floating point" | Google's 16-bit format with 8 exponent bits (same range as float32) and 7 mantissa bits (less precision than float16). Preferred for training. |
 | Gradient clipping | "Cap the gradient norm" | Scaling the gradient vector so its norm does not exceed a threshold. Prevents exploding gradients from ruining weights. |
 | NaN | "Not a Number" | Special float value from undefined operations (0/0, inf-inf, sqrt(-1)). Propagates through all subsequent arithmetic. |
@@ -533,8 +533,8 @@ These stable implementations reappear in Phase 3 when building the training loop
 
 ## Further Reading
 
-- [What Every Computer Scientist Should Know About Floating-Point Arithmetic (Goldberg 1991)](https://docs.oracle.com/cd/E19957-01/806-3568/ncg_goldberg.html) -- the definitive reference, dense but complete
-- [Mixed Precision Training (Micikevicius et al., 2018)](https://arxiv.org/abs/1710.03740) -- the NVIDIA paper that introduced loss scaling for float16 training
-- [AMP: Automatic Mixed Precision (PyTorch docs)](https://pytorch.org/docs/stable/amp.html) -- practical guide to mixed precision in PyTorch
-- [bfloat16 format (Google Cloud TPU docs)](https://cloud.google.com/tpu/docs/bfloat16) -- why Google chose this format for TPUs
-- [Kahan Summation (Wikipedia)](https://en.wikipedia.org/wiki/Kahan_summation_algorithm) -- algorithm for reducing rounding error in floating point sums
+- [What Every Computer Scientist Should Know About Floating-Point Arithmetic (Goldberg 1991)](https://docs.oracle.com/cd/E19957-01/806-3568/ncg_goldberg.html) - the definitive reference, dense but complete
+- [Mixed Precision Training (Micikevicius et al., 2018)](https://arxiv.org/abs/1710.03740) - the NVIDIA paper that introduced loss scaling for float16 training
+- [AMP: Automatic Mixed Precision (PyTorch docs)](https://pytorch.org/docs/stable/amp.html) - practical guide to mixed precision in PyTorch
+- [bfloat16 format (Google Cloud TPU docs)](https://cloud.google.com/tpu/docs/bfloat16) - why Google chose this format for TPUs
+- [Kahan Summation (Wikipedia)](https://en.wikipedia.org/wiki/Kahan_summation_algorithm) - algorithm for reducing rounding error in floating point sums
