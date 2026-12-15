@@ -1,6 +1,6 @@
 # Statistics for Machine Learning
 
-> Statistics is how you know if your model actually works or just got lucky.
+> Statistics is how you know if your model really works or just got lucky.
 
 **Type:** Build
 **Languages:** Python, TypeScript
@@ -18,7 +18,7 @@
 
 You trained two models. Model A scores 0.87 on your test set. Model B scores 0.89. You deploy Model B. Three weeks later, production metrics are worse than before. What happened?
 
-Model B did not actually outperform Model A. The 0.02 difference was noise. Your test set was too small, or the variance too high, or both. You shipped randomness dressed up as improvement.
+Model B did not outperform Model A. The 0.02 difference was noise. Your test set was too small, or the variance too high, or both. You deployed randomness dressed up as improvement.
 
 This happens constantly. Kaggle leaderboard shakeups. Papers that fail to reproduce. A/B tests that declare winners based on a few hundred samples. The root cause is always the same: someone skipped the statistics.
 
@@ -32,13 +32,13 @@ Lesson 06 introduced mean and variance. For real ML datasets, you also need outl
 
 - **Median** (middle sorted value) and **IQR** ($Q_3 - Q_1$, middle 50% spread) resist outliers. On `[1, 2, 3, 4, 1000]`, the mean is 202 while the median is 3. When mean and median diverge, your data is skewed.
 - **Percentiles** (`P50`, `P95`, `P99`) capture tail behavior. A model with low average latency but terrible `P99` latency can still fail production SLAs.
-- **Bessel's correction:** sample variance divides by $n - 1$ instead of $n$ so it stays unbiased when using the sample mean $\bar{x}$:
+- **Bessel's correction:** sample variance divides by $n - 1$ instead of $n$. This keeps it unbiased when using the sample mean $\bar{x}$:
 
 ```math
 s^2 = \frac{1}{n - 1} \sum_{i=1}^{n} (x_i - \bar{x})^2
 ```
 
-For large $n$ the difference is tiny; for small $n$ (like 5 or 10 cross-validation folds) it matters.
+For large $n$ the difference is tiny. For small $n$ (like 5 or 10 cross-validation folds) it matters.
 
 ### Correlation: How Variables Move Together
 
@@ -85,7 +85,7 @@ Spearman:   Ordinal data (rankings, ratings).
 
 ### Covariance Matrix
 
-Sample covariance measures how two variables vary together: $\text{Cov}(X, Y) = \frac{1}{n-1}\sum (x_i - \bar{x})(y_i - \bar{y})$. For $d$ features, the symmetric $d \times d$ covariance matrix $C$ stores variances on the diagonal and pairwise covariances off-diagonal (used directly by PCA in Lesson 10). Standardizing each feature first turns $C$ into the correlation matrix, with all entries in $[-1, 1]$.
+Sample covariance is $\text{Cov}(X, Y) = \frac{1}{n-1}\sum (x_i - \bar{x})(y_i - \bar{y})$. For $d$ features, the symmetric $d \times d$ matrix $C$ holds variances on the diagonal and covariances off-diagonal. PCA uses $C$ directly in Lesson 10. Standardizing each feature turns $C$ into the correlation matrix in $[-1, 1]$.
 
 ### Hypothesis Testing
 
@@ -127,7 +127,7 @@ computed intervals would contain the true mean. It does NOT mean there
 is a 95% probability the true mean is in this specific interval.
 ```
 
-The width of the confidence interval tells you about precision. Wide intervals mean high uncertainty. Narrow intervals mean your estimate is precise (though not necessarily unbiased). Unlike Lesson 07's Bayesian credible interval (which gives the probability that a parameter lies in a range given a prior), a frequentist 95% confidence interval is a property of the sampling procedure across repeated experiments.
+The width of the confidence interval tells you about precision. Wide intervals mean high uncertainty. Narrow intervals mean your estimate is precise (though not necessarily unbiased). Unlike Lesson 07's Bayesian credible interval, a frequentist 95% CI is a property of repeated sampling. Across many repeats, 95% of computed intervals cover the true mean.
 
 ### The t-test
 
@@ -319,15 +319,15 @@ f3-bootstrap-resample
 
 ### Parametric vs Non-parametric Tests
 
-Parametric tests (t-test, Pearson $r$) assume roughly normal data or large $n$ (by the Central Limit Theorem from Lesson 06), giving higher statistical power when assumptions hold. Non-parametric tests (Spearman $\rho$, Wilcoxon signed-rank, Mann-Whitney U, and bootstrap resampling) avoid normality assumptions and work better on small $n$ (such as 5 to 10 cross-validation folds), ordinal scores, or heavy outliers.
+Parametric tests (t-test, Pearson $r$) assume roughly normal data or large $n$ via the CLT (Lesson 06). They have higher power when those assumptions hold. Non-parametric tests (Spearman $\rho$, Wilcoxon signed-rank, Mann-Whitney U, and bootstrap resampling) skip normality assumptions. They fit small $n$ (5 to 10 CV folds), ordinal scores, or heavy outliers.
 
 ### Common Statistical Mistakes in ML Papers
 
-1. **Testing on training data or leaking splits** — always fit scalers and preprocessing inside each fold.
-2. **Reporting point estimates without confidence intervals** — a 2% gain on 100 samples is often noise.
-3. **Ignoring multiple comparisons or p-hacking** — testing 50 configs without Bonferroni correction inflates false positives.
-4. **Confusing statistical and practical significance** — report both p-value and effect size (Cohen's $d$).
-5. **Assuming independence on grouped data** — multiple samples from the same patient or document are correlated.
+1. **Testing on training data or leaking splits:** always fit scalers and preprocessing inside each fold.
+2. **Reporting point estimates without confidence intervals:** a 2% gain on 100 samples is often noise.
+3. **Ignoring multiple comparisons or p-hacking:** testing 50 configs without Bonferroni correction inflates false positives.
+4. **Confusing statistical and practical significance:** report both p-value and effect size (Cohen's $d$).
+5. **Assuming independence on grouped data:** multiple samples from the same patient or document are correlated.
 
 ## Build It
 
@@ -437,7 +437,7 @@ chi2, p_chi2 = stats.chisquare([120, 80], f_exp=[100, 100])
 | Term | Definition |
 |---|---|
 | Mean | Sum of values divided by count. Sensitive to outliers. |
-| Median | Middle value of sorted data. Robust to outliers. |
+| Median | Middle value of sorted data. Resists outliers. |
 | Standard deviation | Square root of variance. Measures spread in original units. |
 | Percentile | Value below which a given percentage of data falls. |
 | IQR | Interquartile range. Q3 minus Q1. The spread of the middle 50%. |
