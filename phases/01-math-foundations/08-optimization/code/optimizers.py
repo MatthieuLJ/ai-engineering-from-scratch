@@ -268,16 +268,17 @@ def demo_saddle_point():
         ("Adam",             Adam(lr=0.01)),
     ]
 
-    print(f"\n  Start: x=0.01, y=0.01 (near saddle at origin)")
-    print(f"\n  {'Method':<22s}  {'x':>10s}  {'y':>10s}  {'f(x,y)':>12s}  {'Escaped?'}")
-    print(f"  {'-' * 62}")
+    print(f"\n  Start: x=0.01, y=0.01 (near saddle at origin; at (0, 0) gradient is 0)")
+    print(f"  Running {steps} steps (lr=0.01): checking speed of escape (|y| > 1.0)")
+    print(f"\n  {'Method':<22s}  {'x':>10s}  {'y':>10s}  {'f(x,y)':>12s}  {'Escaped by 200?'}")
+    print(f"  {'-' * 68}")
 
     for name, optimizer in configs:
         history = optimize(optimizer, saddle, saddle_gradient, start, steps)
         final = history[-1]
         val = saddle(final)
         escaped = abs(final[1]) > 1.0
-        print(f"  {name:<22s}  {final[0]:10.6f}  {final[1]:10.6f}  {val:12.6f}  {'yes' if escaped else 'no'}")
+        print(f"  {name:<22s}  {final[0]:10.6f}  {final[1]:10.6f}  {val:12.6f}  {'yes' if escaped else 'not yet'}")
 
 
 if __name__ == "__main__":

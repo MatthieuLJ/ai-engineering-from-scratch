@@ -294,13 +294,22 @@ class Adam:
 ### Step 5: Run and compare
 
 ```python
+import math
+
 def optimize(optimizer, func, grad_func, start, steps=5000):
     params = list(start)
     history = [params[:]]
     for _ in range(steps):
-        grads = grad_func(params)
-        params = optimizer.step(params, grads)
-        history.append(params[:])
+        try:
+            grads = grad_func(params)
+            if any(math.isnan(g) or math.isinf(g) or abs(g) > 1e15 for g in grads):
+                break
+            params = optimizer.step(params, grads)
+            if any(math.isnan(p) or math.isinf(p) or abs(p) > 1e15 for p in params):
+                break
+            history.append(params[:])
+        except (OverflowError, ValueError):
+            break
     return history
 
 start = [-1.0, 1.0]
@@ -353,7 +362,7 @@ The optimizer classes built here reappear in Phase 3 when we train a neural netw
 
 2. **Momentum comparison.** Run SGD with momentum values [0.0, 0.5, 0.9, 0.99] on the Rosenbrock function. Track the loss at every step. Which momentum value converges fastest? Which overshoots?
 
-3. **Saddle point escape.** Define the function $f(x, y) = x^2 - y^2$ (a saddle point at the origin). Start at (0.01, 0.01). Compare how vanilla GD, SGD with momentum, and Adam behave. Which escapes the saddle point?
+3. **Saddle point escape.** Define $f(x, y) = x^2 - y^2$ (saddle point at the origin). At `(0, 0)` every deterministic method stays at zero gradient. Start at `(0.01, 0.01)` for 200 steps and compare how quickly vanilla GD, SGD with momentum, and Adam escape along $y$.
 
 4. **Implement learning rate decay.** Add an exponential decay schedule to the GradientDescent class: `lr = lr_0 * 0.999^step`. Compare convergence with and without decay on the Rosenbrock function.
 
@@ -363,7 +372,7 @@ The optimizer classes built here reappear in Phase 3 when we train a neural netw
 
 **Exercise 2.** Create `SGDMomentum(momentum=m)` for each value and record the loss after each step. Use `find_convergence_step` to compare speed, and look for losses that go up and down to find overshoot.
 
-**Exercise 3.** Write the gradient $(2x, -2y)$ and run the three optimizers from (0.01, 0.01). Print $y$ every 100 steps: the optimizer that escapes is the one where $\lvert y \rvert$ grows large.
+**Exercise 3.** Write the gradient `(2 * x, -2 * y)` and run all three optimizers from `(0.01, 0.01)` for 200 steps with `lr=0.01`. Print `y` every 50 steps. Momentum and Adam cross $|y| > 1$ well before step 200, while vanilla GD moves slowly and only crosses after step 230.
 
 **Exercise 4.** Store `lr_0` and a step counter in `GradientDescent`, and compute `lr = lr_0 * 0.999 ** step` inside `step`. Print the learning rate at step 0 and step 1000; it must fall from `lr_0` to about $0.37 \times \text{lr}_0$.
 
