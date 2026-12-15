@@ -22,25 +22,25 @@ But many patterns are invisible in the time domain. Is this audio signal a pure 
 
 The Fourier transform converts data from the time domain to the frequency domain. It takes a signal and decomposes it into sine waves of different frequencies. Each sine wave has an amplitude (how strong it is) and a phase (where it starts). The Fourier transform tells you both.
 
-This matters for ML because frequency-domain thinking appears everywhere. Convolutional neural networks perform convolution, which is multiplication in the frequency domain. Transformer positional encodings use frequency decomposition to represent position. Audio models (speech recognition, music generation) operate on spectrograms -- frequency representations of sound. Time series models look for periodic patterns. Understanding the Fourier transform gives you the vocabulary to work with all of these.
+This matters for ML because frequency-domain thinking appears everywhere. Convolutional neural networks perform convolution, which is multiplication in the frequency domain. Transformer positional encodings use frequency decomposition to represent position. Audio models (speech recognition, music generation) operate on spectrograms, which are frequency representations of sound. Time series models look for periodic patterns. Understanding the Fourier transform gives you the vocabulary to work with all of these.
 
 ## The Concept
 
 ### The DFT definition
 
-Given $N$ samples $x[0], x[1], \ldots, x[N-1]$, the Discrete Fourier Transform produces $N$ frequency coefficients $X[0], X[1], \ldots, X[N-1]$:
+Given $N$ samples $x[0], \ldots, x[N-1]$, the Discrete Fourier Transform produces $N$ frequency coefficients:
 
 ```math
 X[k] = \sum_{n=0}^{N-1} x[n] \, e^{-2\pi i k n/N} \qquad \text{for } k = 0, 1, \ldots, N-1
 ```
 
-Each $X[k]$ is a complex number. Its magnitude $\lvert X[k] \rvert$ is proportional to the amplitude of frequency $k$. Without normalization, a real sine of amplitude $A$ that falls exactly on bin $k$ gives $\lvert X[k] \rvert = AN/2$, so divide by $N/2$ to read the amplitude. Its phase $\angle X[k]$ tells you the phase offset of that frequency.
+Each $X[k]$ is a complex number whose magnitude $\lvert X[k] \rvert$ tracks the strength of frequency $k$. A real sine of amplitude $A$ on bin $k$ gives $\lvert X[k] \rvert = AN/2$, so divide by $N/2$ to read amplitude. Its phase $\angle X[k]$ gives the phase offset.
 
 The key insight: $e^{-2\pi i k n/N}$ is a rotating phasor at frequency $k$. The DFT computes the correlation between the signal and each of $N$ equally-spaced frequencies. If the signal contains energy at frequency $k$, the correlation is large. If not, it is near zero.
 
 ### What each coefficient means
 
-**$X[0]$: the DC component.** This is the sum of all samples -- proportional to the mean. It represents the constant (zero-frequency) offset of the signal.
+**$X[0]$: the DC component.** This is the sum of all samples, proportional to the mean. It represents the constant (zero-frequency) offset of the signal.
 
 ```math
 X[0] = \sum_{n=0}^{N-1} x[n] \, e^0 = \text{sum of all samples}
@@ -48,7 +48,7 @@ X[0] = \sum_{n=0}^{N-1} x[n] \, e^0 = \text{sum of all samples}
 
 **$X[k]$ for $1 \le k \le N/2$: positive frequencies.** $X[k]$ represents frequency $k$ cycles per $N$ samples. Higher $k$ means higher frequency (faster oscillation).
 
-**$X[N/2]$: the Nyquist frequency.** The highest frequency you can represent with $N$ samples. Above this, you get aliasing -- high frequencies masquerading as low ones.
+**$X[N/2]$: the Nyquist frequency.** The highest frequency you can represent with $N$ samples. Above this, you get aliasing: high frequencies masquerade as low ones.
 
 **$X[k]$ for $N/2 < k < N$: negative frequencies.** For real-valued signals, $X[N-k] = \overline{X[k]}$. The negative frequencies are mirror images of the positive ones. This is why the useful information is in the first $N/2 + 1$ coefficients.
 
@@ -62,7 +62,7 @@ x[n] = \frac{1}{N} \sum_{k=0}^{N-1} X[k] \, e^{2\pi i k n/N} \qquad \text{for } 
 
 The only differences from the forward DFT: the sign in the exponent is positive (not negative), and there is a $1/N$ normalization factor.
 
-The inverse DFT is perfect reconstruction. No information is lost. You can go from time domain to frequency domain and back without any error. The DFT is a change of basis -- it re-expresses the same information in a different coordinate system.
+The inverse DFT is perfect reconstruction. No information is lost. You can go from time domain to frequency domain and back without any error. The DFT is a change of basis that re-expresses the same information in a new coordinate system.
 
 ### The FFT: making it fast
 
@@ -90,7 +90,7 @@ The symmetry means each level of recursion does $O(N)$ work, and there are $\log
 4-point walkthrough for $x = [1, 0, -1, 0]$ (one cycle of $\cos$):
 - Split into even $[1, -1]$ and odd $[0, 0]$.
 - 2-point DFTs give $E = [0, 2]$ and $O = [0, 0]$.
-- Twiddle combine gives $X[0] = 0$, $X[1] = 2$, $X[2] = 0$, $X[3] = 2$: all energy sits at bin 1 (and its mirror bin 3).
+- Twiddle combine gives `X = [0, 2, 0, 2]`: all energy sits at bin 1 and its mirror bin 3.
 
 ```mermaid
 graph TD
@@ -108,13 +108,13 @@ graph TD
     end
 ```
 
-The radix-2 FFT built here is fastest when the signal length is a power of 2. Whenever a sub-problem has odd length, it falls back to the plain `dft`, so signals are often zero-padded to the next power of 2 for speed. Library FFTs such as `numpy.fft` handle any length with mixed-radix algorithms, but they are fastest on lengths with small prime factors.
+The radix-2 FFT built here is fastest when the signal length is a power of 2. Whenever a sub-problem has odd length, it switches to the plain `dft`, so signals are often zero-padded to the next power of 2 for speed. Library FFTs such as `numpy.fft` handle any length with mixed-radix algorithms, but they are fastest on lengths with small prime factors.
 
 ### Spectral analysis
 
-The **power spectrum** is $\lvert X[k] \rvert^2$ -- the squared magnitude of each frequency coefficient. It shows how much energy is at each frequency.
+The **power spectrum** is $\lvert X[k] \rvert^2$, the squared magnitude of each frequency coefficient. It shows how much energy is at each frequency.
 
-The **phase spectrum** is $\angle X[k]$ -- the phase offset of each frequency. For most analysis tasks, you care about the power spectrum and ignore the phase.
+The **phase spectrum** is $\angle X[k]$, the phase offset of each frequency. For most analysis tasks, you care about the power spectrum and ignore the phase.
 
 ```math
 \begin{aligned}
@@ -161,7 +161,7 @@ Why this matters:
 - For large kernels, FFT convolution is dramatically faster.
 - This is exactly what happens in convolutional layers with large receptive fields.
 
-Note: the DFT computes circular convolution (the signal wraps around). For example, convolving $x = [1, 2, 3]$ with $h = [1, 1, 0]$ circularly gives $[4, 3, 5]$ because $x[2]h[1] = 3$ wraps into index 0. Zero-padding both to length $3 + 2 - 1 = 4$ gives the true linear convolution $[1, 3, 5, 3]$.
+Note: the DFT computes circular convolution (the signal wraps around). Convolving `[1, 2, 3]` with `[1, 1, 0]` circularly gives `[4, 3, 5]` because `3 * 1` wraps into index 0. Zero-padding both to length 4 gives the linear convolution `[1, 3, 5, 3]`.
 
 ```mermaid
 graph LR
@@ -181,7 +181,7 @@ graph LR
 
 ### Windowing
 
-The DFT assumes the signal is periodic -- it treats the $N$ samples as one period of an infinitely repeating signal. If the signal does not start and end at the same value, this creates a discontinuity at the boundary, which shows up as spurious high-frequency content. This is called spectral leakage.
+The DFT assumes the signal is periodic and treats the $N$ samples as one repeating cycle. If the start and end values differ, that boundary jump creates spurious high-frequency energy called spectral leakage.
 
 Windowing reduces leakage by tapering the signal to zero at both ends before computing the DFT.
 
@@ -228,7 +228,7 @@ PE(pos, 2i+1) &= \cos\left(pos / 10000^{2i/d_{\text{model}}}\right)
 \end{aligned}
 ```
 
-Each dimension pair $(2i, 2i+1)$ oscillates at a different frequency. The frequencies are geometrically spaced from high (dimension 0,1) to low (last dimensions). This gives each position a unique pattern across all frequency bands -- similar to how Fourier coefficients uniquely identify a signal.
+Each dimension pair $(2i, 2i+1)$ oscillates at a different frequency. The frequencies are geometrically spaced from high (dimension 0,1) to low (last dimensions). This gives each position a unique pattern across all frequency bands, much like Fourier coefficients identify a signal.
 
 The key properties this provides:
 
@@ -238,9 +238,9 @@ The key properties this provides:
 
 ### Connection to CNNs and audio spectrograms
 
-A convolutional layer slides a kernel across an input signal or image. Direct convolution is faster for tiny 3x3 kernels, while FFT convolution wins on large kernels by turning $O(NM)$ into $O(N \log N)$.
+A convolutional layer slides a kernel across an input signal or image. Direct convolution is faster for tiny 3x3 kernels. For large kernels, FFT convolution wins by turning $O(NM)$ into $O(N \log N)$.
 
-For signals whose frequency changes over time (like speech), the **Short-Time Fourier Transform (STFT)** runs FFTs on overlapping windowed slices (for example, 1024-sample Hann windows with 256-sample hops). Stacking those magnitude spectra produces a 2D **spectrogram** (frequency vs time), the standard input to audio ML models.
+For signals whose frequency changes over time (like speech), the **Short-Time Fourier Transform (STFT)** runs FFTs on overlapping windowed slices. Stacking those magnitude spectra produces a 2D **spectrogram** (frequency vs time), the standard input to audio ML models.
 
 ### Aliasing
 
@@ -248,7 +248,7 @@ If a signal contains frequencies above $f_s/2$ (the Nyquist frequency), sampling
 
 ### Zero-padding does not increase resolution
 
-Zero-padding a signal before FFT interpolates between existing frequency bins for a smoother plot, but it cannot reveal frequency detail missing from the original samples. True frequency resolution depends only on observation time $T = N / f_s$: resolving spacing $\Delta f$ requires $T = 1 / \Delta f$ seconds of data.
+Zero-padding a signal before FFT interpolates between existing frequency bins for a smoother plot, but it cannot reveal frequency detail missing from the original samples. True frequency resolution depends only on observation time $T = N / f_s$. Resolving spacing $\Delta f$ requires $T = 1 / \Delta f$ seconds of data.
 
 ## Build It
 
@@ -405,11 +405,11 @@ Run `code/fourier.py` to generate `outputs/prompt-spectral-analyzer.md`. The Typ
 
 ## Exercises
 
-1. **Pure tone identification.** Create a signal with a single sine wave at an unknown frequency (between 1 and 50 Hz), sampled at 128 Hz for 1 second. Use your DFT to identify the frequency. Verify the answer matches. Now add Gaussian noise with standard deviation 0.5 and repeat. How does noise affect the spectrum?
+1. **Pure tone identification.** Create a 1-second sine wave at an unknown integer frequency (1 to 50 Hz) sampled at 128 Hz. Identify the frequency with your DFT. Add Gaussian noise (`std=0.5`), repeat, and observe how noise affects the spectrum.
 
 2. **FFT vs DFT verification.** Generate a random signal of length 64. Compute both DFT ($O(N^2){}$) and FFT. Verify that all coefficients match to within 1e-10. Time both functions on signals of length 256, 512, 1024, and 2048. Plot the ratio of DFT time to FFT time.
 
-3. **Convolution theorem proof by example.** Create signal x = [1, 2, 3, 4, 0, 0, 0, 0] and filter h = [1, 1, 1, 0, 0, 0, 0, 0]. Compute their circular convolution directly (nested loop). Then compute it via FFT (transform, multiply, inverse transform). Verify the results match. Now do linear convolution by zero-padding appropriately.
+3. **Convolution theorem proof by example.** Take `x = [1, 2, 3, 4, 0, 0, 0, 0]` and `h = [1, 1, 1, 0, 0, 0, 0, 0]`. Compute their circular convolution directly, then via FFT. Verify both match, then test linear convolution with zero-padding.
 
 4. **Windowing effects.** Create a signal that is the sum of two sine waves at 10 Hz and 12 Hz (very close). Sample at 128 Hz for 1 second. Compute the power spectrum with no window, Hann window, and Hamming window. Which window makes it easiest to distinguish the two peaks? Why?
 
@@ -417,13 +417,13 @@ Run `code/fourier.py` to generate `outputs/prompt-spectral-analyzer.md`. The Typ
 
 ### Hints
 
-**Exercise 1.** With 128 samples over 1 second, bin $k$ is $k$ Hz, so for an integer frequency the index of the largest value in bins 1 to 63 is the frequency. Pick an integer number of hertz. A frequency between two bins spreads into its neighbors, and the peak gives only the nearest bin. Use `generate_signal` and `magnitude_spectrum`. After you add noise, check that the peak is still at the same bin while the other bins rise.
+**Exercise 1.** With 128 samples over 1 second, bin $k$ equals $k$ Hz. The largest bin in `1..63` identifies any integer frequency. A non-integer frequency spreads into neighboring bins. Use `generate_signal` and `magnitude_spectrum`, then verify the peak survives added noise.
 
 **Exercise 2.** Use a power of two length, because `fft` splits the signal in halves. Check `max(abs(a - b))` over all coefficients. The time ratio should grow roughly as $N / \log_2 N$.
 
-**Exercise 3.** For circular convolution, compute $y[n] = \sum_k h[k] x[(n-k) \bmod 8]$ by hand for $n$ = 0, 1, and 2, and compare the first three values of `convolve_direct` and `convolve_fft`. Linear convolution has length 4 + 3 - 1 = 6, so first check if the length 8 is already long enough.
+**Exercise 3.** Compute $y[n] = \sum_k h[k] x[(n-k) \bmod 8]$ by hand for $n = 0, 1, 2$. Compare with `convolve_direct` and `convolve_fft`. Linear convolution needs length `4 + 3 - 1 = 6`, so length 8 already prevents wraparound.
 
-**Exercise 4.** Use `hann_window`, `hamming_window`, `apply_window`, and `power_spectrum`, and count the separate peaks between 9 and 13 Hz. Both 10 Hz and 12 Hz complete whole cycles in 1 second, so no window may look best. Repeat with 10.5 Hz and 12.5 Hz to see the leakage that windows reduce.
+**Exercise 4.** Use `hann_window`, `hamming_window`, `apply_window`, and `power_spectrum`, and count the separate peaks between 9 and 13 Hz. Both 10 Hz and 12 Hz complete whole cycles in 1 second, so no window can look sharpest. Repeat with 10.5 Hz and 12.5 Hz to see the leakage that windows reduce.
 
 **Exercise 5.** Compute each encoding with `positional_encoding(pos, 128)`. Compare the dot product for positions (0, 10) with the dot product for (100, 110): the two values must match to about 1e-10. Then plot the dot product against $\lvert p_1 - p_2 \rvert$ for one fixed $p_1$.
 
@@ -445,7 +445,7 @@ Run `code/fourier.py` to generate `outputs/prompt-spectral-analyzer.md`. The Typ
 | Convolution theorem | Convolution in time domain equals pointwise multiplication in frequency domain. Fundamental to signal processing and CNNs |
 | Circular convolution | Convolution where the signal wraps around. This is what the DFT naturally computes |
 | Linear convolution | Standard convolution without wraparound. Achieved by zero-padding before DFT |
-| Parseval's theorem | Total energy is preserved through the Fourier transform. $\sum \lvert x[n] \rvert^2 = \frac{1}{N} \sum \lvert X[k] \rvert^2$ |
+| Parseval's theorem | Energy is preserved: $\sum \lvert x[n] \rvert^2 = \frac{1}{N} \sum \lvert X[k] \rvert^2$ |
 | Aliasing | When frequencies above Nyquist appear as lower frequencies due to insufficient sampling rate |
 
 ## Further Reading
