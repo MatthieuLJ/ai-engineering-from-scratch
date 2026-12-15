@@ -47,6 +47,10 @@ f'(x) = \lim_{h \to 0} \frac{f(x + h) - f(x)}{h}
 
 In code, you skip the limit and just use a very small $h$. That is the numerical derivative.
 
+```figure
+derivative-tangent
+```
+
 ### Partial derivatives: one variable at a time
 
 Real functions have many inputs. A neural network loss depends on thousands of weights. A partial derivative holds all variables constant except one, then takes the derivative with respect to that one.
@@ -129,7 +133,7 @@ f'(x) ~= f(x + h) - f(x - h)
 h = 0.0001 works well in practice
 ```
 
-Numerical derivatives are slower but work for any function. Analytical derivatives are fast but require you to derive the formula. Neural network frameworks use a third approach: automatic differentiation, which computes exact derivatives mechanically. You will see that in Phase 3.
+Numerical derivatives are slower but work for any function. Analytical derivatives are fast but require you to derive the formula. Neural network frameworks use a third approach: automatic differentiation, which computes exact derivatives mechanically. You will build it from scratch in Lesson 05.
 
 ### Derivatives by hand for simple functions
 
@@ -395,10 +399,6 @@ Each weight update:
 - `W2 = W2 - lr * dL/dW2`
 
 The forward pass computes the prediction and loss. The backward pass computes the gradient of the loss with respect to every weight. Then every weight takes a small step downhill. Repeat for millions of steps. That is deep learning.
-
-```figure
-derivative-tangent
-```
 
 ## Build It
 
