@@ -431,23 +431,15 @@ def demo_different_neighbors():
     print("SAME DATA, DIFFERENT METRICS, DIFFERENT NEAREST NEIGHBORS")
     print("=" * 65)
 
-    random.seed(123)
-    n_points = 8
-    dim = 5
-
-    dataset = []
-    for i in range(n_points):
-        if i < 3:
-            point = [random.gauss(0, 1) for _ in range(dim)]
-        elif i < 6:
-            base = [random.gauss(0, 0.5) for _ in range(dim)]
-            base[0] *= 5
-            point = base
-        else:
-            point = [random.gauss(3, 0.3) for _ in range(dim)]
-        dataset.append(point)
-
-    query = [1.0, 0.5, -0.5, 1.0, 0.2]
+    query = [1.0, 1.0, 1.0]
+    dataset = [
+        [1.0, 1.0, 2.3],    # P0: smallest L1 (1.30)
+        [1.0, 1.75, 1.75],  # P1: smallest L2 (1.06)
+        [0.3, 1.7, 1.7],    # P2: smallest L-inf (0.70)
+        [5.0, 5.0, 5.0],    # P3: smallest Cosine (0.00)
+        [-1.0, 2.0, 0.0],   # P4: decoy
+        [2.5, 0.0, 2.5],    # P5: decoy
+    ]
 
     print(f"  Query: {[round(x, 2) for x in query]}")
     print()
@@ -571,18 +563,18 @@ def demo_knn_classification():
     random.seed(99)
 
     training_data = [
-        ([1.0, 5.0], "A"),
-        ([1.5, 4.5], "A"),
-        ([2.0, 4.0], "A"),
-        ([5.0, 1.0], "B"),
-        ([4.5, 1.5], "B"),
-        ([4.0, 2.0], "B"),
-        ([3.0, 3.0], "C"),
-        ([3.5, 2.5], "C"),
-        ([2.5, 3.5], "C"),
+        ([1.0, 1.0, 2.2], "A"),
+        ([1.0, 1.0, 2.3], "A"),
+        ([1.0, 2.25, 1.0], "A"),
+        ([0.3, 1.65, 1.65], "B"),
+        ([1.65, 0.3, 1.65], "B"),
+        ([1.65, 1.65, 0.3], "B"),
+        ([4.0, 4.0, 4.0], "C"),
+        ([5.0, 5.0, 5.0], "C"),
+        ([6.0, 6.0, 6.0], "C"),
     ]
 
-    query = [2.8, 2.8]
+    query = [1.0, 1.0, 1.0]
 
     print(f"  Query: {query}")
     print(f"  Training set: {len(training_data)} points, 3 classes")
@@ -625,20 +617,26 @@ def demo_regularization():
     print()
 
     lr = 0.1
+    lam = 0.8
 
+    # Minimize 0.5 * sum((w - weights)^2) + lam * R(w)
     w_l1 = weights[:]
-    for step in range(50):
+    for _ in range(60):
         for i in range(n_features):
-            grad = lr * (1 if w_l1[i] > 0 else (-1 if w_l1[i] < 0 else 0))
-            w_l1[i] -= grad
-            if abs(w_l1[i]) < lr:
+            w_step = w_l1[i] - lr * (w_l1[i] - weights[i])
+            thresh = lr * lam
+            if w_step > thresh:
+                w_l1[i] = w_step - thresh
+            elif w_step < -thresh:
+                w_l1[i] = w_step + thresh
+            else:
                 w_l1[i] = 0.0
 
     w_l2 = weights[:]
-    for step in range(50):
+    for _ in range(60):
         for i in range(n_features):
-            grad = lr * 2 * w_l2[i]
-            w_l2[i] -= grad
+            grad = (w_l2[i] - weights[i]) + 2 * lam * w_l2[i]
+            w_l2[i] -= lr * grad
 
     print(f"  After L1 regularization (50 steps):")
     print(f"    Weights: {[round(w, 3) for w in w_l1]}")
