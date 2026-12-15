@@ -144,7 +144,7 @@ Estimator:
   E_p[f(x)] ~ (1/N) * sum(f(x_i) * w(x_i))    where x_i ~ q(x)
 ```
 
-This is critical in reinforcement learning. In PPO (Proximal Policy Optimization), you collect trajectories under an old policy $\pi_{\text{old}}$ but want to optimize a new policy $\pi_{\text{new}}$. The importance weight is $\pi_{\text{new}}(a \mid s) / \pi_{\text{old}}(a \mid s)$. PPO clips these weights to prevent the new policy from diverging too far from the old one.
+This is essential in reinforcement learning (Phase 8), where trajectories collected under an old policy $\pi_{\text{old}}$ are reweighted by $\pi_{\text{new}}(a \mid s) / \pi_{\text{old}}(a \mid s)$ to evaluate a new policy.
 
 The variance of the importance sampling estimator depends on how similar $q$ is to $p$. If $q$ is very different from $p$, a few samples get enormous weights and dominate the estimate. Self-normalized importance sampling divides by the sum of weights to reduce this problem:
 
@@ -212,7 +212,7 @@ Metropolis-Hastings algorithm:
 
 For symmetric proposals $(q(x' \mid x) = q(x \mid x'))$, the ratio simplifies to $p(x')/p(x)$. This is the original Metropolis algorithm.
 
-**Why it works.** The acceptance rule ensures detailed balance: the probability of being at $x$ and moving to $x'$ equals the probability of being at $x'$ and moving to $x$. Detailed balance implies that $p(x)$ is the stationary distribution of the chain.
+**Why it works.** A Markov chain moves from state $x$ to $x'$ depending only on $x$ (covered formally in Lesson 22). The acceptance rule enforces **detailed balance**: the probability flow from $x$ to $x'$ equals the flow from $x'$ back to $x$, so $p(x)$ remains stable once reached.
 
 **Practical considerations:**
 - Burn-in: discard early samples before the chain reaches equilibrium
@@ -329,42 +329,15 @@ Comparing all strategies on logits `[2.0, 1.0, 0.5, 0.1, -1.0]`:
 sampling-decoder
 ```
 
-### Reparameterization Trick (Used in VAEs)
+### Reparameterization Trick
 
-Variational autoencoders (VAEs) learn by encoding inputs into a distribution in latent space, sampling from that distribution, and decoding the sample back. The problem: you cannot backpropagate through a sampling operation.
+You cannot backpropagate directly through $z \sim \mathcal{N}(\mu, \sigma^2)$ because sampling is non-differentiable. The reparameterization trick separates parameter-free noise from the parameters:
 
-```
-Standard sampling (not differentiable):
-  z ~ N(mu, sigma^2)
-
-  The randomness blocks gradient flow.
-  d/d_mu [sample from N(mu, sigma^2)] = ???
+```math
+\epsilon \sim \mathcal{N}(0, 1), \qquad z = \mu + \sigma \epsilon
 ```
 
-The reparameterization trick separates the randomness from the parameters:
-
-```
-Reparameterized sampling:
-  epsilon ~ N(0, 1)          (fixed random noise, no parameters)
-  z = mu + sigma * epsilon   (deterministic function of parameters)
-
-  Now z is a deterministic, differentiable function of mu and sigma.
-  d(z)/d(mu) = 1
-  d(z)/d(sigma) = epsilon
-
-  Gradients flow through mu and sigma.
-```
-
-This works because $\mathcal{N}(\mu, \sigma^2)$ has the same distribution as $\mu + \sigma \cdot \mathcal{N}(0, 1)$. The key insight: move the randomness to a parameter-free source ($\epsilon$), then express the sample as a differentiable transformation of the parameters.
-
-**In the VAE training loop:**
-1. Encoder outputs $\mu$ and $\log(\sigma^2)$ for each input
-2. Sample $\epsilon \sim \mathcal{N}(0, 1)$
-3. Compute $z = \mu + \sigma \epsilon$
-4. Decode $z$ to reconstruct the input
-5. Backpropagate through steps 4, 3, 2, 1 (possible because step 3 is differentiable)
-
-Without the reparameterization trick, VAEs cannot be trained with standard backpropagation. This single insight made VAEs practical.
+Now $z$ has the same distribution $\mathcal{N}(\mu, \sigma^2)$, and gradients flow cleanly: $\partial z / \partial \mu = 1$ and $\partial z / \partial \sigma = \epsilon$. You will use this trick to train VAEs and diffusion models in Phase 9.
 
 ### Gumbel-Softmax (Differentiable Categorical Sampling)
 
@@ -430,32 +403,6 @@ For piecewise-constant functions, stratified sampling is exact.
 - Training data splits (ensuring class balance in each fold)
 - Importance sampling with stratification (combining both techniques)
 - NeRF (Neural Radiance Fields) uses stratified sampling along camera rays
-
-### Connection to Diffusion Models
-
-Diffusion models generate images through a sampling process. The forward process adds Gaussian noise to an image over $T$ steps until it becomes pure noise. The reverse process learns to denoise, recovering the original image step by step.
-
-```
-Forward process (known):
-  x_t = sqrt(alpha_t) * x_{t-1} + sqrt(1 - alpha_t) * epsilon
-  where epsilon ~ N(0, I)
-
-  After T steps: x_T ~ N(0, I)  (pure noise)
-
-Reverse process (learned):
-  x_{t-1} = (1/sqrt(alpha_t)) * (x_t - (1 - alpha_t)/sqrt(1 - alpha_bar_t) * epsilon_theta(x_t, t)) + sigma_t * z
-  where z ~ N(0, I)
-
-  Each denoising step is a sampling step.
-```
-
-The connection to the methods in this lesson:
-- Each denoising step uses the reparameterization trick (sample noise, apply deterministic transform)
-- The noise schedule $\lbrace \alpha_t \rbrace$ controls a form of temperature annealing
-- Training uses Monte Carlo estimation to approximate the ELBO (evidence lower bound)
-- Ancestral sampling in diffusion models is a Markov chain (each step depends only on the current state)
-
-The entire image generation process is iterative sampling: start from noise, and at each step, sample a slightly less noisy version conditioned on the learned denoising model.
 
 ## Build It
 
