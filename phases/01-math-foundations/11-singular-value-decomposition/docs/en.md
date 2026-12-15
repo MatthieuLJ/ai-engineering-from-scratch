@@ -242,39 +242,17 @@ LSA was one of the first successful methods for capturing semantic similarity fr
 
 ### SVD for noise reduction
 
-Noisy data has signal concentrated in the top singular values and noise spread across all singular values. Truncating removes the noise floor.
-
-**Clean signal singular values:**
-
-| Component | Magnitude | Type |
-|-----------|-----------|------|
-| $\sigma_1$ | Very large | Signal |
-| $\sigma_2$ | Large | Signal |
-| $\sigma_3$ | Medium | Signal |
-| $\sigma_4$ | Near zero | Negligible |
-| $\sigma_5$ | Near zero | Negligible |
-
-**Noisy signal singular values (noise adds to all):**
-
-| Component | Magnitude | Type |
-|-----------|-----------|------|
-| $\sigma_1$ | Very large | Signal |
-| $\sigma_2$ | Large | Signal |
-| $\sigma_3$ | Medium | Signal |
-| $\sigma_4$ | Small | Noise |
-| $\sigma_5$ | Small | Noise |
-| $\sigma_6$ | Small | Noise |
-| $\sigma_7$ | Small | Noise |
+Noisy data concentrates signal in the top singular values while spreading noise across all of them. Truncating at the gap between large signal values ($\sigma_1, \dots, \sigma_k$) and the flat noise floor ($\sigma_{k+1}, \dots, \sigma_r$) recovers the clean signal.
 
 ```mermaid
 graph TD
     A["All singular values"] --> B{"Clear gap?"}
-    B -->|"Above gap"| C["Signal: keep these (top k)"]
-    B -->|"Below gap"| D["Noise: discard these"]
-    C --> E["Reconstruct with A_k to get denoised version"]
+    B -->|"Above gap"| C["Signal: keep top k"]
+    B -->|"Below gap"| D["Noise: discard rest"]
+    C --> E["Reconstruct A_k (denoised)"]
 ```
 
-This is used in signal processing, scientific measurement, and data cleaning. Any time you have a matrix corrupted by additive noise, truncated SVD is a principled way to separate signal from noise.
+Any time a matrix is corrupted by additive noise, truncated SVD separates signal from noise without knowing the noise distribution in advance.
 
 ### Pseudoinverse via SVD
 
@@ -486,13 +464,13 @@ print(f"np.linalg.pinv solution:    {x_pinv}")
 Full working demos are in `code/svd.py`. Run it to see SVD applied to image compression, recommendation systems, latent semantic analysis, and noise reduction.
 
 ```bash
-python svd.py
+python3 phases/01-math-foundations/11-singular-value-decomposition/code/svd.py
 ```
 
 The Julia version in `code/svd.jl` demonstrates the same concepts using Julia's native `svd()` function and `LinearAlgebra` package.
 
 ```bash
-julia svd.jl
+julia phases/01-math-foundations/11-singular-value-decomposition/code/svd.jl
 ```
 
 ## Ship It
