@@ -530,15 +530,15 @@ You just built gradient descent from scratch. PyTorch automates the gradient com
 
 1. Implement `numerical_second_derivative(f, x)` using `numerical_derivative` called twice. Verify that the second derivative of $x^3$ at $x=2$ is 12.
 2. Use gradient descent to find the minimum of $f(x, y) = (x - 3)^2 + (y + 1)^2$. Start from $(0, 0)$. The answer should converge to $(3, -1)$.
-3. Add momentum to the gradient descent loop: maintain a velocity vector that accumulates past gradients. Compare convergence speed with and without momentum on $f(x) = x^4 - 3x^2$.
+3. Use `hessian_2d` from Step 6 to classify the critical point $(0, 0)$ for $f_1(x, y) = x^2 + 3y^2$, $f_2(x, y) = -x^2 - y^2$, and $f_3(x, y) = x^2 + 4xy + y^2$.
 
 ### Hints
 
-**Exercise 1.** Define a helper that returns `numerical_derivative(f, x)` and pass that helper to `numerical_derivative` again. If the result is noisy, use a larger step such as `h=1e-4` for both calls; the value at $x=2$ must be close to 12.
+**Exercise 1.** Define a helper that returns `numerical_derivative(f, x)` and pass that helper to `numerical_derivative` again. If the result is noisy, use a larger step such as `h=1e-4` for both calls. The value at $x=2$ must be close to 12.
 
-**Exercise 2.** Write the gradient $(2(x - 3), 2(y + 1))$ or use `numerical_gradient`, and call `gradient_descent_nd` from $(0, 0)$. Print the point every 10 steps; it must move toward $(3, -1)$ and the loss must fall to near 0.
+**Exercise 2.** Write the gradient $(2(x - 3), 2(y + 1))$ or use `numerical_gradient`, and run the Step 4 loop from $(0, 0)$. Print the point every 10 steps. It must move toward $(3, -1)$ while the loss falls near 0.
 
-**Exercise 3.** Keep a velocity `v`, update it as `v = momentum * v - lr * grad`, then add `v` to `x`. Count the steps each method needs to reach a gradient near 0; the minimum is at $x = \pm\sqrt{1.5} \approx \pm 1.225$.
+**Exercise 3.** Compute the 2x2 Hessian at $(0, 0)$ with `hessian_2d` and check its eigenvalues (using `eigenvalues_2x2` from Lesson 03 or `np.linalg.eigvals`). Both positive means local minimum, both negative means local maximum, and mixed signs means saddle point.
 
 ## Key Terms
 
