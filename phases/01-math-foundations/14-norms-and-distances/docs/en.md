@@ -286,28 +286,7 @@ When to use edit distance:
 
 ### KL Divergence (not a distance, but used like one)
 
-KL divergence measures how one probability distribution differs from another. Covered in Lesson 09, but it belongs in this discussion because people use it as a "distance" despite it not being one.
-
-```math
-D_{KL}(P \,\|\, Q) = \sum_x p(x) \log\frac{p(x)}{q(x)}
-```
-
-Critical property: KL divergence is NOT symmetric.
-
-```math
-D_{KL}(P \,\|\, Q) \ne D_{KL}(Q \,\|\, P)
-```
-
-This means it fails the basic requirement of a distance metric. It also does not satisfy the triangle inequality. It is a divergence, not a distance.
-
-Forward KL $(D_{KL}(P \Vert Q))$ is "mean-seeking": $Q$ tries to cover all modes of $P$.
-Reverse KL $(D_{KL}(Q \Vert P))$ is "mode-seeking": $Q$ focuses on a single mode of $P$.
-
-When you see KL divergence:
-- VAEs (the KL term in the ELBO pushes the latent distribution toward a prior)
-- Knowledge distillation (student tries to match teacher's distribution)
-- RLHF (the KL penalty keeps the fine-tuned model close to the base model)
-- Policy gradient methods (constraining policy updates)
+Lesson 09 derived KL divergence $D_{KL}(P \Vert Q) = \sum_x p(x) \log\frac{p(x)}{q(x)}$. It fails symmetry ($D_{KL}(P \Vert Q) \ne D_{KL}(Q \Vert P)$) and the triangle inequality, so it is a divergence rather than a metric. Forward KL ($D_{KL}(P \Vert Q)$) is mean-seeking (covers all modes of $P$), while reverse KL ($D_{KL}(Q \Vert P)$) is mode-seeking.
 
 ### Wasserstein Distance (Earth Mover's Distance)
 
@@ -404,26 +383,7 @@ Why L1 produces sparsity but L2 does not: picture the constraint region in 2D we
 
 ### Nearest Neighbor Search
 
-Every distance function implies a nearest neighbor search problem: given a query point, find the closest points in a dataset.
-
-Exact nearest neighbor search is $O(n \cdot d)$ per query in a dataset of $n$ points with $d$ dimensions. For large datasets, this is too slow.
-
-Approximate Nearest Neighbor (ANN) algorithms trade a small amount of accuracy for massive speed gains:
-
-```
-Algorithm         Approach                      Used by
-KD-trees          Axis-aligned space partition   scikit-learn (low-dim)
-Ball trees        Nested hyperspheres            scikit-learn (medium-dim)
-LSH               Random hash projections        Near-duplicate detection
-HNSW              Hierarchical navigable         FAISS, Qdrant, Weaviate
-                  small-world graph
-IVF               Inverted file index with       FAISS (billion-scale)
-                  cluster-based search
-Product quant.    Compress vectors, search       FAISS (memory-constrained)
-                  in compressed space
-```
-
-HNSW (Hierarchical Navigable Small World) is the dominant algorithm in modern vector databases. It builds a multi-layer graph where each node connects to its approximate nearest neighbors. Search starts at the top layer (sparse, long jumps) and descends to the bottom layer (dense, short jumps).
+Every distance function defines a nearest neighbor query: find the closest points to a query in a dataset. Exact search scans all $n$ points in $O(n \cdot d)$ time. At million-vector scale, vector databases use approximate nearest neighbor (ANN) indexes (covered in Phase 11) to trade tiny recall loss for massive speedups.
 
 ## Build It
 
@@ -511,7 +471,7 @@ When you call `model.encode(text)` and then search a vector database, this is wh
 
 4. Compute the Wasserstein distance between [0.5, 0.5, 0, 0] and [0, 0, 0.5, 0.5] by hand using the CDF method. Then compute it between [0.25, 0.25, 0.25, 0.25] and [0, 0, 0.5, 0.5]. Which is larger and why?
 
-5. Implement MinHash for approximate Jaccard similarity. Generate 100 random sets, compute exact Jaccard for all pairs, and compare with MinHash approximation using 50, 100, and 200 hash functions. Plot the approximation error.
+5. Generate 200 2D points from a strongly correlated Gaussian with covariance `[[4, 3.5], [3.5, 4]]`. Compare Euclidean distance and Mahalanobis distance from the mean for two test points: `(2, 2)` and `(2, -2)`. Which metric flags `(2, -2)` as an outlier?
 
 ### Hints
 
@@ -523,7 +483,7 @@ When you call `model.encode(text)` and then search a vector database, this is wh
 
 **Exercise 4.** Write the cumulative sum of each distribution, then add the absolute differences of the two cumulative sums. Check both hand results with `wasserstein_1d(p, q)`, then explain the larger value by how far the probability mass must move.
 
-**Exercise 5.** For each hash function, the MinHash signature of a set is the minimum hash value over its elements, and the fraction of hash functions where two sets get the same minimum estimates their Jaccard similarity. Compare each estimate with `jaccard_similarity`; the error should fall roughly as $1/\sqrt{k}$ for $k$ hash functions.
+**Exercise 5.** Sample with `np.random.multivariate_normal([0, 0], [[4, 3.5], [3.5, 4]], 200)`, compute `cov_inv = np.linalg.inv(np.cov(X, rowvar=False))`, and call `mahalanobis_distance`. Both test points have identical Euclidean distance $\sqrt{8}$, while `(2, -2)` has a much larger Mahalanobis distance.
 
 ## Key Terms
 
