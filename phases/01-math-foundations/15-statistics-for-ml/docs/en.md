@@ -329,22 +329,108 @@ Parametric tests (t-test, Pearson $r$) assume roughly normal data or large $n$ (
 4. **Confusing statistical and practical significance** — report both p-value and effect size (Cohen's $d$).
 5. **Assuming independence on grouped data** — multiple samples from the same patient or document are correlated.
 
-## Building It
+## Build It
 
-You will implement:
+The full standard-library suite lives in `code/statistics.py` (with a TypeScript port in `code/statistics.ts`). Below are the four core building blocks.
 
-1. **Descriptive statistics from scratch** (mean, median, mode, standard deviation, percentiles, IQR)
-2. **Correlation functions** (Pearson and Spearman, with the covariance matrix)
-3. **Hypothesis tests** (one-sample t-test, two-sample t-test, chi-squared test)
-4. **Bootstrap confidence intervals** (for any statistic, no assumptions needed)
-5. **A/B test simulator** (generate data, test, check for Type I and Type II errors)
-6. **Statistical vs practical significance demo** (showing that large $n$ makes everything "significant")
+### Step 1: Sample covariance, Pearson, and Spearman with tie averaging
 
-All from scratch, using only `math` and `random`. No numpy, no scipy.
+```python
+import math, random
 
-```figure
-f3-bootstrap-resample
+def mean(xs):
+    return sum(xs) / len(xs)
+
+def variance(xs):
+    m = mean(xs)
+    return sum((x - m) ** 2 for x in xs) / (len(xs) - 1)
+
+def covariance(xs, ys):
+    mx, my = mean(xs), mean(ys)
+    return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / (len(xs) - 1)
+
+def pearson(xs, ys):
+    return covariance(xs, ys) / math.sqrt(variance(xs) * variance(ys))
+
+def rank_data(xs):
+    indexed = sorted(enumerate(xs), key=lambda p: p[1])
+    ranks = [0.0] * len(xs)
+    i = 0
+    while i < len(indexed):
+        j = i
+        while j + 1 < len(indexed) and indexed[j + 1][1] == indexed[i][1]:
+            j += 1
+        avg = (i + j) / 2.0 + 1.0
+        for k in range(i, j + 1):
+            ranks[indexed[k][0]] = avg
+        i = j + 1
+    return ranks
+
+def spearman(xs, ys):
+    return pearson(rank_data(xs), rank_data(ys))
 ```
+
+### Step 2: Welch's t-test and Cohen's d
+
+```python
+def welch_t_and_df(a, b):
+    va, vb = variance(a), variance(b)
+    na, nb = len(a), len(b)
+    se = math.sqrt(va / na + vb / nb)
+    t_stat = (mean(a) - mean(b)) / se
+    df = (va / na + vb / nb) ** 2 / ((va / na) ** 2 / (na - 1) + (vb / nb) ** 2 / (nb - 1))
+    return t_stat, df
+
+def cohens_d(a, b):
+    na, nb = len(a), len(b)
+    pooled = math.sqrt(((na - 1) * variance(a) + (nb - 1) * variance(b)) / (na + nb - 2))
+    return (mean(a) - mean(b)) / pooled
+```
+
+### Step 3: Paired bootstrap confidence interval
+
+```python
+def paired_bootstrap_ci(scores_a, scores_b, n_boot=5000, seed=42):
+    rng = random.Random(seed)
+    n = len(scores_a)
+    diffs = []
+    for _ in range(n_boot):
+        idx = [rng.randrange(n) for _ in range(n)]
+        diff = mean([scores_b[i] for i in idx]) - mean([scores_a[i] for i in idx])
+        diffs.append(diff)
+    diffs.sort()
+    return diffs[int(0.025 * n_boot)], diffs[int(0.975 * n_boot)]
+```
+
+## Use It
+
+In production, `scipy.stats` implements exact p-values, rank correlations, and bootstrap CIs:
+
+```python
+from scipy import stats
+
+r, p_r = stats.pearsonr(x, y)
+rho, p_rho = stats.spearmanr(x, y)
+t_stat, p_val = stats.ttest_ind(model_a, model_b, equal_var=False)  # Welch's t-test
+chi2, p_chi2 = stats.chisquare([120, 80], f_exp=[100, 100])
+```
+
+## Exercises
+
+1. **Outliers vs correlation.** Generate 30 points along $y = x^3$ and compute both `pearson` and `spearman`. Add one extreme outlier and check which metric degrades more.
+2. **Welch vs paired t-test.** Compare two models scored on the same 10 folds using `two_sample_ttest` and `paired_ttest` in `code/statistics.py`. Why does the paired test have higher power?
+3. **Bootstrap CI for model comparison.** Run `paired_bootstrap_ci` on two sets of 50 per-item accuracy scores (`0` or `1`). Check whether the 95% CI includes `0`.
+4. **Multiple comparisons.** Simulate 20 independent A/A tests (same underlying mean) at $\alpha = 0.05$. Measure how often at least one test reports $p < 0.05$, then apply Bonferroni ($\alpha / 20$).
+
+### Hints
+
+**Exercise 1.** For monotonic $y = x^3$, `spearman` returns `1.0` while `pearson` is below `1.0`. Adding a single extreme outlier pulls `pearson` sharply while barely moving `spearman`.
+
+**Exercise 2.** Paired differences `b_i - a_i` cancel fold-to-fold difficulty variance. Expect a smaller p-value from `paired_ttest` than from `two_sample_ttest`.
+
+**Exercise 3.** Call `paired_bootstrap_ci(scores_a, scores_b)` and check `lo > 0 or hi < 0`. Resampling shared indices preserves per-item correlation.
+
+**Exercise 4.** Repeat 1,000 batches of 20 A/A trials. Without correction, roughly 64% of batches have a false positive. With Bonferroni (`p < 0.0025`), that rate drops near 5%.
 
 ## Key Terms
 
