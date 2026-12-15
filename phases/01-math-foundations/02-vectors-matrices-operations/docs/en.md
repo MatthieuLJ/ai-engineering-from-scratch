@@ -306,7 +306,7 @@ The Matrix class built here is the foundation for the mini neural network framew
 
 2. **Implement 3x3 inverse.** Extend the Matrix class to compute inverses for 3x3 matrices using the adjugate method. Test it against NumPy's `np.linalg.inv`.
 
-3. **Build a two-layer network.** Using only your Matrix class (no NumPy), create a two-layer neural network: input (3) -> hidden (4) -> output (2). Initialize random weights, run a forward pass, and verify all shapes are correct.
+3. **Build a two-layer network.** Build a two-layer network using only your Matrix class: input (3) -> hidden (4) -> output (2). Initialize random weights, run a forward pass, and verify all shapes.
 
 ### Hints
 
@@ -318,8 +318,8 @@ The Matrix class built here is the foundation for the mini neural network framew
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
-|------|----------------|----------------------|
+| Term | What people say | What it means |
+|------|----------------|---------------|
 | Vector | "An arrow" | An ordered list of numbers. In AI: a point in high-dimensional space. |
 | Matrix | "A table of numbers" | A linear transformation. It maps vectors from one space to another. |
 | Matrix multiply | "Just multiply the numbers" | Dot products between every row of the first matrix and every column of the second. Order matters. |
