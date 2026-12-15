@@ -194,8 +194,6 @@ The eigenvalues of the adjacency matrix and Laplacian reveal structural properti
 
 Why does this work? The eigenvectors of $L$ encode the "smoothest" functions on the graph. Nodes that are well-connected get similar eigenvector values. Nodes separated by a bottleneck get different values. The eigenvectors naturally separate clusters.
 
-**Random walk connection.** The normalized Laplacian relates to random walks on the graph. The stationary distribution of a random walk is proportional to node degree. The mixing time (how fast the walk converges) depends on the spectral gap.
-
 ### Message Passing
 
 The core operation of Graph Neural Networks. Each node collects messages from its neighbors, aggregates them, and updates its own state.
@@ -216,7 +214,7 @@ This is matrix multiplication in disguise. If $H$ is the matrix of all node feat
 H^{(k+1)} = \sigma\left(A_{\text{norm}} H^{(k)} W\right)
 ```
 
-where $A_{\text{norm}}$ is the normalized adjacency matrix (each row sums to 1).
+Here $A_{\text{norm}} = D^{-1}A$ averages pure neighbors. Adding self-loops gives $(D+I)^{-1}(A+I)$, which also includes each node's own features. Graph Convolutional Networks (GCNs) use the symmetric normalization $\hat{D}^{-1/2}\hat{A}\hat{D}^{-1/2}$ (with $\hat{A} = A + I$ and $\hat{D}$ its degree matrix), yielding $H^{(l+1)} = \sigma(\hat{D}^{-1/2}\hat{A}\hat{D}^{-1/2} H^{(l)} W^{(l)})$ — a direct spectral cousin of the normalized Laplacian $L_{\text{sym}} = I - D^{-1/2} A D^{-1/2}$ that prevents high-degree hub nodes from dominating the aggregation.
 
 One round of message passing lets each node "see" its immediate neighbors. Two rounds let it see neighbors of neighbors. $K$ rounds give each node information from its $K$-hop neighborhood.
 
@@ -295,6 +293,8 @@ class Graph:
         return D
 
     def laplacian(self):
+        if self.directed:
+            raise ValueError("Symmetric Laplacian requires an undirected graph")
         return self.degree_matrix() - self.adjacency_matrix()
 ```
 
@@ -363,25 +363,18 @@ def laplacian_eigenvalues(graph):
 
 `eigvalsh` is for symmetric matrices -- the Laplacian is always symmetric for undirected graphs. It returns eigenvalues in ascending order. Count the zeros to find the number of connected components.
 
-### Step 4: Spectral clustering
+### Step 4: Spectral bisection
 
 ```python
-def spectral_clustering(graph, k=2):
+def spectral_bisection(graph):
     import numpy as np
     L = graph.laplacian()
-    eigenvalues, eigenvectors = np.linalg.eigh(L)
-    features = eigenvectors[:, 1:k+1]
-
-    labels = np.zeros(graph.n, dtype=int)
-    for i in range(graph.n):
-        if features[i, 0] >= 0:
-            labels[i] = 0
-        else:
-            labels[i] = 1
-    return labels
+    _, eigenvectors = np.linalg.eigh(L)
+    fiedler = eigenvectors[:, 1]
+    return (fiedler < 0).astype(int)
 ```
 
-For $k=2$, the sign of the Fiedler vector splits the graph into two clusters. For $k>2$, you would run $k$-means on the first $k$ eigenvectors (excluding the trivial all-ones eigenvector).
+The sign of the Fiedler vector splits a connected graph into two clusters. For $k > 2$ clusters, `code/graph_theory.py` runs k-means (covered in Phase 2) on the first $k$ non-trivial eigenvectors in `spectral_clustering(graph, k)`.
 
 ### Step 5: Message passing
 
@@ -458,29 +451,7 @@ The Fiedler vector does the heavy lifting. Positive entries in one cluster, nega
 
 ## Ship It
 
-This lesson produces:
-- `outputs/skill-graph-analysis.md` -- a skill reference for analyzing graph-structured data
-
-## Connections
-
-| Concept | Where it shows up |
-|---------|------------------|
-| Adjacency matrix | GCN, GAT, GraphSAGE input |
-| Laplacian | Spectral clustering, ChebNet filters |
-| BFS | Knowledge graph traversal, shortest path queries |
-| Message passing | Every GNN layer, neural message passing |
-| Spectral gap | Graph connectivity, mixing time of random walks |
-| Degree distribution | Power-law networks, node feature engineering |
-| Connected components | Preprocessing, handling disconnected graphs |
-| PageRank | Node importance ranking, attention initialization |
-
-GNNs deserve special mention. The graph convolution operation in GCN (Kipf & Welling, 2017) uses the adjacency matrix with added self-loops, $\hat{A} = A + I$:
-
-```math
-H^{(l+1)} = \sigma\left(\hat{D}^{-1/2} \hat{A} \hat{D}^{-1/2} H^{(l)} W^{(l)}\right)
-```
-
-where $\hat{A} = A + I$ (adjacency plus self-loops) and $\hat{D}$ is the degree matrix of $\hat{A}$. The self-loops ensure each node includes its own features during aggregation. This is exactly message passing with symmetric normalization. $\hat{D}^{-1/2} \hat{A} \hat{D}^{-1/2}$ is the normalized adjacency matrix. The Laplacian shows up because this normalization is related to $L_{\text{sym}} = I - D^{-1/2} A D^{-1/2}$. Understanding the Laplacian means understanding why GCNs work.
+This lesson produces `outputs/skill-graph-analysis.md`, a skill reference for analyzing graph-structured data.
 
 ## Exercises
 

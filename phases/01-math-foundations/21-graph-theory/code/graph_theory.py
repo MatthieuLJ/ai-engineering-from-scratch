@@ -36,6 +36,8 @@ class Graph:
         return D
 
     def laplacian(self):
+        if self.directed:
+            raise ValueError("Symmetric Laplacian requires an undirected graph")
         return self.degree_matrix() - self.adjacency_matrix()
 
     def __repr__(self):
