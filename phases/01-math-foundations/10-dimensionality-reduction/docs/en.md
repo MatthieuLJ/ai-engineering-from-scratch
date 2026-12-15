@@ -56,16 +56,17 @@ The algorithm:
 5. Project               (keep top k eigenvectors, drop the rest)
 ```
 
-Why eigendecomposition? The covariance matrix is symmetric and positive semi-definite. Its eigenvectors are orthogonal directions in feature space. The eigenvalues tell you how much variance each direction captures. The eigenvector with the largest eigenvalue points along the direction of maximum variance.
+Why eigendecomposition? After centering $X_c = X - \mu$, the sample covariance matrix is:
 
-```mermaid
-graph LR
-    A["Original data (2D)\nData spread in both\nx and y directions"] -->|"PCA rotation"| B["After PCA\nPC1 captures the elongated spread\nPC2 captures the narrow spread\nDrop PC2 and you lose little info"]
+```math
+C = \frac{1}{n - 1} X_c^T X_c
 ```
 
-- **Before PCA:** Data cloud is spread diagonally across both x and y axes
-- **After PCA:** Coordinate system is rotated so PC1 aligns with the direction of maximum variance (elongated spread) and PC2 aligns with the direction of minimum variance (narrow spread)
-- **Dimensionality reduction:** Dropping PC2 projects the data onto PC1, losing very little information
+Entry $C_{ij}$ measures how features $i$ and $j$ vary together, and the diagonal $C_{ii}$ holds each feature's variance. For four 2D points $(-2, -2), (-1, -1), (1, 1), (2, 2)$ (already centered), $C = \frac{1}{3}\begin{bmatrix}10 & 10\\10 & 10\end{bmatrix}$. Its top eigenvector $(1, 1)/\sqrt{2}$ has eigenvalue $\lambda_1 = 20/3$ (all the variance), while $\lambda_2 = 0$.
+
+```figure
+pca-axes
+```
 
 ### Explained variance ratio
 
@@ -191,10 +192,6 @@ Plotting cumulative explained variance against number of components gives you th
 - Downstream task performance plateaus
 
 Reconstruction error is useful beyond choosing $k$. You can use it for anomaly detection: samples with high reconstruction error are outliers that do not fit the learned subspace. This is the basis of PCA-based anomaly detection in production systems.
-
-```figure
-pca-axes
-```
 
 ## Build It
 
