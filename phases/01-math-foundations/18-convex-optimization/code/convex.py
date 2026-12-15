@@ -123,6 +123,14 @@ def lagrange_solve(f_grad, g_val, g_grad, x0, lr=0.01,
     return history
 
 
+def rosenbrock_hessian(x):
+    h00 = 2 - 400 * x[1] + 1200 * x[0] ** 2
+    h01 = -400 * x[0]
+    h10 = -400 * x[0]
+    h11 = 200
+    return [[h00, h01], [h10, h11]]
+
+
 def demo_convexity_checker():
     print("=" * 65)
     print("  CONVEXITY CHECKER")
@@ -455,13 +463,6 @@ def demo_first_vs_second_order():
         dx = -2 * (1 - x[0]) + 200 * (x[1] - x[0] ** 2) * (-2 * x[0])
         dy = 200 * (x[1] - x[0] ** 2)
         return [dx, dy]
-
-    def rosenbrock_hessian(x):
-        h00 = 2 - 400 * x[1] + 1200 * x[0] ** 2
-        h01 = -400 * x[0]
-        h10 = -400 * x[0]
-        h11 = 200
-        return [[h00, h01], [h10, h11]]
 
     start = [0.5, 0.5]
 

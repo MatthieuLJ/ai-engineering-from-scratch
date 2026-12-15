@@ -423,11 +423,13 @@ def check_convexity(f, dim, bounds=(-5, 5), samples=1000):
 Implement Newton's method using an explicit Hessian. Compare convergence speed against gradient descent.
 
 ```python
-def newtons_method(f, grad_f, hessian_f, x0, steps=50, tol=1e-12):
+def newtons_method(grad_f, hessian_f, x0, steps=50, tol=1e-12):
     x = list(x0)
     history = [x[:]]
     for _ in range(steps):
         g = grad_f(x)
+        if sum(gi ** 2 for gi in g) < tol:
+            break
         H = hessian_f(x)
         det = H[0][0] * H[1][1] - H[0][1] * H[1][0]
         if abs(det) < 1e-15:
@@ -442,14 +444,12 @@ def newtons_method(f, grad_f, hessian_f, x0, steps=50, tol=1e-12):
         ]
         x = [x[0] - dx[0], x[1] - dx[1]]
         history.append(x[:])
-        if sum(gi ** 2 for gi in g) < tol:
-            break
     return history
 ```
 
-### Step 3: Lagrange multiplier solver
+### Step 3: Primal-dual Lagrange multiplier solver
 
-Solve constrained optimization using gradient descent on the Lagrangian.
+Solve equality-constrained optimization using primal-dual gradient descent-ascent (descending in `x`, ascending in `lam`):
 
 ```python
 def lagrange_solve(f_grad, g_val, g_grad, x0, lr=0.01,
@@ -503,24 +503,21 @@ For non-convex problems (neural networks):
 - Do not waste time searching for the global minimum. A good local minimum is sufficient.
 
 ```python
+import numpy as np
 from scipy.optimize import minimize
 
+rng = np.random.default_rng(42)
+X = rng.standard_normal((100, 4))
+w_true = np.array([2.0, -1.0, 0.5, 0.0])
+y = X @ w_true + rng.normal(0, 0.1, 100)
+
 result = minimize(
-    fun=lambda w: sum((y - X @ w) ** 2) + 0.1 * sum(w ** 2),
-    x0=np.zeros(d),
-    method='L-BFGS-B',
+    fun=lambda w: np.sum((y - X @ w) ** 2) + 0.1 * np.sum(w ** 2),
+    x0=np.zeros(X.shape[1]),
+    method="L-BFGS-B",
     jac=lambda w: -2 * X.T @ (y - X @ w) + 0.2 * w,
 )
-```
-
-For SVMs, the dual formulation lets you use the kernel trick:
-
-```python
-from sklearn.svm import SVC
-
-svm = SVC(kernel='rbf', C=1.0)
-svm.fit(X_train, y_train)
-print(f"Support vectors: {svm.n_support_}")
+print("L-BFGS-B weights:", np.round(result.x, 4))
 ```
 
 ## Exercises
