@@ -4,7 +4,7 @@
 
 **Type:** Learn
 **Languages:** Python, TypeScript
-**Prerequisites:** Phase 1, Lesson 06 (Probability)
+**Prerequisites:** Phase 1, Lesson 06 (Probability and Distributions)
 **Time:** ~60 minutes
 
 ## Learning Objectives
@@ -18,7 +18,7 @@
 
 You call `CrossEntropyLoss()` in every classification model you train. You see "perplexity" in every language model paper. You read about KL divergence in VAEs, distillation, and RLHF. These are not disconnected concepts. They are all the same idea wearing different hats.
 
-Information theory gives you the language to reason about uncertainty, compression, and prediction. Claude Shannon invented it in 1948 to solve communication problems. Turns out, training a neural network is a communication problem: the model is trying to transmit the correct label through a noisy channel of learned weights.
+Information theory gives you the language to reason about uncertainty, compression, and prediction. Claude Shannon invented it in 1948 to solve communication problems. Training a neural network is also a communication problem: the model transmits the correct label through learned weights.
 
 This lesson builds every formula from scratch so you see where they come from and why they work.
 
@@ -26,7 +26,7 @@ This lesson builds every formula from scratch so you see where they come from an
 
 ### Information Content (Surprise)
 
-When something unlikely happens, it carries more information. A coin landing heads? Not surprising. A lottery win? Very surprising.
+When something unlikely happens, it carries more information. A coin showing heads? Not surprising. A lottery win? Very surprising.
 
 The information content of an event with probability $p$ is:
 
@@ -67,7 +67,7 @@ Entropy measures the irreducible uncertainty in a distribution. You cannot compr
 
 ### Cross-Entropy (The Loss Function You Use Every Day)
 
-Cross-entropy measures the average surprise when you use distribution $Q$ to encode events that actually come from distribution $P$.
+Cross-entropy measures the average surprise when you use distribution $Q$ to encode events drawn from true distribution $P$.
 
 ```math
 H(P, Q) = -\sum_{x} p(x) \log(q(x))
@@ -128,7 +128,7 @@ In decision trees, each split picks the feature $X$ that minimizes $H(Y \mid X)$
 
 ### Mutual Information
 
-Mutual information $I(X;Y)$ measures how much knowing one variable reduces uncertainty about the other:
+Mutual information $I(X, Y)$ measures how much knowing one variable reduces uncertainty about the other:
 
 ```math
 \begin{aligned}
@@ -148,13 +148,13 @@ Here is how all four quantities fit together:
                |<-------- H(Y) = 1.0 ------->|
 ```
 
-Concrete example: suppose $p(X, Y)$ is `[[0.45, 0.05], [0.05, 0.45]]` (two strongly correlated binary variables). Both marginals are `[0.5, 0.5]`, so $H(X) = H(Y) = 1.0$ bit. The joint entropy is $H(X,Y) = 1.469$ bits, leaving $H(Y \mid X) = 0.469$ bits and $I(X;Y) = 0.531$ bits of shared information.
+Concrete example: suppose $p(X, Y)$ is `[[0.45, 0.05], [0.05, 0.45]]` (two strongly correlated binary variables). Both marginals are `[0.5, 0.5]`, so $H(X) = H(Y) = 1.0$ bit. The joint entropy is $H(X,Y) = 1.469$ bits, leaving $H(Y \mid X) = 0.469$ bits and $I(X, Y) = 0.531$ bits of shared information.
 
 Key properties:
-- $I(X;Y) \ge 0$, with equality if and only if $X$ and $Y$ are independent.
-- $I(X;Y) = I(Y;X)$ (symmetric, unlike KL divergence) and $I(X;X) = H(X)$.
+- $I(X, Y) \ge 0$, with equality if and only if $X$ and $Y$ are independent.
+- $I(X, Y) = I(Y, X)$ (symmetric, unlike KL divergence) and $I(X, X) = H(X)$.
 
-In feature selection, you rank each feature $X_i$ by $I(X_i; Y)$ and keep the top $k$. Unlike Pearson correlation (linear only), mutual information detects any statistical dependence, though finite samples need careful binning.
+In feature selection, you rank each feature $X_i$ by $I(X_i, Y)$ and keep the top $k$. Unlike Pearson correlation (linear only), mutual information detects any statistical dependence, though finite samples need careful binning.
 
 | Method | Detects | Computational cost | Handles categorical? |
 |--------|---------|-------------------|---------------------|
@@ -174,7 +174,7 @@ With $\epsilon = 0.1$ and 4 classes:
 - Hard target:  [0, 0, 1, 0]
 - Soft target:  [0.025, 0.025, 0.925, 0.025]
 
-From an information theory perspective, label smoothing increases the entropy of the target distribution. Hard one-hot targets have entropy 0 -- there is no uncertainty. Soft targets have positive entropy.
+From an information theory perspective, label smoothing increases the entropy of the target distribution. Hard one-hot targets have zero entropy because there is no uncertainty. Soft targets have positive entropy.
 
 Why this helps:
 - Prevents the model from driving logits to extreme values (infinite logits would be needed to perfectly match a one-hot target under cross-entropy)
@@ -188,7 +188,7 @@ The cross-entropy loss with label smoothing becomes:
 L = (1 - \epsilon) \cdot \text{CE}(\text{hard\_target}, \text{prediction}) + \epsilon \cdot H_{\text{uniform}}(\text{prediction})
 ```
 
-The second term penalizes predictions that are far from uniform -- a direct regularization on confidence.
+The second term penalizes predictions that are far from uniform, which directly regularizes confidence.
 
 ### Why Cross-Entropy Is THE Classification Loss
 
@@ -369,7 +369,7 @@ print(f"Cross-ent:  {np_cross_entropy(true, pred):.4f} nats")
 print(f"KL div:     {np_kl_divergence(true, pred):.4f} nats")
 ```
 
-You built from scratch what `torch.nn.CrossEntropyLoss()` does internally. Now you know why the loss goes down during training: your model's predicted distribution is getting closer to the true distribution, measured in nats of wasted information.
+You built from scratch what `torch.nn.CrossEntropyLoss()` does internally. Loss drops during training because your model's predicted distribution moves closer to the true distribution, measured in nats.
 
 ## Exercises
 
@@ -383,9 +383,9 @@ You built from scratch what `torch.nn.CrossEntropyLoss()` does internally. Now y
 
 ### Hints
 
-**Exercise 1.** Call `entropy` with 26 equal probabilities; the result must be $\log_2 26 \approx 4.70$ bits. Real letter frequencies are not uniform, so the entropy with them must be lower.
+**Exercise 1.** Call `entropy` with 26 equal probabilities. The result must be $\log_2 26 \approx 4.70$ bits. Real letter frequencies are not uniform, so their entropy must be lower.
 
-**Exercise 2.** Compute `softmax` of the logits, then $-\ln$ of the probability at index 1, and compare with `cross_entropy_loss(1, logits)`; both must be close to 3.06. The loss approaches 0 only when the logit for class 1 is much larger than the other two.
+**Exercise 2.** Compute `-log_softmax(logits)[1]` and compare with `cross_entropy_loss(1, logits)`. Both must be close to 3.06. The loss approaches 0 only when the logit for class 1 is much larger than the other two.
 
 **Exercise 3.** Use two small distributions with different shapes, for example $P = [0.9, 0.1]$ and $Q = [0.5, 0.5]$, and call `kl_divergence` in both orders. The two values must differ, because each direction weights the log ratio by a different distribution.
 
@@ -393,7 +393,7 @@ You built from scratch what `torch.nn.CrossEntropyLoss()` does internally. Now y
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
+| Term | What people say | What it means |
 |------|----------------|----------------------|
 | Information content | "Surprise" | The number of bits (or nats) needed to encode an event: $-\log(p)$ |
 | Entropy | "Randomness" | The average surprise across all outcomes of a distribution. Measures irreducible uncertainty. |
