@@ -281,129 +281,36 @@ Rules of thumb:
 
 Always check gradients when implementing a new layer or loss function. PyTorch provides `torch.autograd.gradcheck()` for this.
 
-### Mixed Precision Training
+### bfloat16 vs float16 and Loss Scaling
 
-Modern GPUs have specialized hardware (Tensor Cores) that compute float16 matrix multiplications 2-8x faster than float32. Mixed precision training exploits this:
-
-```
-1. Maintain float32 master copy of weights
-2. Forward pass in float16 (fast)
-3. Compute loss in float32 (prevents overflow)
-4. Backward pass in float16 (fast)
-5. Scale gradients to float32
-6. Update float32 master weights
-```
-
-The problem with pure float16 training: gradients are often very small (1e-8 or smaller). Float16 underflows anything below ~6e-8 to zero. Your model stops learning because all gradient updates are zero.
-
-The fix is loss scaling:
+Modern GPUs run 16-bit matrix math 2-8x faster than float32, but the two 16-bit formats trade precision for range:
 
 ```
-1. Multiply loss by a large scale factor (e.g., 1024)
-2. Backward pass computes gradients of (loss * 1024)
-3. All gradients are 1024x larger (pushed above float16 underflow)
-4. Divide gradients by 1024 before updating weights
-5. Net effect: same update, but no underflow
+float16:   [1 sign] [5 exponent]  [10 mantissa]   max ~65,504,    min normal ~6.1e-5
+bfloat16:  [1 sign] [8 exponent]  [7 mantissa]    max ~3.4e38,    same range as float32
 ```
 
-Dynamic loss scaling adjusts the scale factor automatically. Start with a large value (65536). If gradients overflow to `inf`, halve it. If $N$ steps pass without overflow, double it.
+In pure float16, small gradients below ~6e-8 underflow to zero and activations above 65,504 overflow to `inf`. **Loss scaling** fixes underflow: multiply the loss by a constant (such as 1024) before backprop so gradients stay representable in float16, then divide by the same constant before updating float32 master weights.
 
-### bfloat16 vs float16: Why bfloat16 Wins for Training
-
-```
-float16:   [1 sign] [5 exponent]  [10 mantissa]
-bfloat16:  [1 sign] [8 exponent]  [7 mantissa]
-```
-
-float16 has more precision (10 mantissa bits vs 7) but limited range (max ~65,504). bfloat16 has less precision but the same range as float32 (max ~3.4e38).
-
-For training neural networks:
-
-- Activations and logits regularly exceed 65,504 during training spikes. float16 overflows; bfloat16 handles it.
-- Loss scaling is required with float16 but usually unnecessary with bfloat16 because its range covers the gradient magnitude spectrum.
-- bfloat16 is a simple truncation of float32: drop the bottom 16 bits of the mantissa. Conversion is trivial and lossless in the exponent.
-
-float16 is preferred for inference where values are bounded and precision matters more. bfloat16 is preferred for training where range matters more. This is why TPUs and modern NVIDIA GPUs (A100, H100) have native bfloat16 support.
+Because bfloat16 keeps float32's 8-bit exponent, it handles large spikes and tiny gradients without loss scaling. Converting float32 to bfloat16 simply drops the bottom 16 mantissa bits.
 
 ### Gradient Clipping
 
-Exploding gradients happen when gradients grow exponentially through many layers (common in RNNs, deep networks, and transformers). A single large gradient can corrupt all weights in one step.
+When gradients explode (common in deep or recurrent networks), a single huge step can push weights into `nan`/`inf` territory. Two ways to cap gradients:
 
-Two types of clipping:
-
-**Clip by value:** clamp each gradient element independently.
-
-```
-grad = clamp(grad, -max_val, max_val)
-```
-
-Simple but can change the direction of the gradient vector.
-
-**Clip by norm:** scale the entire gradient vector so its norm does not exceed a threshold.
-
-```
-if ||grad|| > max_norm:
-    grad = grad * (max_norm / ||grad||)
-```
-
-Preserves the direction of the gradient. This is what `torch.nn.utils.clip_grad_norm_()` does. It is the standard choice.
-
-Typical values: `max_norm=1.0` for transformers, `max_norm=0.5` for RL, `max_norm=5.0` for simpler networks.
-
-Gradient clipping is not a hack. It is a safety mechanism. Without it, a single outlier batch can produce a gradient large enough to ruin weeks of training.
-
-### Normalization Layers as Numerical Stabilizers
-
-Batch normalization, layer normalization, and RMS normalization are usually presented as regularizers that help training converge. They are also numerical stabilizers.
-
-Without normalization, activations can grow or shrink exponentially through layers:
-
-```
-Layer 1: values in [0, 1]
-Layer 5: values in [0, 100]
-Layer 10: values in [0, 10,000]
-Layer 50: values in [0, inf]
-```
-
-Normalization recenters and rescales activations at every layer:
-
-```math
-\mathop{\mathrm{LayerNorm}}(x) = \frac{x - \mathop{\mathrm{mean}}(x)}{\mathop{\mathrm{std}}(x) + \epsilon} \cdot \gamma + \beta
-```
-
-The `epsilon` (typically 1e-5) prevents division by zero when all activations are identical. The learned parameters `gamma` and `beta` let the network restore any scale it needs.
-
-This keeps values in a numerically safe range throughout the network, preventing both overflow in the forward pass and gradient explosion in the backward pass.
+- **Clip by value:** clamp every element to `[-c, c]`. Simple, but distorts the gradient direction because different components are scaled by different factors.
+- **Clip by norm (preferred):** if $\|g\|_2 > \text{max\_norm}$, rescale the whole vector by $g \leftarrow g \cdot \frac{\text{max\_norm}}{\|g\|_2}$. This caps the step length while preserving the exact gradient direction.
 
 ### Common ML Numerical Bugs
 
-**Bug: Loss is NaN after a few epochs.**
-Cause: logits grew too large, softmax overflowed. Or learning rate is too high and weights diverged.
-Fix: use stable softmax (max subtraction), reduce learning rate, add gradient clipping.
+| Symptom | Likely numerical cause | Fix |
+|---------|------------------------|-----|
+| Loss becomes `NaN` on step 1 | `log(0)`, `0/0`, or unscaled `exp()` overflow | Add $\epsilon$ inside `log`/denominators; use log-sum-exp |
+| Loss explodes then hits `NaN` | Learning rate too high or exploding gradients | Lower LR and clip gradient norm (`max_norm=1.0`) |
+| Loss stuck near $\log(K)$ | Softmax/sigmoid saturation or zeroed gradients | Check init scale and float16 underflow (use loss scaling or bfloat16) |
+| Variance turns negative | Naive $\mathbb{E}[X^2] - \mathbb{E}[X]^2$ catastrophic cancellation | Use Welford's online algorithm or two-pass centered variance |
 
-**Bug: Loss is stuck at log(num_classes).**
-Cause: model outputs are near-uniform probabilities. Often means gradients are vanishing or the model is not learning at all.
-Fix: check that data labels are correct, verify the loss function, check for dead ReLUs.
-
-**Bug: Validation accuracy is lower than expected by 1-3%.**
-Cause: mixed precision without proper loss scaling. Gradient underflow silently zeroes out small updates.
-Fix: enable dynamic loss scaling, or switch to bfloat16.
-
-**Bug: Gradient norms are 0.0 for some layers.**
-Cause: dead ReLU neurons (all inputs negative), or float16 underflow.
-Fix: use LeakyReLU or GELU, use gradient scaling, check weight initialization.
-
-**Bug: Model works on one GPU but gives different results on another.**
-Cause: non-deterministic floating point accumulation order. GPU parallel reductions sum in different orders on different hardware, and floating point addition is not associative.
-Fix: accept small differences (1e-6), or set `torch.use_deterministic_algorithms(True)` and accept the speed penalty.
-
-**Bug: `exp()` returns `inf` in loss computation.**
-Cause: raw logits passed to `exp()` without the max-subtraction trick.
-Fix: use `torch.nn.functional.log_softmax()` which implements log-sum-exp internally.
-
-**Bug: Training diverges after switching from float32 to float16.**
-Cause: float16 cannot represent gradient magnitudes below 6e-8 or activations above 65,504.
-Fix: use mixed precision with loss scaling (AMP), or use bfloat16 instead.
+You will combine mixed precision, normalization layers, and gradient clipping in full training loops in Phase 3 (and [`code/numerical.py`](../code/numerical.py) includes runnable demos for each).
 
 ## Build It
 
