@@ -331,33 +331,21 @@ except ImportError:
 
 ## Use It
 
-PCA as preprocessing before a classifier:
+In practice, `sklearn.decomposition.PCA` uses SVD internally and sweeps component counts cleanly to find the explained-variance plateau:
 
 ```python
 from sklearn.decomposition import PCA as SklearnPCA
-from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import train_test_split
-from sklearn.metrics import accuracy_score
 
-X_train, X_test, y_train, y_test = train_test_split(
-    X_mnist, y_mnist, test_size=0.2, random_state=42
-)
-
-results = {}
 for k in [10, 30, 50, 100, 200]:
     pca_k = SklearnPCA(n_components=k)
-    X_tr = pca_k.fit_transform(X_train)
-    X_te = pca_k.transform(X_test)
-
-    clf = LogisticRegression(max_iter=1000, random_state=42)
-    clf.fit(X_tr, y_train)
-    acc = accuracy_score(y_test, clf.predict(X_te))
-    var_captured = sum(pca_k.explained_variance_ratio_)
-    results[k] = (acc, var_captured)
-    print(f"k={k:>3d}  accuracy={acc:.4f}  variance={var_captured:.4f}")
+    Z = pca_k.fit_transform(X_mnist)
+    X_hat = pca_k.inverse_transform(Z)
+    mse = np.mean((X_mnist - X_hat) ** 2)
+    var = pca_k.explained_variance_ratio_.sum()
+    print(f"k={k:>3d}  variance={var:.4f}  recon_mse={mse:.2f}")
 ```
 
-Performance plateaus well before 784 dimensions. That plateau is your operating point.
+Explained variance plateaus well before 784 dimensions. In Phase 2 you will pair this with downstream classifiers to tune $k$ by validation accuracy.
 
 ## Ship It
 
@@ -374,7 +362,7 @@ This lesson produces:
 
 ### Hints
 
-**Exercise 1.** Read `inverse_transform` in the `PCA` class and fit one model for each number of components. Compute `reconstruction_error` for 10, 50, and 200 components; the error must fall as the number of components grows.
+**Exercise 1.** Add `def inverse_transform(self, X_reduced): return X_reduced @ self.components + self.mean` to Step 1's `PCA` class (also shown in `code/dim_reduction.py`). Fit one model for 10, 50, and 200 components and compute `np.mean((X - X_hat) ** 2)`. The error must drop as `k` grows.
 
 **Exercise 2.** Fit `sklearn.manifold.TSNE` three times on the same subset, changing only `perplexity`, and use the same `random_state`. Low perplexity looks at few neighbors, so expect small tight groups; high perplexity looks at more neighbors, so expect larger, smoother groups.
 
