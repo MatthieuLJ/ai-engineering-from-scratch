@@ -319,6 +319,12 @@ def bayes(prior, likelihood, false_positive_rate):
     posterior = likelihood * prior / evidence
     return posterior
 
+def sequential_bayes(prior, likelihood, false_positive_rate, num_tests):
+    current = prior
+    for _ in range(num_tests):
+        current = bayes(current, likelihood, false_positive_rate)
+    return current
+
 result = bayes(prior=0.0001, likelihood=0.99, false_positive_rate=0.01)
 print(f"P(sick|positive) = {result:.4f}")
 ```
@@ -362,6 +368,16 @@ class NaiveBayes:
                 best_score = score
                 best_class = cls
         return best_class
+
+    def top_words(self, cls, n=5):
+        vocab_size = len(self.vocab)
+        total = self.class_word_totals[cls]
+        probs = {
+            w: (self.word_counts[cls].get(w, 0) + self.smoothing)
+            / (total + self.smoothing * vocab_size)
+            for w in self.vocab
+        }
+        return sorted(probs.items(), key=lambda x: x[1], reverse=True)[:n]
 ```
 
 Log probabilities prevent underflow. Multiplying many small probabilities produces numbers too tiny for floating point. Summing log-probabilities is numerically stable and mathematically equivalent.
@@ -406,44 +422,37 @@ for msg in test_messages:
 ### Step 4: Inspect the learned probabilities
 
 ```python
-def show_top_words(classifier, cls, n=5):
-    vocab_size = len(classifier.vocab)
-    total = classifier.class_word_totals[cls]
-    probs = {}
-    for word in classifier.vocab:
-        count = classifier.word_counts[cls].get(word, 0)
-        probs[word] = (count + classifier.smoothing) / (total + classifier.smoothing * vocab_size)
-    sorted_words = sorted(probs.items(), key=lambda x: x[1], reverse=True)
-    for word, prob in sorted_words[:n]:
-        print(f"    {word}: {prob:.4f}")
-
 print("\nTop spam words:")
-show_top_words(classifier, "spam")
+for word, prob in classifier.top_words("spam", 5):
+    print(f"    {word}: {prob:.4f}")
+
 print("\nTop ham words:")
-show_top_words(classifier, "ham")
+for word, prob in classifier.top_words("ham", 5):
+    print(f"    {word}: {prob:.4f}")
 ```
 
 ## Use It
 
-Scikit-learn ships production-ready naive Bayes implementations:
+SciPy provides the Beta distribution directly for conjugate updates and Bayesian A/B testing:
 
 ```python
-from sklearn.feature_extraction.text import CountVectorizer
-from sklearn.naive_bayes import MultinomialNB
-from sklearn.metrics import classification_report
+import numpy as np
+from scipy.stats import beta
 
-vectorizer = CountVectorizer()
-X_train = vectorizer.fit_transform(train_docs)
-clf = MultinomialNB()
-clf.fit(X_train, train_labels)
+rng = np.random.default_rng(42)
 
-X_test = vectorizer.transform(test_messages)
-predictions = clf.predict(X_test)
-for msg, pred in zip(test_messages, predictions):
-    print(f"  '{msg}' -> {pred}")
+# Prior Beta(1, 1) updated with 50/1000 clicks (A) and 65/1000 clicks (B)
+post_a = beta(1 + 50, 1 + 950)
+post_b = beta(1 + 65, 1 + 935)
+
+samples_a = post_a.rvs(size=100_000, random_state=rng)
+samples_b = post_b.rvs(size=100_000, random_state=rng)
+
+print(f"Mean A: {post_a.mean():.4f}, Mean B: {post_b.mean():.4f}")
+print(f"P(B > A): {(samples_b > samples_a).mean():.4f}")
 ```
 
-Same algorithm. CountVectorizer handles tokenization and vocabulary building. MultinomialNB handles smoothing and log-probabilities internally. Your from-scratch version does the same thing in 40 lines.
+`scipy.stats.beta` handles exact means, credible intervals via `.ppf([0.05, 0.95])`, and vectorized sampling. You will meet scikit-learn's `MultinomialNB` when you build classical ML pipelines in Phase 2.
 
 ## Ship It
 
