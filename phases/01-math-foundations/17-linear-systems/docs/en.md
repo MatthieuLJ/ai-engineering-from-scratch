@@ -164,39 +164,7 @@ With partial pivoting, you get $PA = LU$ where $P$ is a permutation matrix recor
 
 ### QR decomposition
 
-QR decomposition factors $A$ into an orthogonal matrix $Q$ and an upper triangular matrix $R$: $A = QR$.
-
-An orthogonal matrix has the property $Q^T Q = I$. Its columns are orthonormal vectors. Multiplying by $Q$ preserves lengths and angles.
-
-```
-A = Q @ R
-
-Q has orthonormal columns: Q^T Q = I
-R is upper triangular
-
-To solve Ax = b:
-  QRx = b
-  Rx = Q^T b    (just multiply by Q^T, no inversion needed)
-  Back substitute to get x.
-```
-
-QR is numerically more stable than LU for solving least-squares problems. The Gram-Schmidt process builds $Q$ column by column:
-
-```
-Given columns a1, a2, ... of A:
-
-q1 = a1 / ||a1||
-
-q2 = a2 - (a2 . q1) * q1        (subtract projection onto q1)
-q2 = q2 / ||q2||                (normalize)
-
-q3 = a3 - (a3 . q1) * q1 - (a3 . q2) * q2
-q3 = q3 / ||q3||
-
-R[i][j] = qi . aj    for i <= j
-```
-
-Each step removes the component along all previous $q$ vectors, leaving only the new orthogonal direction.
+QR decomposition factors $A = QR$, where $Q$ has orthonormal columns ($Q^T Q = I$, built by Gram-Schmidt orthogonalization from Lesson 01) and $R$ is upper triangular. Solving $Ax = b$ reduces to $Rx = Q^T b$ followed by back substitution, which is far more stable than LU or normal equations for least-squares problems.
 
 ### Cholesky decomposition
 
@@ -282,33 +250,7 @@ The regularization makes the matrix better conditioned (easier to invert accurat
 
 ### Pseudoinverse (Moore-Penrose)
 
-The pseudoinverse $A^+$ generalizes matrix inversion to non-square and singular matrices. For any matrix $A$:
-
-```math
-\begin{aligned}
-x &= A^+ b \\[4pt]
-\text{where } A^+ &= V \Sigma^+ U^T \quad \text{(computed via SVD)}
-\end{aligned}
-```
-
-$\Sigma^+$ is formed by taking the reciprocal of each nonzero singular value and transposing the result. If $A = U \Sigma V^T$, then $A^+ = V \Sigma^+ U^T$.
-
-```
-A = U Sigma V^T        (SVD)
-
-Sigma = | 5  0 |       Sigma+ = | 1/5  0  0 |
-        | 0  2 |                | 0  1/2  0 |
-        | 0  0 |
-
-A+ = V Sigma+ U^T
-```
-
-The pseudoinverse gives the minimum-norm least-squares solution. If the system has:
-- One solution: $A^+ b$ gives it.
-- No solution: $A^+ b$ gives the least-squares solution.
-- Infinite solutions: $A^+ b$ gives the one with the smallest $\lVert x \rVert$.
-
-NumPy's `np.linalg.lstsq` and `np.linalg.pinv` both use the SVD internally.
+Lesson 11 built the Moore-Penrose pseudoinverse $A^+ = V \Sigma^+ U^T$ via SVD. For any system $Ax = b$, $x = A^+ b$ returns the exact solution when unique, the least-squares fit when overdetermined, and the minimum-norm solution when underdetermined. NumPy's `np.linalg.lstsq` and `np.linalg.pinv` use SVD internally.
 
 ### Condition number
 
@@ -335,6 +277,10 @@ Rules of thumb:
 - $\kappa \approx 10^{16}$ (for float64): the solution is meaningless. The matrix is effectively singular.
 
 In ML, ill-conditioning happens when features are nearly collinear. Regularization (adding $\lambda I$) improves the condition number from $\sigma_{\max} / \sigma_{\min}$ to $(\sigma_{\max} + \lambda) / (\sigma_{\min} + \lambda)$.
+
+```figure
+linear-system-conditioning
+```
 
 ### Iterative methods: conjugate gradient
 
@@ -392,10 +338,6 @@ Every method in this lesson appears in production ML:
 **Preconditioning.** Large-scale optimizers use incomplete Cholesky or incomplete LU as preconditioners for conjugate gradient solvers.
 
 **Feature engineering.** The condition number of $X^T X$ tells you if your features are collinear. If $\kappa$ is large, drop features or add regularization.
-
-```figure
-linear-system-conditioning
-```
 
 ## Build It
 
@@ -509,7 +451,7 @@ def ridge_regression(A, b, lam):
     return x
 ```
 
-### Step 5: Condition number
+### Step 5: Condition number and conjugate gradient
 
 ```python
 def condition_number(A):
@@ -517,6 +459,25 @@ def condition_number(A):
     if S[-1] < 1e-15:
         return float("inf")
     return S[0] / S[-1]
+
+def conjugate_gradient(A, b, tol=1e-10, max_iter=None):
+    n = len(b)
+    max_iter = max_iter or n
+    x = np.zeros(n)
+    r = b.astype(float) - A @ x
+    p = r.copy()
+    rs_old = r @ r
+    for k in range(max_iter):
+        if np.sqrt(rs_old) < tol:
+            return x, k
+        Ap = A @ p
+        alpha = rs_old / (p @ Ap)
+        x = x + alpha * p
+        r = r - alpha * Ap
+        rs_new = r @ r
+        p = r + (rs_new / rs_old) * p
+        rs_old = rs_new
+    return x, max_iter
 ```
 
 ## Use It
