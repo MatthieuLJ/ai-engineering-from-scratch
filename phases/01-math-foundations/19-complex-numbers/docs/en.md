@@ -11,8 +11,8 @@
 
 - Perform complex arithmetic (add, multiply, divide, conjugate) in both rectangular and polar form
 - Apply Euler's formula to convert between complex exponentials and trigonometric functions
-- Implement the Discrete Fourier Transform using complex roots of unity
-- Explain how complex rotations underlie RoPE and sinusoidal positional encodings in transformers
+- Compute the $N$-th roots of unity and verify how complex multiplication performs 2D rotations
+- Explain how 2D complex rotations underlie rotary and sinusoidal position encodings in transformers
 
 ## The Problem
 
@@ -201,17 +201,11 @@ w_k = e^{2\pi i k/N} \quad \text{for } k = 0, 1, 2, \ldots, N-1
 For $N = 4$, the roots are: $1, i, -1, -i$ (the four compass points).
 For $N = 8$, you get the four compass points plus the four diagonals.
 
-Roots of unity are the foundation of the Discrete Fourier Transform. The DFT decomposes a signal into components at these $N$ equally-spaced frequencies.
+Roots of unity are the foundation of the Discrete Fourier Transform (built in full in Lesson 20), which decomposes a signal into components at these $N$ equally spaced frequencies.
 
-### Connection to the DFT
-
-The Discrete Fourier Transform of a signal $x[0], x[1], \ldots, x[N-1]$ is:
-
-```math
-X[k] = \sum_{n=0}^{N-1} x[n] \, e^{-2\pi i k n/N}
+```figure
+roots-of-unity
 ```
-
-Each $X[k]$ measures how much the signal correlates with the $k$-th root of unity -- a complex sinusoid at frequency $k$. The DFT breaks a signal into $N$ rotating phasors and tells you the amplitude and phase of each one.
 
 ### Why i is not imaginary
 
@@ -242,7 +236,7 @@ PE(pos, 2i+1) &= \cos\left(pos / 10000^{2i/d}\right)
 
 The sin and cos pairs are the real and imaginary parts of complex exponentials at different frequencies. Each frequency provides a different "resolution" for encoding position. Low frequencies change slowly (coarse position). High frequencies change quickly (fine position). Together they give each position a unique frequency fingerprint.
 
-**RoPE (Rotary Position Embedding)** takes this further. It explicitly multiplies query and key vectors by complex rotation matrices. The relative position between two tokens becomes a rotation angle. Attention is computed using these rotated vectors, making the model sensitive to relative position through complex multiplication.
+**RoPE (Rotary Position Embedding)** rotates each 2D pair of coordinates in a token's vector at position $m$ by angle $m\theta$: $z \mapsto z e^{i m \theta}$. The dot product between rotated vectors at positions $m$ and $n$ then depends only on the relative offset $(m - n)\theta$ (used in Phase 7 transformers).
 
 | Operation | Algebraic Form | Geometric Meaning |
 |-----------|---------------|-------------------|
@@ -253,29 +247,6 @@ The sin and cos pairs are the real and imaginary parts of complex exponentials a
 | Phase | $\mathop{\mathrm{atan2}}(b, a)$ | Angle from positive real axis |
 | Division | multiply by conjugate | Reverse rotation and rescale |
 | Power | $r^n e^{in\theta}$ | Rotate $n$ times, scale by $r^n$ |
-
-```mermaid
-graph LR
-    subgraph "Unit Circle"
-        direction TB
-        U1["e^(i*0) = 1"] -.-> U2["e^(i*pi/2) = i"]
-        U2 -.-> U3["e^(i*pi) = -1"]
-        U3 -.-> U4["e^(i*3pi/2) = -i"]
-        U4 -.-> U1
-    end
-    subgraph "Applications"
-        A1["Euler's formula:<br/>e^(i*theta) = cos + i*sin"]
-        A2["DFT uses roots of unity:<br/>e^(2*pi*i*k/N)"]
-        A3["RoPE uses rotation:<br/>q * e^(i*m*theta)"]
-    end
-    U1 --> A1
-    U1 --> A2
-    U1 --> A3
-```
-
-```figure
-roots-of-unity
-```
 
 ## Build It
 
@@ -341,43 +312,7 @@ rotated = point * euler(math.pi / 4)
 
 The magnitude stays the same. Only the angle changes.
 
-### Step 4: DFT from complex arithmetic
-
-```python
-def dft(signal):
-    N = len(signal)
-    result = []
-    for k in range(N):
-        total = Complex(0, 0)
-        for n in range(N):
-            angle = -2 * math.pi * k * n / N
-            total = total + Complex(signal[n], 0) * euler(angle)
-        result.append(total)
-    return result
-```
-
-This is the $O(N^2)$ DFT. Each output $X[k]$ is the sum of the signal samples multiplied by roots of unity.
-
-### Step 5: Inverse DFT
-
-The inverse DFT reconstructs the original signal from its spectrum. The only changes from the forward DFT: flip the sign in the exponent and divide by $N$.
-
-```python
-def idft(spectrum):
-    N = len(spectrum)
-    result = []
-    for n in range(N):
-        total = Complex(0, 0)
-        for k in range(N):
-            angle = 2 * math.pi * k * n / N
-            total = total + spectrum[k] * euler(angle)
-        result.append(Complex(total.real / N, total.imag / N))
-    return result
-```
-
-This gives you perfect reconstruction. Apply DFT, then IDFT, and you get back the original signal to machine precision. No information is lost.
-
-### Step 6: Roots of unity
+### Step 4: Roots of unity
 
 ```python
 def roots_of_unity(N):
@@ -388,7 +323,7 @@ Verify two properties:
 - Every root has magnitude exactly 1.
 - The sum of all $N$ roots is zero (they cancel out by symmetry).
 
-These properties are what make the DFT invertible. The roots of unity form an orthogonal basis for the frequency domain.
+These roots form the orthogonal frequency basis you will use to build the DFT and FFT in Lesson 20.
 
 ## Use It
 
@@ -434,7 +369,7 @@ Run `code/complex_numbers.py` or `npx tsx code/complex_numbers.ts` to generate `
 
 2. **Rotation sequence.** Start with the point $(1, 0)$. Multiply by $e^{i\pi/6}$ twelve times. Verify that you return to $(1, 0)$ after 12 multiplications. Print the coordinates at each step and confirm they trace a regular 12-gon.
 
-3. **DFT of a known signal.** Create a signal that is the sum of $\sin(2\pi \cdot 3t)$ and $0.5 \sin(2\pi \cdot 7t)$ sampled at 32 points. Run your DFT. Verify that the magnitude spectrum has peaks at frequencies 3 and 7, with the peak at 7 being half the height of the peak at 3.
+3. **De Moivre's power identity.** For $z = 1 + i$ and $n = 1, \dots, 8$, compute $z^n$ by repeated multiplication and compare with polar power $r^n e^{i n \theta}$. Verify both match to machine precision.
 
 4. **Roots of unity visualization.** Compute the 8th roots of unity. Verify that they sum to zero. Verify that multiplying any root by the primitive root $e^{2\pi i/8}$ gives the next root.
 
@@ -446,7 +381,7 @@ Run `code/complex_numbers.py` or `npx tsx code/complex_numbers.ts` to generate `
 
 **Exercise 2.** Make the step with `euler(math.pi / 6)` and multiply 12 times. At each step, check that the magnitude stays 1 and that the angle grows by 30 degrees. The final point must be within about 1e-12 of (1, 0).
 
-**Exercise 3.** Make the time points with $t = n/32$ and call `dft`. Look only at bins 0 to 15, because the upper half is a mirror image. The magnitude at bin $k$ for a sine of amplitude $A$ is $AN/2$, so expect about 16 at bin 3 and about 8 at bin 7.
+**Exercise 3.** Convert $z = 1 + i$ with `r, theta = to_polar(z)` ($r = \sqrt{2}$, $\theta = \pi/4$). For each $n$, compare repeated `Complex` multiplication against `from_polar(r ** n, n * theta)`. The difference should stay below `1e-12`.
 
 **Exercise 4.** Call `roots_of_unity(8)` and add the roots: the magnitude of the sum must be near 0. Divide each root by the previous root and check that every result equals `euler(2 * math.pi / 8)`.
 
