@@ -185,6 +185,10 @@ The sample mean converges to the true expectation.
 Variance of the estimator = Var(f(X)) / N
 ```
 
+```figure
+monte-carlo-pi
+```
+
 ### Markov Chain Monte Carlo (MCMC): Metropolis-Hastings
 
 MCMC constructs a Markov chain whose stationary distribution is the target distribution $p(x)$. After enough steps, samples from the chain are (approximately) samples from $p(x)$.
@@ -309,6 +313,21 @@ When the model is confident, nucleus sampling keeps few tokens (maybe 2-3). When
 - Temperature 1.0 + top-k 50: Fan et al. (2018) original paper setting
 
 Top-k and top-p can be combined. Apply top-k first, then top-p on the remaining set.
+
+Comparing all strategies on logits `[2.0, 1.0, 0.5, 0.1, -1.0]`:
+
+| Strategy | Token 0 | Token 1 | Token 2 | Token 3 | Token 4 |
+|----------|---------|---------|---------|---------|---------|
+| Greedy (`T=0`) | 1.000 | 0.000 | 0.000 | 0.000 | 0.000 |
+| `T=0.5` | 0.826 | 0.112 | 0.041 | 0.018 | 0.002 |
+| `T=1.0` | 0.559 | 0.205 | 0.125 | 0.084 | 0.028 |
+| `T=2.0` | 0.372 | 0.226 | 0.176 | 0.144 | 0.083 |
+| `top-k=2` | 0.731 | 0.269 | 0.000 | 0.000 | 0.000 |
+| `top-p=0.8` | 0.629 | 0.231 | 0.140 | 0.000 | 0.000 |
+
+```figure
+sampling-decoder
+```
 
 ### Reparameterization Trick (Used in VAEs)
 
@@ -437,10 +456,6 @@ The connection to the methods in this lesson:
 - Ancestral sampling in diffusion models is a Markov chain (each step depends only on the current state)
 
 The entire image generation process is iterative sampling: start from noise, and at each step, sample a slightly less noisy version conditioned on the learned denoising model.
-
-```figure
-monte-carlo-pi
-```
 
 ## Build It
 
