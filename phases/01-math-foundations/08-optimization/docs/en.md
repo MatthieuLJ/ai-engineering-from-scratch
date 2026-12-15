@@ -53,23 +53,10 @@ graph TD
 
 ### Learning rate: the most important hyperparameter
 
-The learning rate controls step size. It determines everything about convergence.
+The learning rate controls step size. Too large overshoots the valley and diverges. Too small crawls for thousands of steps.
 
-```mermaid
-graph LR
-    subgraph TooLarge["Too Large (lr = 1.0)"]
-        A1["Step 1"] -->|overshoot| A2["Step 2"]
-        A2 -->|overshoot| A3["Step 3"]
-        A3 -->|diverging| A4["..."]
-    end
-    subgraph TooSmall["Too Small (lr = 0.0001)"]
-        B1["Step 1"] -->|tiny step| B2["Step 2"]
-        B2 -->|tiny step| B3["Step 3"]
-        B3 -->|10,000 steps later| B4["Minimum"]
-    end
-    subgraph JustRight["Just Right (lr = 0.01)"]
-        C1["Start"] --> C2["..."] --> C3["Converged in ~100 steps"]
-    end
+```figure
+gradient-descent
 ```
 
 There is no formula for the right learning rate. You find it by experiment. Common starting points: 0.001 for Adam, 0.01 for SGD with momentum.
@@ -101,22 +88,7 @@ w &= w - \text{lr} \cdot v
 \end{aligned}
 ```
 
-The analogy: a ball rolling downhill. It does not stop and restart at every bump. It builds speed in consistent directions and dampens oscillations.
-
-```mermaid
-graph TD
-    subgraph Without["Without Momentum (zigzag, slow)"]
-        W1["Start"] -->|left| W2[" "]
-        W2 -->|right| W3[" "]
-        W3 -->|left| W4[" "]
-        W4 -->|right| W5[" "]
-        W5 -->|left| W6[" "]
-        W6 --> W7["Minimum"]
-    end
-    subgraph With["With Momentum (smooth, fast)"]
-        M1["Start"] --> M2[" "] --> M3[" "] --> M4["Minimum"]
-    end
-```
+The analogy: a ball rolling downhill. It does not stop and restart at every bump. It builds speed along consistent directions and dampens zigzags across narrow valleys.
 
 `beta` (typically 0.9) controls how much history to keep. Higher beta means more momentum, smoother paths, but slower response to direction changes.
 
@@ -141,6 +113,8 @@ w &= w - \text{lr} \cdot \hat{m} / (\sqrt{\hat{v}} + \epsilon)
 
 The division by `sqrt(v_hat)` is the key insight. Weights with large gradients get divided by a large number (small effective step). Weights with small gradients get divided by a small number (large effective step). Each weight gets its own adaptive learning rate.
 
+Why bias correction matters on step 1: since $m_0 = 0$ and $\beta_1 = 0.9$, a gradient $g_1 = 2.0$ produces $m_1 = 0.9(0) + 0.1(2.0) = 0.2$, ten times too small. Dividing by $1 - 0.9^1 = 0.1$ restores $\hat{m}_1 = 2.0$. The same fix rescues $v_1$ from starting at zero.
+
 Default hyperparameters: `lr=0.001, beta1=0.9, beta2=0.999, epsilon=1e-8`. These defaults work well for most problems.
 
 ### Learning rate schedules
@@ -155,6 +129,10 @@ Common schedules:
 | Exponential decay | $\text{lr} = \text{lr}_0 \cdot \text{decay}^t$ | Smooth reduction |
 | Cosine annealing | $\text{lr} = \text{lr} _{\min} + 0.5 \cdot (\text{lr} _{\max} - \text{lr} _{\min}) \cdot (1 + \cos(\pi t / T))$ | Transformers, modern training |
 | Warmup + decay | Linear ramp up, then decay | Large models, prevents early instability |
+
+```figure
+lr-schedule
+```
 
 ### Convex vs non-convex
 
@@ -180,26 +158,9 @@ In practice, local minima in high-dimensional neural networks are rarely a probl
 
 ### Loss landscape visualization
 
-The loss is a function of all weights. For a model with 1 million weights, the loss landscape lives in 1,000,001-dimensional space. We visualize it by picking two random directions in weight space and plotting the loss along those directions, producing a 2D surface.
-
-```mermaid
-graph TD
-    HL["High loss region"] --> SP["Saddle point"]
-    HL --> LM["Local minimum"]
-    SP --> LM
-    SP --> GM["Global minimum"]
-    LM -.->|"shallow barrier"| GM
-    style HL fill:#ff6666,color:#000
-    style SP fill:#ffcc66,color:#000
-    style LM fill:#66ccff,color:#000
-    style GM fill:#66ff66,color:#000
-```
+The loss is a function of all weights. For a model with 1 million weights, the loss lives in 1,000,001-dimensional space. We visualize it by picking two random directions in weight space and plotting the loss along those directions.
 
 Sharp minima generalize poorly. Flat minima generalize well. This is one reason SGD with momentum often outperforms Adam on final test accuracy: its noise prevents settling into sharp minima.
-
-```figure
-gradient-descent
-```
 
 ## Build It
 
