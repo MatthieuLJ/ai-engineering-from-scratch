@@ -66,15 +66,11 @@ def covariance(x, y, sample=True):
 
 
 def pearson_correlation(x, y):
-    n = len(x)
-    mx = mean(x)
-    my = mean(y)
-    sx = std_dev(x, sample=False)
-    sy = std_dev(y, sample=False)
+    sx = std_dev(x, sample=True)
+    sy = std_dev(y, sample=True)
     if sx == 0 or sy == 0:
         return 0.0
-    cov = sum((xi - mx) * (yi - my) for xi, yi in zip(x, y)) / n
-    return cov / (sx * sy)
+    return covariance(x, y, sample=True) / (sx * sy)
 
 
 def rank_data(data):
@@ -316,13 +312,20 @@ def bootstrap_statistic(data, stat_func, n_bootstrap=5000, ci=95):
     }
 
 
-def bootstrap_compare(data1, data2, stat_func, n_bootstrap=5000, ci=95):
+def bootstrap_compare(data1, data2, stat_func, n_bootstrap=5000, ci=95, paired=None):
     n1 = len(data1)
     n2 = len(data2)
+    if paired is None:
+        paired = (n1 == n2)
     diffs = []
     for _ in range(n_bootstrap):
-        s1 = [data1[random.randint(0, n1 - 1)] for _ in range(n1)]
-        s2 = [data2[random.randint(0, n2 - 1)] for _ in range(n2)]
+        if paired:
+            idx = [random.randint(0, n1 - 1) for _ in range(n1)]
+            s1 = [data1[i] for i in idx]
+            s2 = [data2[i] for i in idx]
+        else:
+            s1 = [data1[random.randint(0, n1 - 1)] for _ in range(n1)]
+            s2 = [data2[random.randint(0, n2 - 1)] for _ in range(n2)]
         diffs.append(stat_func(s2) - stat_func(s1))
     diffs.sort()
     lower_pct = (100 - ci) / 2
