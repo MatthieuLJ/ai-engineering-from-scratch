@@ -3,7 +3,7 @@
 > Derivatives tell you which way is downhill. That is all a neural network needs to learn.
 
 **Type:** Learn
-**Language:** Python
+**Languages:** Python, Julia
 **Prerequisites:** Phase 1, Lessons 01-03
 **Time:** ~60 minutes
 
@@ -16,15 +16,15 @@
 
 ## The Problem
 
-You have a neural network with millions of weights. Each weight is a knob. You need to figure out which direction to turn every single knob to make the model slightly less wrong. Calculus gives you that direction.
+You have a neural network with millions of weights. Each weight is a tunable parameter. You need to know which direction to adjust every parameter to reduce the error. Calculus gives you that direction.
 
-Without calculus, training a neural network would mean trying random changes and hoping for the best. With derivatives, you know exactly how each weight affects the error. You turn every knob the right way, every time.
+Without calculus, training a neural network would mean guessing random weight changes. With derivatives, you know how each weight affects the error and adjust every parameter in the right direction.
 
 ## The Concept
 
 ### What is a derivative?
 
-A derivative measures the rate of change. For a function $y = f(x)$, the derivative $f'(x)$ tells you: if you nudge $x$ by a tiny amount, how much does $y$ change?
+A derivative measures the rate of change. For $y = f(x)$, the derivative $f'(x)$ tells you how much $y$ changes when you nudge $x$ by a tiny amount.
 
 Geometrically, the derivative is the slope of the tangent line at a point.
 
@@ -103,17 +103,17 @@ For every weight:
 
 The learning rate controls step size. Too big and you overshoot. Too small and you crawl.
 
-**Loss landscape (1D slice):**
+**Loss curve (1D slice):**
 
 The loss function $L(w)$ forms a curve with peaks and valleys as the weight $w$ varies.
 
 | Feature | Description |
 |---------|-------------|
-| Global minimum | The lowest point on the entire curve -- the best solution |
-| Local minimum | A valley that is lower than its neighbors but not the lowest overall |
+| Global minimum | The lowest point on the entire curve, the best solution |
+| Local minimum | A valley that is lower than its neighbors, though not the lowest overall |
 | Slope | Gradient descent follows the slope downhill from any starting point |
 
-Gradient descent follows the slope downhill. It can get stuck in local minima, but in high-dimensional spaces (millions of weights) this is rarely a practical problem.
+Gradient descent follows the slope downhill. It can stall in local minima, though in high-dimensional spaces (millions of weights) this is rarely a practical problem.
 
 ### Numerical vs analytical derivatives
 
@@ -206,7 +206,7 @@ H = \begin{bmatrix} \dfrac{\partial^2 f}{\partial x^2} & \dfrac{\partial^2 f}{\p
 
 **What the Hessian tells you at a critical point (where gradient = 0):**
 
-| Hessian property | Meaning | Example surface |
+| Hessian property | Meaning | Example shape |
 |-----------------|---------|-----------------|
 | Positive definite (all eigenvalues > 0) | Local minimum | Bowl pointing up |
 | Negative definite (all eigenvalues < 0) | Local maximum | Bowl pointing down |
@@ -247,13 +247,13 @@ Any smooth function can be approximated locally by a polynomial:
 f(x + h) = f(x) + f'(x)\,h + \frac{1}{2} f''(x)\,h^2 + \frac{1}{6} f'''(x)\,h^3 + \cdots
 ```
 
-The more terms you include, the better the approximation -- but only near the point $x$.
+Adding more terms improves accuracy near the point $x$.
 
 **Why Taylor series matter for ML:**
 
-- **First-order Taylor = gradient descent.** When you use $f(x + h) \approx f(x) + f'(x) h$, you are making a linear approximation. Gradient descent minimizes this linear model to choose $h = -\text{lr} \cdot f'(x)$.
+- **First-order Taylor = gradient descent.** Using $f(x + h) \approx f(x) + f'(x) h$ builds a linear model. Gradient descent steps along it with $h = -\text{lr} \cdot f'(x)$.
 
-- **Second-order Taylor = Newton's method.** Using $f(x + h) \approx f(x) + f'(x) h + \frac{1}{2} f''(x) h^2$, you get a quadratic model. Minimizing it gives $h = -f'(x)/f''(x)$ -- Newton's step.
+- **Second-order Taylor = Newton's method.** The quadratic model $f(x) + f'(x) h + \frac{1}{2} f''(x) h^2$ captures curvature. Minimizing it gives Newton's step $h = -f'(x)/f''(x)$.
 
 - **Loss function design.** MSE and cross-entropy are smooth, which means their Taylor expansions are well-behaved. This is not an accident. Smooth losses make optimization predictable.
 
@@ -278,8 +278,8 @@ Derivatives measure local rates of change. Integrals compute continuous accumula
 
 You rarely evaluate integrals analytically when training models, yet they define two core ideas used throughout this phase:
 
-- **Total probability over a range:** integrating a continuous density curve $p(x)$ between $a$ and $b$ gives the probability of falling in that interval (Lesson 06).
-- **Expected loss:** averaging a loss $L(x)$ over a continuous data distribution is an integral, which training approximates with a finite sample mean over a dataset.
+- **Total probability:** integrating a density $p(x)$ from $a$ to $b$ gives the probability over that range (Lesson 06).
+- **Expected loss:** averaging loss $L(x)$ over a continuous data distribution is an integral. Training approximates it with a finite sample mean.
 
 ### The Jacobian matrix
 
@@ -294,7 +294,7 @@ For $f: \mathbb{R}^n \to \mathbb{R}^m$, the Jacobian $J$ is an $m \times n$ matr
 | ... | ... | ... | ... | ... |
 | $f_m$ | $\partial f_m/\partial x_1$ | $\partial f_m/\partial x_2$ | ... | $\partial f_m/\partial x_n$ |
 
-You will not compute Jacobians by hand for neural networks. PyTorch handles it. But knowing it exists helps you understand shapes in backpropagation: if a layer maps $\mathbb{R}^n$ to $\mathbb{R}^m$, its Jacobian is $m \times n$. The gradient flows backward through the transpose of this matrix.
+You will not compute Jacobians by hand because PyTorch handles them. Knowing the Jacobian explains backpropagation shapes: a layer from $\mathbb{R}^n$ to $\mathbb{R}^m$ has an $m \times n$ Jacobian. Gradients flow backward through its transpose.
 
 ### Why this matters for neural networks
 
@@ -459,7 +459,7 @@ for h in [0.1, 0.5, 1.0, 2.0]:
     print(f"h={h:.1f}  sin(h)={true_val:.4f}  order1={t1:.4f}  order2={t2:.4f}")
 ```
 
-Near $x_0=0$, $\sin(x) \approx x$ (first-order Taylor). The approximation is excellent for small $h$ but breaks down for large $h$. This is why gradient descent works best with small learning rates -- each step assumes the linear approximation is accurate.
+Near $x_0=0$, $\sin(x) \approx x$ (first-order Taylor). The approximation is accurate for small $h$ and breaks down for large $h$. This is why gradient descent uses small learning rates: each step trusts a local linear approximation.
 
 ### Step 8: Why this matters for a neural network
 
@@ -530,20 +530,20 @@ You just built gradient descent from scratch. PyTorch automates the gradient com
 
 1. Implement `numerical_second_derivative(f, x)` using `numerical_derivative` called twice. Verify that the second derivative of $x^3$ at $x=2$ is 12.
 2. Use gradient descent to find the minimum of $f(x, y) = (x - 3)^2 + (y + 1)^2$. Start from $(0, 0)$. The answer should converge to $(3, -1)$.
-3. Use `hessian_2d` from Step 6 to classify the critical point $(0, 0)$ for $f_1(x, y) = x^2 + 3y^2$, $f_2(x, y) = -x^2 - y^2$, and $f_3(x, y) = x^2 + 4xy + y^2$.
+3. Call `hessian_2d` at $(0, 0)$ to classify $x^2 + 3y^2$, $-x^2 - y^2$, and $x^2 + 4xy + y^2$.
 
 ### Hints
 
 **Exercise 1.** Define a helper that returns `numerical_derivative(f, x)` and pass that helper to `numerical_derivative` again. If the result is noisy, use a larger step such as `h=1e-4` for both calls. The value at $x=2$ must be close to 12.
 
-**Exercise 2.** Write the gradient $(2(x - 3), 2(y + 1))$ or use `numerical_gradient`, and run the Step 4 loop from $(0, 0)$. Print the point every 10 steps. It must move toward $(3, -1)$ while the loss falls near 0.
+**Exercise 2.** Compute the gradient analytically or with `numerical_gradient`, then run Step 4 from $(0, 0)$. Print the point every 10 steps. It must move toward $(3, -1)$ while the loss falls near 0.
 
 **Exercise 3.** Compute the 2x2 Hessian at $(0, 0)$ with `hessian_2d` and check its eigenvalues (using `eigenvalues_2x2` from Lesson 03 or `np.linalg.eigvals`). Both positive means local minimum, both negative means local maximum, and mixed signs means saddle point.
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
-|------|----------------|----------------------|
+| Term | What people say | What it means |
+|------|----------------|---------------|
 | Derivative | "The slope" | The rate of change of a function at a point. Tells you how much the output changes per unit change in input. |
 | Partial derivative | "Derivative of one variable" | The derivative with respect to one variable while all others are held constant. |
 | Gradient | "Direction of steepest ascent" | A vector of all partial derivatives. Points in the direction that increases the function fastest. |
@@ -554,7 +554,7 @@ You just built gradient descent from scratch. PyTorch automates the gradient com
 | Numerical derivative | "Finite differences" | Approximating a derivative by evaluating the function at two nearby points and computing the slope between them. |
 | Backpropagation | "Reverse-mode autodiff" | Computing gradients layer by layer from output to input using the chain rule. How neural networks learn. |
 | Hessian | "Matrix of second derivatives" | The matrix of all second-order partial derivatives. Describes the curvature of a function. Positive definite Hessian at a critical point means local minimum. |
-| Taylor series | "Polynomial approximation" | Approximating a function near a point using its derivatives: $f(x+h) \approx f(x) + f'(x)h + \frac{1}{2}f''(x)h^2 + \cdots$ The basis for understanding why gradient descent and Newton's method work. |
+| Taylor series | "Polynomial approximation" | Local polynomial approximation using derivatives: $f(x+h) \approx f(x) + f'(x)h + \frac{1}{2}f''(x)h^2$. Explains why gradient descent and Newton's method work. |
 | Integral | "Area under the curve" | The accumulation of a quantity over a range. In ML, integrals define probabilities, expected values, and KL divergence. |
 
 ## Further Reading
