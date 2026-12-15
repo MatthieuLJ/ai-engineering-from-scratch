@@ -87,6 +87,11 @@ O &= \text{DFT of odd-indexed samples}
 
 The symmetry means each level of recursion does $O(N)$ work, and there are $\log_2(N)$ levels. Total: $O(N \log N)$.
 
+4-point walkthrough for $x = [1, 0, -1, 0]$ (one cycle of $\cos$):
+- Split into even $[1, -1]$ and odd $[0, 0]$.
+- 2-point DFTs give $E = [0, 2]$ and $O = [0, 0]$.
+- Twiddle combine gives $X[0] = 0$, $X[1] = 2$, $X[2] = 0$, $X[3] = 2$: all energy sits at bin 1 (and its mirror bin 3).
+
 ```mermaid
 graph TD
     subgraph "8-point FFT (Cooley-Tukey)"
@@ -116,6 +121,10 @@ The **phase spectrum** is $\angle X[k]$ -- the phase offset of each frequency. F
 \text{Power at frequency } k: \quad P[k] &= |X[k]|^2 = \mathop{\mathrm{Re}}(X[k])^2 + \mathop{\mathrm{Im}}(X[k])^2 \\
 \text{Phase at frequency } k: \quad \phi[k] &= \mathop{\mathrm{atan2}}(\mathop{\mathrm{Im}}(X[k]), \mathop{\mathrm{Re}}(X[k]))
 \end{aligned}
+```
+
+```figure
+fourier-synthesis
 ```
 
 ### Frequency resolution
@@ -152,7 +161,7 @@ Why this matters:
 - For large kernels, FFT convolution is dramatically faster.
 - This is exactly what happens in convolutional layers with large receptive fields.
 
-Note: the DFT computes circular convolution (the signal wraps around). For linear convolution (no wraparound), zero-pad both signals to length $N + M - 1$ before computing.
+Note: the DFT computes circular convolution (the signal wraps around). For example, convolving $x = [1, 2, 3]$ with $h = [1, 1, 0]$ circularly gives $[4, 3, 5]$ because $x[2]h[1] = 3$ wraps into index 0. Zero-padding both to length $3 + 2 - 1 = 4$ gives the true linear convolution $[1, 3, 5, 3]$.
 
 ```mermaid
 graph LR
@@ -227,69 +236,25 @@ The key properties this provides:
 - **Bounded values:** sin and cos are always in $[-1, 1]$.
 - **Relative position:** The encoding of position $p+k$ can be expressed as a linear function of the encoding at position $p$. The model can learn to attend to relative positions.
 
-### Connection to CNNs
+### Connection to CNNs and audio spectrograms
 
-A convolution layer applies a learned filter (kernel) to the input by sliding it across the signal or image. Mathematically, this is the convolution operation.
+A convolutional layer slides a kernel across an input signal or image. Direct convolution is faster for tiny 3x3 kernels, while FFT convolution wins on large kernels by turning $O(NM)$ into $O(N \log N)$.
 
-By the convolution theorem, this is equivalent to:
-1. FFT the input
-2. FFT the kernel
-3. Multiply in frequency domain
-4. IFFT the result
-
-Standard CNN implementations use direct convolution (faster for small 3x3 kernels). But for large kernels or global convolution, FFT-based approaches are significantly faster. Some architectures (like FNet) replace attention entirely with FFT, achieving competitive accuracy with $O(N \log N)$ instead of $O(N^2)$ complexity.
-
-### Spectrograms and the Short-Time Fourier Transform
-
-A single FFT gives you the frequency content of the entire signal, but tells you nothing about when those frequencies occur. A chirp (a signal whose frequency increases over time) and a chord (all frequencies present simultaneously) can have the same magnitude spectrum.
-
-The Short-Time Fourier Transform (STFT) solves this by computing FFTs on overlapping windows of the signal. The result is a spectrogram: a 2D representation with time on one axis and frequency on the other. The intensity at each point shows the energy at that frequency at that time.
-
-```
-STFT procedure:
-1. Choose a window size (e.g., 1024 samples)
-2. Choose a hop size (e.g., 256 samples -- 75% overlap)
-3. For each window position:
-   a. Extract the windowed segment
-   b. Apply a Hann/Hamming window
-   c. Compute FFT
-   d. Store the magnitude spectrum as one column of the spectrogram
-```
-
-Spectrograms are the standard input representation for audio ML models. Speech recognition models (Whisper, DeepSpeech) operate on mel-spectrograms -- spectrograms with frequencies mapped to the mel scale, which better matches human pitch perception.
+For signals whose frequency changes over time (like speech), the **Short-Time Fourier Transform (STFT)** runs FFTs on overlapping windowed slices (for example, 1024-sample Hann windows with 256-sample hops). Stacking those magnitude spectra produces a 2D **spectrogram** (frequency vs time), the standard input to audio ML models.
 
 ### Aliasing
 
-If a signal contains frequencies above $f_s/2$ (the Nyquist frequency), sampling at rate $f_s$ will create aliased copies. A 90 Hz signal sampled at 100 Hz looks identical to a 10 Hz signal. There is no way to distinguish them from the samples alone.
-
-```
-Example:
-  True signal: 90 Hz sine wave
-  Sampling rate: 100 Hz
-  Apparent frequency: 100 - 90 = 10 Hz
-
-  The samples from the 90 Hz signal at 100 Hz sampling rate
-  are identical to the samples from a 10 Hz signal.
-  No amount of math can recover the original 90 Hz.
-```
-
-This is why analog-to-digital converters include anti-aliasing filters that remove frequencies above Nyquist before sampling. In ML, aliasing appears when downsampling feature maps without proper low-pass filtering -- some architectures address this with anti-aliased pooling layers.
+If a signal contains frequencies above $f_s/2$ (the Nyquist frequency), sampling at rate $f_s$ creates aliased copies. A 90 Hz signal sampled at 100 Hz looks identical to a 10 Hz signal (`100 - 90 = 10`). No math can recover the original 90 Hz afterward, which is why hardware applies low-pass anti-aliasing filters before sampling.
 
 ### Zero-padding does not increase resolution
 
-A common misconception: zero-padding a signal before FFT improves frequency resolution. It does not. Zero-padding interpolates between existing frequency bins, giving you a smoother-looking spectrum. But it cannot reveal frequency detail that was not present in the original samples.
-
-True frequency resolution depends only on the observation time $T = N / f_s$. To resolve two frequencies separated by $\Delta f$, you need at least $T = 1 / \Delta f$ seconds of data. No amount of zero-padding changes this fundamental limit.
-
-```figure
-fourier-synthesis
-```
+Zero-padding a signal before FFT interpolates between existing frequency bins for a smoother plot, but it cannot reveal frequency detail missing from the original samples. True frequency resolution depends only on observation time $T = N / f_s$: resolving spacing $\Delta f$ requires $T = 1 / \Delta f$ seconds of data.
 
 ## Build It
 
 ### Step 1: DFT from scratch
 
-The $O(N^2)$ DFT follows directly from the definition.
+Using the `Complex` class from Lesson 19, the $O(N^2)$ DFT follows directly from the definition.
 
 ```python
 import math
