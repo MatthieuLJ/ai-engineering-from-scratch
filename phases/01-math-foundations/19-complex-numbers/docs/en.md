@@ -2,7 +2,7 @@
 
 > The square root of -1 is not imaginary. It is the key to rotations, frequencies, and half of signal processing.
 
-**Type:** Learn
+**Type:** Build
 **Languages:** Python, TypeScript
 **Prerequisites:** Phase 1, Lessons 01-04 (linear algebra, calculus)
 **Time:** ~60 minutes
@@ -80,19 +80,27 @@ The product of a complex number and its conjugate is always real:
 **Division.** Multiply numerator and denominator by the conjugate of the denominator.
 
 ```math
-\frac{a + bi}{c + di} = \frac{(a + bi)(c - di)}{c^2 + d^2}
+\begin{aligned}
+\frac{a + bi}{c + di} &= \frac{(a + bi)(c - di)}{c^2 + d^2} \\[4pt]
+\text{Example: } \frac{3 + 2i}{1 + i} &= \frac{(3 + 2i)(1 - i)}{1^2 + 1^2} = \frac{5 - i}{2} = 2.5 - 0.5i
+\end{aligned}
 ```
 
 This eliminates the imaginary part from the denominator, giving you a clean complex number.
 
 ### The complex plane
 
-The complex plane maps every complex number to a 2D point. The horizontal axis is the real axis, the vertical axis is the imaginary axis.
+The complex plane maps every complex number to a 2D point. The horizontal axis is real, and the vertical axis is imaginary.
 
 ```
-z = 3 + 2i  corresponds to the point (3, 2)
-z = -1 + 0i corresponds to the point (-1, 0) on the real axis
-z = 0 + 4i  corresponds to the point (0, 4) on the imaginary axis
+     Im
+      ^
+    2 |        * z = 3 + 2i  (r = sqrt(13), theta = atan2(2, 3))
+      |      / |
+    1 |    /   | b = 2
+      |  / th  |
+  ----+--------+----> Re
+      0   a=3
 ```
 
 A complex number is simultaneously a point and a vector from the origin. This dual interpretation is what makes complex numbers useful for geometry.
@@ -109,7 +117,7 @@ z &= r (\cos\theta + i \sin\theta) \\[4pt]
 \end{aligned}
 ```
 
-Rectangular form $(a + bi)$ is good for addition. Polar form $(r, \theta)$ is good for multiplication.
+Example: $z = 1 + i$ has magnitude $r = \sqrt{1^2 + 1^2} = \sqrt{2}$ and phase $\theta = \mathop{\mathrm{atan2}}(1, 1) = \pi/4$ ($45^\circ$). Rectangular form $(a + bi)$ is good for addition. Polar form $(r, \theta)$ is good for multiplication.
 
 **Multiplication in polar form.** Multiply the magnitudes, add the angles.
 
@@ -259,19 +267,27 @@ import math
 
 class Complex:
     def __init__(self, real, imag=0.0):
-        self.real = real
-        self.imag = imag
+        self.real = float(real)
+        self.imag = float(imag)
+
+    def _coerce(self, other):
+        return Complex(other) if isinstance(other, (int, float)) else other
 
     def __add__(self, other):
+        other = self._coerce(other)
         return Complex(self.real + other.real, self.imag + other.imag)
 
     def __mul__(self, other):
+        other = self._coerce(other)
         r = self.real * other.real - self.imag * other.imag
         i = self.real * other.imag + self.imag * other.real
         return Complex(r, i)
 
     def __truediv__(self, other):
+        other = self._coerce(other)
         denom = other.real ** 2 + other.imag ** 2
+        if denom == 0:
+            raise ZeroDivisionError("division by zero complex number")
         r = (self.real * other.real + self.imag * other.imag) / denom
         i = (self.imag * other.real - self.real * other.imag) / denom
         return Complex(r, i)
