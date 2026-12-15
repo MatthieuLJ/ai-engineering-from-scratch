@@ -62,7 +62,7 @@ PyTorch uses NCHW (channels-first). TensorFlow defaults to NHWC (channels-last).
 
 ### How memory layout works
 
-A 2D array in memory is a 1D sequence of numbers. **Strides** tell you how many elements to skip to advance one step along each axis. For a `(2, 3)` row-major matrix `[a, b, c, d, e, f]` with strides `(3, 1)`, element `(i, j)` lives at flat index `i * 3 + j`: so `(1, 2)` is at `1 * 3 + 2 = 5` (`f`).
+A 2D array in memory is a 1D sequence of numbers. **Strides** count how many elements to skip per axis. For a `(2, 3)` row-major matrix `[a, b, c, d, e, f]` with strides `(3, 1)`, element `(i, j)` lives at `i * 3 + j`. Thus `(1, 2)` is at index `1 * 3 + 2 = 5` (`f`).
 
 ```mermaid
 graph LR
@@ -150,7 +150,7 @@ class Tensor:
         return tuple(strides)
 ```
 
-For shape `(3, 4)`, strides are `(4, 1)` -- skip 4 elements to advance one row, skip 1 element to advance one column.
+For shape `(3, 4)`, strides are `(4, 1)`: skip 4 elements to advance one row, skip 1 element to advance one column.
 
 ### Step 2: Reshape, squeeze, unsqueeze
 
@@ -162,7 +162,7 @@ r = t.reshape((3, 4))
 r = t.reshape((-1, 3))
 ```
 
-Squeeze removes axes of size 1. Unsqueeze inserts one. Unsqueezing is critical for broadcasting -- a bias vector `(D,)` added to a batch `(B, T, D)` needs unsqueezing to `(1, 1, D)`.
+Squeeze removes axes of size 1. Unsqueeze inserts one. Unsqueezing is critical for broadcasting: a bias vector `(D,)` added to a batch `(B, T, D)` needs unsqueezing to `(1, 1, D)`.
 
 ```python
 t = Tensor(list(range(6)), shape=(1, 3, 1, 2))
@@ -243,7 +243,7 @@ The computational cost of a contraction is the product of all index sizes (kept 
 
 ### Step 7: Batched parallel projections and pairwise dot products
 
-This 4D pipeline projects a batch of sequences `(B, T, E)` into `H` parallel subspaces of size `D`, computes all pairwise dot products `(B, H, T, T)`, weights a value tensor, and merges back to `(B, T, E)`. In Phase 7 you will meet this exact shape pipeline as multi-head attention (`demo_attention_einsum()` in `code/tensors.py`):
+This 4D pipeline projects a batch `(B, T, E)` into `H` parallel subspaces of size `D`. It computes pairwise dot products `(B, H, T, T)`, weights a value tensor, and merges back to `(B, T, E)`. In Phase 7 you will meet this exact shape pipeline as multi-head attention (`demo_attention_einsum()` in `code/tensors.py`):
 
 ```python
 B, H, T, D = 2, 4, 8, 16
@@ -317,33 +317,33 @@ PyTorch adds autograd, GPU support, and optimized BLAS kernels. The shape semant
 
 This lesson produces two reusable prompts:
 
-1. **`outputs/prompt-tensor-shapes.md`** -- A systematic prompt for debugging tensor shape mismatches. Includes decision tables for every common operation (matmul, broadcast, cat, Linear, Conv2d, BatchNorm, softmax) and a fix lookup table.
+1. **`outputs/prompt-tensor-shapes.md`** - A systematic prompt for debugging tensor shape mismatches. Includes decision tables for every common operation (matmul, broadcast, cat, Linear, Conv2d, BatchNorm, softmax) and a fix lookup table.
 
-2. **`outputs/prompt-tensor-debugger.md`** -- A step-by-step debugging prompt you paste into any AI assistant when a shape error is blocking you. Feed it the error message and your tensor shapes, get back the exact fix.
+2. **`outputs/prompt-tensor-debugger.md`** - A step-by-step debugging prompt you paste into any AI assistant when a shape error is blocking you. Feed it the error message and your tensor shapes, get back the exact fix.
 
 ## Exercises
 
-1. **Easy -- Reshape round-trip.** Take a tensor of shape `(2, 3, 4)`. Reshape it to `(6, 4)`, then to `(24,)`, then back to `(2, 3, 4)`. Verify element order is preserved at each step by printing the flat data.
+1. **Easy: Reshape round-trip.** Take a tensor of shape `(2, 3, 4)`. Reshape it to `(6, 4)`, then to `(24,)`, then back to `(2, 3, 4)`. Verify element order is preserved at each step by printing the flat data.
 
-2. **Medium -- Implement broadcasting.** Extend the `Tensor` class with a `broadcast_to(shape)` method that expands dimensions of size 1 to match a target shape. Then modify `_elementwise_op` to automatically broadcast before operating. Test with shapes `(3, 1)` and `(1, 4)` producing `(3, 4)`.
+2. **Medium: Implement broadcasting.** Extend the `Tensor` class with a `broadcast_to(shape)` method that expands dimensions of size 1 to match a target shape. Then modify `_elementwise_op` to automatically broadcast before operating. Test with shapes `(3, 1)` and `(1, 4)` producing `(3, 4)`.
 
-3. **Hard -- Build einsum from scratch.** Implement a basic `einsum(subscripts, *tensors)` function that handles at least: dot product (`i,i->`), matrix multiply (`ij,jk->ik`), outer product (`i,j->ij`), and transpose (`ij->ji`). Parse the subscript string, identify contracted indices, and loop over all index combinations. Compare your results against `np.einsum`.
+3. **Hard: Build einsum from scratch.** Implement a basic `einsum(subscripts, *tensors)` function that handles at least: dot product (`i,i->`), matrix multiply (`ij,jk->ik`), outer product (`i,j->ij`), and transpose (`ij->ji`). Parse the subscript string, identify contracted indices, and loop over all index combinations. Compare your results against `np.einsum`.
 
-4. **Hard: Batched 4D shape tracker.** Write a function that takes `batch_size`, `seq_len`, `embed_dim`, and `num_heads` and prints the exact shape at every stage of Step 7: input, linear projection, subspace split, pairwise scores, softmax weights, weighted sum, merge, and output projection. Verify against `demo_attention_einsum()`.
+4. **Hard: Batched 4D shape tracker.** Write a function taking `batch_size`, `seq_len`, `embed_dim`, and `num_heads`. Print the exact shape at every stage of Step 7: input, projection, split, scores, weights, weighted sum, merge, and output. Verify against `demo_attention_einsum()`.
 
 ### Hints
 
 **Exercise 1.** Build the tensor from `list(range(24))` so that each element shows its own position. After each `reshape` call, print `flatten().to_list()` and check that it is still 0 to 23 in order.
 
-**Exercise 2.** A dimension can broadcast only when the two sizes are equal or one of them is 1, so check that rule first and raise an error when it fails. For shapes `(3, 1)` and `(1, 4)`, check that entry `[i][j]` of the result equals `a[i][0] + b[0][j]`, and compare the full result with NumPy.
+**Exercise 2.** Check the broadcasting rule first: two axes match only when equal or one is 1, otherwise raise an error. For shapes `(3, 1)` and `(1, 4)`, verify entry `[i][j]` equals `a[i][0] + b[0][j]` and matches NumPy.
 
-**Exercise 3.** Split the subscripts on `->`. A letter that is in the inputs but not in the output is a summed index, so loop over all values of every letter and add into the output position. Test each of the four cases on small random arrays with `np.allclose(mine, np.einsum(...))`.
+**Exercise 3.** Split the subscripts on `->`. Any letter in the inputs but not in the output is summed over. Loop over all index values and accumulate into the output position. Test each of the four cases on small random arrays with `np.allclose(mine, np.einsum(...))`.
 
 **Exercise 4.** Start with the head size `embed_dim // num_heads` and assert that `embed_dim % num_heads == 0`. The attention scores have shape `(batch_size, num_heads, seq_len, seq_len)`, so check your printout against that shape and against the shapes that `demo_attention_einsum()` prints.
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
+| Term | What people say | What it means |
 |---|---|---|
 | Tensor | "A matrix but more dimensions" | A multi-dimensional array with uniform type and defined shape, strides, and operations |
 | Rank | "The number of dimensions" | The number of axes. A matrix has rank 2, not rank equal to its matrix rank |
@@ -358,8 +358,8 @@ This lesson produces two reusable prompts:
 
 ## Further Reading
 
-- [NumPy Broadcasting](https://numpy.org/doc/stable/user/basics.broadcasting.html) -- The canonical rules with visual examples
-- [PyTorch Tensor Views](https://pytorch.org/docs/stable/tensor_view.html) -- When views work and when they copy
-- [einops](https://github.com/arogozhnikov/einops) -- A library that makes tensor reshaping readable and safe
-- [The Illustrated Transformer](https://jalammar.github.io/illustrated-transformer/) -- Visualizes the tensor shapes flowing through attention
-- [Einstein Summation in NumPy](https://numpy.org/doc/stable/reference/generated/numpy.einsum.html) -- Full einsum documentation with examples
+- [NumPy Broadcasting](https://numpy.org/doc/stable/user/basics.broadcasting.html) - The canonical rules with visual examples
+- [PyTorch Tensor Views](https://pytorch.org/docs/stable/tensor_view.html) - When views work and when they copy
+- [einops](https://github.com/arogozhnikov/einops) - A library that makes tensor reshaping readable and safe
+- [The Illustrated Transformer](https://jalammar.github.io/illustrated-transformer/) - Visualizes the tensor shapes flowing through attention
+- [Einstein Summation in NumPy](https://numpy.org/doc/stable/reference/generated/numpy.einsum.html) - Full einsum documentation with examples
