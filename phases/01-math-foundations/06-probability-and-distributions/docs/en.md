@@ -3,7 +3,7 @@
 > Probability is the language AI uses to express uncertainty.
 
 **Type:** Learn
-**Language:** Python
+**Languages:** Python, Julia
 **Prerequisites:** Phase 1, Lessons 01-04
 **Time:** ~75 minutes
 
@@ -194,7 +194,7 @@ The row and column totals in the table above are the marginals.
 
 ### Why the Normal Distribution Shows Up Everywhere
 
-The Central Limit Theorem: the average of many independent random variables from the same distribution, once centered and scaled by $\sqrt{n}$, approaches a normal distribution, whatever the shape of the original distribution, as long as its variance is finite. The same holds for the centered and scaled sum.
+The Central Limit Theorem states that the centered, $\sqrt{n}$-scaled average of many independent draws with finite variance approaches a normal distribution. The same result holds for their centered, scaled sum regardless of the original shape.
 
 ```
 Roll 1 die:  uniform distribution (flat)
@@ -467,8 +467,8 @@ You built these from scratch. Now you know what the library calls are doing.
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
-|------|----------------|----------------------|
+| Term | What people say | What it means |
+|------|----------------|---------------|
 | Sample space | "All the possibilities" | The set $S$ of every possible outcome of an experiment |
 | PMF | "The probability function" | A function that gives the exact probability of each discrete outcome, summing to 1 |
 | PDF | "The probability curve" | A density function for continuous variables. Integrate it over an interval to get probability |
