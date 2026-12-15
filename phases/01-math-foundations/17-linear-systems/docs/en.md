@@ -443,6 +443,9 @@ def lu_decompose(A):
             if k > 0:
                 L[[k, max_row], :k] = L[[max_row, k], :k]
 
+        if abs(U[k, k]) < 1e-12:
+            raise ValueError(f"Matrix is singular at pivot {k}")
+
         for i in range(k + 1, n):
             L[i, k] = U[i, k] / U[k, k]
             U[i, k:] -= L[i, k] * U[k, k:]
@@ -510,7 +513,9 @@ def ridge_regression(A, b, lam):
 
 ```python
 def condition_number(A):
-    U, S, Vt = np.linalg.svd(A)
+    _, S, _ = np.linalg.svd(A)
+    if S[-1] < 1e-15:
+        return float("inf")
     return S[0] / S[-1]
 ```
 
