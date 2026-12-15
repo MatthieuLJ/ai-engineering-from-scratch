@@ -197,7 +197,7 @@ d = a * 2
 s = a.sum(axis=0)
 ```
 
-Global average pooling in a CNN: `(B, C, H, W).mean(axis=[2, 3])` produces `(B, C)`. Sequence mean pooling in NLP: `(B, T, D).mean(axis=1)` produces `(B, D)`.
+Global average pooling in a CNN: `(B, C, H, W).mean(axis=(2, 3))` produces `(B, C)`. Sequence mean pooling in NLP: `(B, T, D).mean(axis=1)` produces `(B, D)`.
 
 ### Step 5: Broadcasting with NumPy
 
@@ -301,7 +301,7 @@ PyTorch adds autograd, GPU support, and optimized BLAS kernels. The shape semant
 | Operation | Tensor Form | Einsum |
 |---|---|---|
 | Linear layer | `Y = X @ W.T + b` | `"bd,od->bo"` + bias |
-| Attention QKV | `Q = X @ W_q` | `"btd,dh->bth"` |
+| Attention QKV | `Q = X @ W_q` | `"btd,do->bto"` |
 | Attention scores | `Q @ K.T / sqrt(d)` | `"bhtd,bhsd->bhts"` |
 | Attention output | `softmax(scores) @ V` | `"bhts,bhsd->bhtd"` |
 | Batch norm | `(X - mu) / sigma * gamma` | element-wise + broadcast |
