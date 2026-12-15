@@ -20,7 +20,7 @@ You have a loss function. It tells you how wrong your model is. You have gradien
 
 The naive approach is simple: move opposite the gradient. Scale the step by some number called the learning rate. Repeat. This is gradient descent, and it works. But "works" has caveats. Too large a learning rate and you overshoot the valley entirely, bouncing between walls. Too small and you crawl toward the answer over thousands of unnecessary steps. Hit a saddle point and you stop moving even though you have not found a minimum.
 
-Every optimizer in deep learning is an answer to the same question: how do you get to the bottom of the valley faster and more reliably?
+Every optimizer in deep learning answers one question: how do you reach the bottom of the valley faster and more reliably?
 
 ## The Concept
 
@@ -67,7 +67,7 @@ Vanilla gradient descent computes the gradient over the entire dataset before ta
 
 Stochastic gradient descent (SGD) computes the gradient on a single random sample and steps immediately. It is noisy but fast.
 
-Mini-batch gradient descent splits the difference. Compute the gradient over a small batch (32, 64, 128, 256 samples), then step. This is what everyone actually uses.
+Mini-batch gradient descent splits the difference. Compute the gradient over a small batch (32 to 256 samples), then step. This is the standard choice in practice.
 
 | Variant | Batch size | Gradient quality | Speed per step | Noise |
 |---------|-----------|-----------------|---------------|-------|
@@ -113,7 +113,7 @@ w &= w - \text{lr} \cdot \hat{m} / (\sqrt{\hat{v}} + \epsilon)
 
 The division by `sqrt(v_hat)` is the key insight. Weights with large gradients get divided by a large number (small effective step). Weights with small gradients get divided by a small number (large effective step). Each weight gets its own adaptive learning rate.
 
-Why bias correction matters on step 1: since $m_0 = 0$ and $\beta_1 = 0.9$, a gradient $g_1 = 2.0$ produces $m_1 = 0.9(0) + 0.1(2.0) = 0.2$, ten times too small. Dividing by $1 - 0.9^1 = 0.1$ restores $\hat{m}_1 = 2.0$. The same fix rescues $v_1$ from starting at zero.
+Why bias correction matters on step 1: with $m_0 = 0$, $\beta_1 = 0.9$, and $g_1 = 2.0$, you get $m_1 = 0.2$. Dividing by $1 - 0.9^1 = 0.1$ restores $\hat{m}_1 = 2.0$. The same fix rescues $v_1$ from starting at zero.
 
 Default hyperparameters: `lr=0.001, beta1=0.9, beta2=0.999, epsilon=1e-8`. These defaults work well for most problems.
 
@@ -127,7 +127,7 @@ Common schedules:
 |----------|---------|----------|
 | Step decay | $\text{lr} = \text{lr} \cdot \text{factor}$ every $N$ epochs | Simple, manual control |
 | Exponential decay | $\text{lr} = \text{lr}_0 \cdot \text{decay}^t$ | Smooth reduction |
-| Cosine annealing | $\text{lr} = \text{lr} _{\min} + 0.5 \cdot (\text{lr} _{\max} - \text{lr} _{\min}) \cdot (1 + \cos(\pi t / T))$ | Transformers, modern training |
+| Cosine annealing | $\eta_{\min} + \frac{1}{2}(\eta_{\max}-\eta_{\min})(1+\cos(\pi t/T))$ | Transformers, modern training |
 | Warmup + decay | Linear ramp up, then decay | Large models, prevents early instability |
 
 ```figure
@@ -156,7 +156,7 @@ graph LR
 
 In practice, local minima in high-dimensional neural networks are rarely a problem. Most local minima have loss values close to the global minimum. Saddle points (flat in some directions, curved in others) are the real obstacle. Momentum and noise from mini-batches help escape them.
 
-### Loss landscape visualization
+### Visualizing the loss geometry
 
 The loss is a function of all weights. For a model with 1 million weights, the loss lives in 1,000,001-dimensional space. We visualize it by picking two random directions in weight space and plotting the loss along those directions.
 
@@ -324,17 +324,17 @@ The optimizer classes built here reappear in Phase 3 when we train a neural netw
 
 ### Hints
 
-**Exercise 1.** Loop over the learning rates, create a `GradientDescent(lr=...)` for each, and pass it to `optimize` with `rosenbrock` and `rosenbrock_gradient`. A run that diverges shows a loss that grows or becomes `nan`; the minimum is at $(1, 1)$ with loss 0.
+**Exercise 1.** Loop over the learning rates, create a `GradientDescent(lr=...)` for each, and pass it to `optimize` with `rosenbrock` and `rosenbrock_gradient`. A diverging run shows a loss that grows or becomes `nan`. The minimum is at $(1, 1)$ with loss 0.
 
 **Exercise 2.** Create `SGDMomentum(momentum=m)` for each value and record the loss after each step. Use `find_convergence_step` to compare speed, and look for losses that go up and down to find overshoot.
 
 **Exercise 3.** Write the gradient `(2 * x, -2 * y)` and run all three optimizers from `(0.01, 0.01)` for 200 steps with `lr=0.01`. Print `y` every 50 steps. Momentum and Adam cross $|y| > 1$ well before step 200, while vanilla GD moves slowly and only crosses after step 230.
 
-**Exercise 4.** Store `lr_0` and a step counter in `GradientDescent`, and compute `lr = lr_0 * 0.999 ** step` inside `step`. Print the learning rate at step 0 and step 1000; it must fall from `lr_0` to about $0.37 \times \text{lr}_0$.
+**Exercise 4.** Store `lr_0` and a step counter in `GradientDescent`, and compute `lr = lr_0 * 0.999 ** step` inside `step`. Print the learning rate at step 0 and step 1000. It must fall from `lr_0` to about $0.37 \times \text{lr}_0$.
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
+| Term | What people say | What it means |
 |------|----------------|----------------------|
 | Gradient descent | "Go downhill" | Update weights by subtracting the gradient scaled by the learning rate. The most basic optimizer. |
 | Learning rate | "Step size" | A scalar that controls how far each update moves the weights. Too large causes divergence. Too small wastes compute. |
@@ -346,12 +346,12 @@ The optimizer classes built here reappear in Phase 3 when we train a neural netw
 | Learning rate schedule | "Change lr over time" | A function that adjusts the learning rate during training. Large steps early, small steps late. |
 | Convex function | "One valley" | A function where any local minimum is the global minimum. Gradient descent always finds it. Neural network losses are not convex. |
 | Saddle point | "Flat but not a minimum" | A point where the gradient is zero but it is a minimum in some directions and a maximum in others. Common in high dimensions. |
-| Loss landscape | "The terrain" | The loss function plotted over weight space. Visualized by slicing along two random directions. |
+| Loss geometry | "The terrain" | The loss function plotted over weight space. Visualized by slicing along two random directions. |
 | Convergence | "Getting there" | The optimizer has reached a point where further steps do not meaningfully reduce the loss. |
 
 ## Further Reading
 
-- [Sebastian Ruder: An overview of gradient descent optimization algorithms](https://ruder.io/optimizing-gradient-descent/) - comprehensive survey of all major optimizers
+- [Sebastian Ruder: An overview of gradient descent optimization algorithms](https://ruder.io/optimizing-gradient-descent/) - survey of all major optimizers
 - [Why Momentum Really Works (Distill)](https://distill.pub/2017/momentum/) - interactive visualization of momentum dynamics
 - [Adam: A Method for Stochastic Optimization (Kingma & Ba, 2014)](https://arxiv.org/abs/1412.6980) - the original Adam paper, readable and short
-- [Visualizing the Loss Landscape of Neural Nets (Li et al., 2018)](https://arxiv.org/abs/1712.09913) - the paper that showed sharp vs flat minima
+- [Li et al. (2018): Visualizing the Loss Landscape of Neural Nets](https://arxiv.org/abs/1712.09913) - paper showing sharp vs flat minima
