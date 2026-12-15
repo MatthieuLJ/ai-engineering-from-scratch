@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript
-**Prerequisites:** Phase 1, Lesson 06 (Probability Fundamentals)
+**Prerequisites:** Phase 1, Lesson 06 (Probability and Distributions)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -16,13 +16,13 @@
 
 ## The Problem
 
-A medical test is 99% accurate. You test positive. What are the chances you actually have the disease?
+A medical test is 99% accurate. You test positive. What are the chances you have the disease?
 
 Most people say 99%. The real answer depends on how rare the disease is. If 1 in 10,000 people have it, a positive result only gives you about a 1% chance of being sick. The other 99% of positive results are false alarms from healthy people.
 
 This is not a trick question. It is Bayes' theorem. Every spam filter, every medical diagnostic, every machine learning model that quantifies uncertainty uses this exact reasoning. You start with a belief. You see evidence. You update.
 
-If you build ML systems without understanding this, you will misinterpret model outputs, set bad thresholds, and ship overconfident predictions.
+If you build ML systems without understanding this, you will misinterpret model outputs, set bad thresholds, and deploy overconfident predictions.
 
 ## The Concept
 
@@ -69,7 +69,7 @@ P(B) = P(B \mid A) \cdot P(A) + P(B \mid \text{not } A) \cdot P(\text{not } A)
 
 ### Medical test example
 
-A disease affects 1 in 10,000 people. The test is 99% accurate (catches 99% of sick people, gives false positives 1% of the time).
+A disease affects 1 in 10,000 people. The test is 99% accurate (detects 99% of sick people, gives false positives 1% of the time).
 
 ```math
 \begin{aligned}
@@ -163,7 +163,7 @@ By Bayes' theorem:
 P(\text{parameters} \mid \text{data}) \propto P(\text{data} \mid \text{parameters}) \cdot P(\text{parameters})
 ```
 
-MAP adds a prior over the parameters themselves. Take logs with a zero-mean Gaussian prior $P(w) = \mathcal{N}(w; 0, \sigma^2)$:
+MAP adds a prior over the parameters themselves. Take logs with a zero-mean Gaussian prior $P(w) = \mathcal{N}(0, \sigma^2)$:
 
 ```math
 \log P(w \mid \text{data}) = \log P(\text{data} \mid w) - \frac{w^2}{2\sigma^2} + \text{const}
@@ -207,7 +207,7 @@ The connection is deeper than analogy:
 
 ### Conjugate Priors
 
-When the prior and posterior belong to the same family of distributions, the prior is called "conjugate." This makes Bayesian updating algebraically clean -- you get a closed-form posterior without numerical integration.
+When the prior and posterior share the same distribution family, the prior is conjugate. This gives a closed-form posterior without numerical integration.
 
 | Likelihood | Conjugate Prior | Posterior | Example |
 |-----------|----------------|-----------|---------|
@@ -243,21 +243,11 @@ Bayesian inference is naturally sequential. Today's posterior becomes tomorrow's
 
 Concrete example: estimating whether a coin is fair.
 
-**Day 1: No data yet.**
-Start with $\text{Beta}(1, 1)$ -- a uniform prior. You have no opinion.
-- Prior mean: 0.5
-- Prior is flat across [0, 1]
+**Day 1: No data yet.** Start with $\text{Beta}(1, 1)$, a uniform prior across [0, 1] with mean 0.5.
 
-**Day 2: Observe 7 heads, 3 tails.**
-$\text{Posterior} = \text{Beta}(1 + 7, 1 + 3) = \text{Beta}(8, 4)$
-- Posterior mean: $8/12 = 0.667$
-- Evidence suggests the coin is biased toward heads
+**Day 2: Observe 7 heads, 3 tails.** $\text{Posterior} = \text{Beta}(1 + 7, 1 + 3) = \text{Beta}(8, 4)$. The mean rises to $8/12 = 0.667$, pointing toward heads.
 
-**Day 3: Observe 5 more heads, 5 more tails.**
-Use yesterday's posterior as today's prior.
-$\text{Posterior} = \text{Beta}(8 + 5, 4 + 5) = \text{Beta}(13, 9)$
-- Posterior mean: $13/22 = 0.591$
-- The balanced new data pulled the estimate back toward 0.5
+**Day 3: Observe 5 more heads, 5 more tails.** Use yesterday's posterior as today's prior. You get $\text{Beta}(8 + 5, 4 + 5) = \text{Beta}(13, 9)$. The mean drops to $13/22 = 0.591$ as balanced data pulls it back toward 0.5.
 
 ```mermaid
 graph LR
@@ -266,7 +256,7 @@ graph LR
     C -->|"5H, 5T"| D["Posterior 2<br/>Beta(13,9)<br/>mean = 0.59"]
 ```
 
-The order of observations does not matter. $\text{Beta}(1,1)$ updated with all 12 heads and 8 tails at once gives $\text{Beta}(13, 9)$ -- the same result. Sequential updating and batch updating are mathematically equivalent. But sequential updating lets you make decisions at each step without storing raw data.
+The order of observations does not matter. Updating $\text{Beta}(1,1)$ with 12 heads and 8 tails at once also gives $\text{Beta}(13, 9)$. Sequential and batch updates are mathematically identical, and sequential updates let you decide at each step without storing raw data.
 
 This is the foundation of online learning in production ML systems. Thompson sampling for bandits, incremental recommendation systems, and streaming anomaly detectors all use this pattern.
 
@@ -283,7 +273,7 @@ The Bayesian A/B test:
 3. **Posteriors.**
    - A: $\text{Beta}(1 + 50, 1 + 950) = \text{Beta}(51, 951)$. Mean = 0.051
    - B: $\text{Beta}(1 + 65, 1 + 935) = \text{Beta}(66, 936)$. Mean = 0.066
-4. **Decision.** Compute $P(B > A)$ -- the probability that B's true conversion rate is higher than A's.
+4. **Decision.** Compute $P(B > A)$, the probability that B has a higher true conversion rate than A.
 
 Computing $P(B > A)$ analytically is hard. But Monte Carlo makes it trivial:
 
@@ -293,7 +283,7 @@ Computing $P(B > A)$ analytically is hard. But Monte Carlo makes it trivial:
 3. P(B > A) = fraction of samples where B > A
 ```
 
-If $P(B > A) > 0.95$, you ship variant B. If it is between 0.05 and 0.95, you keep collecting data. If $P(B > A) < 0.05$, you ship variant A.
+If $P(B > A) > 0.95$, deploy variant B. Between 0.05 and 0.95, keep collecting data. Below 0.05, deploy variant A.
 
 Advantages over frequentist A/B testing:
 - You get a direct probability statement: "there is a 97% chance B is better"
@@ -464,23 +454,23 @@ The NaiveBayes class built here demonstrates the full pipeline: tokenization, pr
 
 2. **Smoothing impact.** Run the spam classifier with smoothing values of 0.01, 0.1, 1.0, and 10.0. How do the top word probabilities change? What happens with smoothing=0 and a word that appears only in ham?
 
-3. **Add features.** Extend the NaiveBayes class to also use message length (short/long) as a feature alongside word counts. Estimate $P(\text{short} \mid \text{spam})$ and $P(\text{short} \mid \text{ham})$ from the training data and fold it into the prediction score.
+3. **Add features.** Extend `NaiveBayes` to include message length (short or long) as a feature. Estimate $P(\text{short} \mid \text{spam})$ and $P(\text{short} \mid \text{ham})$ from training data, then fold that log-probability into `predict`.
 
-4. **MAP by hand.** Given observed data (7 heads in 10 coin flips), compute the MAP estimate of the bias using a $\text{Beta}(2,2)$ prior. Compare it to the MLE estimate ($7/10$).
+4. **MAP by hand.** Given 7 heads in 10 coin flips, compute the MAP estimate using a $\text{Beta}(2,2)$ prior. Compare it to the MLE ($7/10$).
 
 ### Hints
 
-**Exercise 1.** Call `bayes` once to get the posterior after test 1, then call it again with that posterior as the prior. `sequential_bayes(prior, likelihood, false_positive_rate, 2)` must give the same value, close to 0.5.
+**Exercise 1.** Call `bayes` once for test 1. Pass that posterior as the prior for test 2. `sequential_bayes(prior, likelihood, false_positive_rate, 2)` must match, near 0.5.
 
 **Exercise 2.** Create one `NaiveBayes(smoothing=s)` for each value, train it on the same data, and print `top_words` for each. With smoothing 0, a word that never appears in spam gets probability 0, so its log is not defined.
 
-**Exercise 3.** Count how many spam and ham messages are short, divide by the number of messages in each class, and add the log of that ratio to the score in `predict`. Check that the two probabilities for each class add up to 1.
+**Exercise 3.** Count how many spam and ham messages are short, then divide by the message count in each class. Add the log of that ratio to the score in `predict`. Verify the short and long probabilities for each class sum to 1.
 
-**Exercise 4.** With a $\text{Beta}(\alpha, \beta)$ prior, the MAP estimate is $\frac{h + \alpha - 1}{n + \alpha + \beta - 2}$. Put in $h = 7$, $n = 10$; the result must be between the MLE (0.7) and the prior mode (0.5).
+**Exercise 4.** Use the Beta mode formula: $\frac{h + \alpha - 1}{n + \alpha + \beta - 2}$. Plug in $h = 7$ and $n = 10$. The result must lie between the MLE (0.7) and the prior mode (0.5).
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
+| Term | What people say | What it means |
 |------|----------------|----------------------|
 | Prior | "My initial guess" | $P(\text{hypothesis})$ before observing evidence. In ML: the regularization term. |
 | Likelihood | "How well the data fits" | $P(\text{evidence} \mid \text{hypothesis})$. How probable the observed data is under a specific hypothesis. |
