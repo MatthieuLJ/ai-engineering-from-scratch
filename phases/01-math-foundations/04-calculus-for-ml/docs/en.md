@@ -237,28 +237,7 @@ Eigenvalues: 2 and 2 (both positive)
 
 **Why the Hessian matters in ML:**
 
-Newton's method uses the Hessian to take better optimization steps than gradient descent. Instead of just following the slope, it accounts for curvature:
-
-```math
-\begin{aligned}
-\text{Newton's update:} \quad & w_{\text{new}} = w_{\text{old}} - H^{-1} \cdot \text{gradient} \\
-\text{Gradient descent:} \quad & w_{\text{new}} = w_{\text{old}} - \text{lr} \cdot \text{gradient}
-\end{aligned}
-```
-
-Newton's method converges faster because the Hessian "rescales" the gradient -- steep directions get smaller steps, flat directions get larger steps.
-
-The catch: for a neural network with $N$ parameters, the Hessian is $N \times N$. A model with 1 million parameters would need a 1 trillion-entry matrix. That is why we use approximations.
-
-| Method | What it uses | Cost | Convergence |
-|--------|-------------|------|-------------|
-| Gradient descent | First derivatives only | $O(N)$ per step | Slow (linear) |
-| Newton's method | Full Hessian | $O(N^3)$ per step | Fast (quadratic) |
-| L-BFGS | Approximate Hessian from gradient history | $O(N)$ per step | Medium (superlinear) |
-| Adam | Per-parameter adaptive rates (diagonal Hessian approx) | $O(N)$ per step | Medium |
-| Natural gradient | Fisher information matrix (statistical Hessian) | $O(N^2)$ per step | Fast |
-
-In practice, Adam is the default optimizer for deep learning. It approximates second-order information cheaply by tracking the running mean and variance of gradients per parameter.
+At any point where the gradient is zero, the Hessian eigenvalues distinguish a true minimum from a saddle point. Second-order methods like Newton's method use the inverse Hessian to scale each step by curvature ($w_{\text{new}} = w_{\text{old}} - H^{-1}\nabla L$), converging in far fewer steps than gradient descent. However, for a model with $N$ parameters, the Hessian is an $N \times N$ matrix: storing it takes $O(N^2)$ memory (for 1 million parameters, that is $10^{12}$ entries) and inverting it takes $O(N^3)$ time per step. Practical optimizers therefore rely on first-order gradients or lightweight curvature approximations (Lessons [08](../../08-optimization/docs/en.md) and [18](../../18-convex-optimization/docs/en.md)).
 
 ### Taylor Series Approximation
 
@@ -291,75 +270,16 @@ The key insight: all gradient-based optimization is really about approximating t
 
 ### Integrals in ML
 
-Derivatives tell you rates of change. Integrals compute accumulations -- area under a curve.
-
-In ML, you rarely compute integrals by hand, but the concept is everywhere:
-
-**Probability.** For a continuous random variable with density $p(x)$:
+Derivatives measure local rates of change. Integrals compute continuous accumulations, the signed area under a curve:
 
 ```math
-P(a < X < b) = \int_a^b p(x) \, dx
+\int_a^b f(x) \, dx
 ```
 
-The area under the probability density curve between $a$ and $b$ is the probability of landing in that range.
+You rarely evaluate integrals analytically when training models, yet they define two core ideas used throughout this phase:
 
-**Expected value.** The average outcome weighted by probability:
-
-```math
-\mathbb{E}[f(X)] = \int f(x) \, p(x) \, dx
-```
-
-The expected loss over a data distribution is an integral. Training minimizes an empirical approximation of this.
-
-**KL divergence.** Measures how different two distributions are:
-
-```math
-\mathrm{KL}(p \,\|\, q) = \int p(x) \log \frac{p(x)}{q(x)} \, dx
-```
-
-Used in VAEs, knowledge distillation, and Bayesian inference.
-
-**Normalization constants.** In Bayesian inference:
-
-```math
-p(w \mid \text{data}) = \frac{p(\text{data} \mid w) \, p(w)}{\int p(\text{data} \mid w) \, p(w) \, dw}
-```
-
-The denominator is an integral over all possible parameter values. It is often intractable, which is why we use approximations like MCMC and variational inference.
-
-| Integral concept | Where it appears in ML |
-|-----------------|----------------------|
-| Area under curve | Probability from density functions |
-| Expected value | Loss functions, risk minimization |
-| KL divergence | VAEs, policy optimization, distillation |
-| Normalization | Bayesian posteriors, softmax denominator |
-| Marginal likelihood | Model comparison, evidence lower bound (ELBO) |
-
-### Multivariable Chain Rule in a Computation Graph
-
-The chain rule does not just apply to scalar functions in a line. In a neural network, variables fan out and merge. Here is how derivatives flow through a simple forward pass:
-
-```mermaid
-graph LR
-    x["x (input)"] -->|"*w"| z1["z1 = w*x"]
-    z1 -->|"+b"| z2["z2 = w*x + b"]
-    z2 -->|"sigmoid"| a["a = sigmoid(z2)"]
-    a -->|"loss fn"| L["L = -(y*log(a) + (1-y)*log(1-a))"]
-```
-
-The backward pass computes gradients right to left:
-
-```mermaid
-graph RL
-    dL["dL/dL = 1"] -->|"dL/da"| da["dL/da = -y/a + (1-y)/(1-a)"]
-    da -->|"da/dz2 = a(1-a)"| dz2["dL/dz2 = dL/da * a(1-a)"]
-    dz2 -->|"dz2/dw = x"| dw["dL/dw = dL/dz2 * x"]
-    dz2 -->|"dz2/db = 1"| db["dL/db = dL/dz2 * 1"]
-```
-
-Each arrow multiplies by the local derivative. The gradient for any parameter is the product of all local derivatives along the path from loss to that parameter. When paths branch and merge, you sum the contributions (multivariate chain rule).
-
-This is all backpropagation is: the chain rule applied systematically through a computation graph, from output to inputs.
+- **Total probability over a range:** integrating a continuous density curve $p(x)$ between $a$ and $b$ gives the probability of falling in that interval (Lesson 06).
+- **Expected loss:** averaging a loss $L(x)$ over a continuous data distribution is an integral, which training approximates with a finite sample mean over a dataset.
 
 ### The Jacobian matrix
 
