@@ -16,7 +16,7 @@
 
 ## The Problem
 
-You open a paper on Fourier transforms and there is `i` everywhere. You look at transformer positional encodings and see `sin` and `cos` at different frequencies -- the real and imaginary parts of complex exponentials. You read about quantum computing and find everything expressed in complex vector spaces.
+You open a paper on Fourier transforms and there is `i` everywhere. You look at transformer positional encodings and see `sin` and `cos` at different frequencies, the real and imaginary parts of complex exponentials. You read about quantum computing and find everything expressed in complex vector spaces.
 
 Complex numbers seem abstract. A number system built on the square root of -1 feels like a mathematical trick. But it is not a trick. It is the natural language of rotations and oscillations. Every time something spins, vibrates, or oscillates, complex numbers are the right tool.
 
@@ -117,7 +117,7 @@ z &= r (\cos\theta + i \sin\theta) \\[4pt]
 \end{aligned}
 ```
 
-Example: $z = 1 + i$ has magnitude $r = \sqrt{1^2 + 1^2} = \sqrt{2}$ and phase $\theta = \mathop{\mathrm{atan2}}(1, 1) = \pi/4$ ($45^\circ$). Rectangular form $(a + bi)$ is good for addition. Polar form $(r, \theta)$ is good for multiplication.
+Example: $z = 1 + i$ has magnitude $r = \sqrt{2}$ and phase $\theta = \pi/4$ ($45^\circ$). Rectangular form $(a + bi)$ is good for addition. Polar form $(r, \theta)$ is good for multiplication.
 
 **Multiplication in polar form.** Multiply the magnitudes, add the angles.
 
@@ -158,7 +158,7 @@ This means complex exponentials ARE rotations. And rotations are everywhere in s
 
 ### Connection to 2D rotations
 
-Multiplying the complex number $(x + yi)$ by $e^{i\theta}$ rotates the point $(x, y)$ by angle $\theta$ around the origin.
+Multiplying $x + yi$ by $e^{i\theta}$ rotates the point $(x, y)$ by angle $\theta$ around the origin.
 
 ```math
 \begin{aligned}
@@ -209,7 +209,7 @@ w_k = e^{2\pi i k/N} \quad \text{for } k = 0, 1, 2, \ldots, N-1
 For $N = 4$, the roots are: $1, i, -1, -i$ (the four compass points).
 For $N = 8$, you get the four compass points plus the four diagonals.
 
-Roots of unity are the foundation of the Discrete Fourier Transform (built in full in Lesson 20), which decomposes a signal into components at these $N$ equally spaced frequencies.
+Roots of unity are the foundation of the Discrete Fourier Transform (built in Lesson 20). The DFT decomposes a signal into these $N$ equally spaced frequencies.
 
 ```figure
 roots-of-unity
@@ -219,13 +219,13 @@ roots-of-unity
 
 The word "imaginary" is a historical accident. Descartes used it dismissively. But $i$ is no more imaginary than negative numbers were when people first rejected them. Negative numbers answer "what do you subtract 5 from 3 to get?" The imaginary unit answers "what do you square to get -1?"
 
-More usefully: $i$ is a 90-degree rotation operator. Multiply a real number by $i$ once, you rotate 90 degrees to the imaginary axis. Multiply by $i$ again ($i^2$), you rotate another 90 degrees -- now you are pointing in the negative real direction. That is why $i^2 = -1$. It is not mysterious. It is a half-turn built from two quarter-turns.
+More usefully: $i$ is a 90-degree rotation operator. Multiply a real number by $i$ once, you rotate 90 degrees to the imaginary axis. Multiply by $i$ again ($i^2$) to rotate another 90 degrees into the negative real direction. That is why $i^2 = -1$. It is not mysterious. It is a half-turn built from two quarter-turns.
 
-This is why complex numbers are everywhere in engineering. Anything that rotates -- electromagnetic waves, quantum states, signal oscillations, positional encodings -- is naturally described by complex numbers.
+This is why complex numbers are everywhere in engineering. Anything that rotates (electromagnetic waves, quantum states, signal oscillations, positional encodings) is naturally described by complex numbers.
 
 ### Complex exponentials vs trigonometric functions
 
-Before Euler's formula, engineers wrote signals as $A \cos(\omega t + \phi)$ -- amplitude $A$, frequency $\omega$, phase $\phi$. This works but makes arithmetic painful. Adding two cosines with different phases requires trigonometric identities.
+Before Euler's formula, engineers wrote signals as $A \cos(\omega t + \phi)$ with amplitude $A$, frequency $\omega$, and phase $\phi$. This works but makes arithmetic painful. Adding two cosines with different phases requires trigonometric identities.
 
 With complex exponentials, the same signal is $A e^{i(\omega t + \phi)}$. Adding two signals is just adding two complex numbers. Multiplying (modulating) is just multiplying magnitudes and adding angles. Phase shifts become angle additions. Frequency shifts become multiplications by phasors.
 
@@ -244,7 +244,7 @@ PE(pos, 2i+1) &= \cos\left(pos / 10000^{2i/d}\right)
 
 The sin and cos pairs are the real and imaginary parts of complex exponentials at different frequencies. Each frequency provides a different "resolution" for encoding position. Low frequencies change slowly (coarse position). High frequencies change quickly (fine position). Together they give each position a unique frequency fingerprint.
 
-**RoPE (Rotary Position Embedding)** rotates each 2D pair of coordinates in a token's vector at position $m$ by angle $m\theta$: $z \mapsto z e^{i m \theta}$. The dot product between rotated vectors at positions $m$ and $n$ then depends only on the relative offset $(m - n)\theta$ (used in Phase 7 transformers).
+**RoPE (Rotary Position Embedding)** rotates each 2D coordinate pair at position $m$ by angle $m\theta$ via $z e^{i m \theta}$. The dot product between positions $m$ and $n$ then depends only on their offset $(m - n)\theta$ (used in Phase 7).
 
 | Operation | Algebraic Form | Geometric Meaning |
 |-----------|---------------|-------------------|
@@ -385,11 +385,11 @@ Run `code/complex_numbers.py` or `npx tsx code/complex_numbers.ts` to generate `
 
 2. **Rotation sequence.** Start with the point $(1, 0)$. Multiply by $e^{i\pi/6}$ twelve times. Verify that you return to $(1, 0)$ after 12 multiplications. Print the coordinates at each step and confirm they trace a regular 12-gon.
 
-3. **De Moivre's power identity.** For $z = 1 + i$ and $n = 1, \dots, 8$, compute $z^n$ by repeated multiplication and compare with polar power $r^n e^{i n \theta}$. Verify both match to machine precision.
+3. **De Moivre's power identity.** For $z = 1 + i$ and $n = 1$ to $8$, compute $z^n$ by repeated multiplication. Compare with $r^n e^{i n \theta}$ and verify both match to machine precision.
 
 4. **Roots of unity visualization.** Compute the 8th roots of unity. Verify that they sum to zero. Verify that multiplying any root by the primitive root $e^{2\pi i/8}$ gives the next root.
 
-5. **Rotation matrix equivalence.** For 10 random angles and 10 random points, verify that complex multiplication gives the same result as matrix-vector multiplication with the 2x2 rotation matrix. Print the maximum numerical difference.
+5. **Rotation matrix equivalence.** For 10 random angles and 10 random points, compare complex multiplication against the 2x2 rotation matrix product. Print the maximum numerical difference.
 
 ### Hints
 
@@ -408,7 +408,7 @@ Run `code/complex_numbers.py` or `npx tsx code/complex_numbers.ts` to generate `
 | Term | What it means |
 |------|---------------|
 | Complex number | A number $a + bi$ where $a$ is the real part, $b$ is the imaginary part, and $i^2 = -1$ |
-| Imaginary unit | The number $i$, defined by $i^2 = -1$. Not imaginary in the philosophical sense -- it is a rotation operator |
+| Imaginary unit | The number $i$, defined by $i^2 = -1$. It is a 90-degree rotation operator |
 | Complex plane | The 2D plane where the x-axis is real and the y-axis is imaginary. Also called the Argand plane |
 | Magnitude (modulus) | The distance from the origin: $\sqrt{a^2 + b^2}$. Written as $\lvert z \rvert$ |
 | Phase (argument) | The angle from the positive real axis: $\mathop{\mathrm{atan2}}(b, a)$. Written as $\arg(z)$ |
@@ -416,7 +416,7 @@ Run `code/complex_numbers.py` or `npx tsx code/complex_numbers.ts` to generate `
 | Polar form | Expressing $z$ as $r e^{i\theta}$ instead of $a + bi$. Makes multiplication easy |
 | Euler's formula | $e^{i\theta} = \cos\theta + i \sin\theta$. Connects exponentials to trigonometry |
 | Phasor | A rotating complex number $e^{i\omega t}$ representing a sinusoidal signal |
-| Roots of unity | The $N$ complex numbers $e^{2\pi i k/N}$ for $k = 0$ to $N-1$. $N$ equally spaced points on the unit circle |
+| Roots of unity | The $N$ complex numbers $e^{2\pi i k/N}$ equally spaced around the unit circle |
 | DFT | Discrete Fourier Transform. Decomposes a signal into complex sinusoidal components using roots of unity |
 | RoPE | Rotary Position Embedding. Uses complex multiplication to encode relative position in transformer attention |
 
