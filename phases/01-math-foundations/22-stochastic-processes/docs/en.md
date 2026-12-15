@@ -11,8 +11,8 @@
 
 - Simulate 1D and 2D random walks and verify the $\sqrt{n}$ scaling of displacement
 - Build a Markov chain simulator and compute its stationary distribution via eigendecomposition
-- Implement Metropolis-Hastings MCMC and Langevin dynamics for sampling from target distributions
-- Connect the forward diffusion process to Brownian motion and explain how the reverse process generates data
+- Implement Langevin dynamics and connect Markov chains to Lesson 16's Metropolis-Hastings MCMC
+- Implement the forward diffusion process and explain how the reverse Markov chain generates data
 
 ## The Problem
 
@@ -125,18 +125,7 @@ Most chains you encounter in ML satisfy both conditions.
 
 ### Connection to Language Models
 
-Token generation in a language model is approximately a Markov process. Given the current context, the model outputs a distribution over the next token. Temperature controls the sharpness:
-
-```math
-P(\text{token}_i) = \frac{\exp(\text{logit}_i / \text{temperature})}{\sum_j \exp(\text{logit}_j / \text{temperature})}
-```
-
-- Temperature = 1.0: standard distribution
-- Temperature < 1.0: sharper (more deterministic)
-- Temperature > 1.0: flatter (more random)
-- Temperature $\to 0$: argmax (greedy)
-
-Top-k sampling truncates to the $k$ highest-probability tokens. Top-p (nucleus) sampling truncates to the smallest set of tokens whose cumulative probability exceeds $p$. Both modify the Markov transition probabilities.
+Autoregressive token generation is a Markov process over token contexts: at each step the model outputs a next-token distribution, shaped by temperature, top-k, or top-p sampling (built in Lesson 16).
 
 ### Brownian Motion
 
@@ -154,6 +143,10 @@ B(t + dt) = B(t) + \sqrt{dt} \, z, \quad \text{where } z \sim \mathcal{N}(0, 1)
 ```
 
 The $\sqrt{dt}$ scaling is important. It comes from the central limit theorem applied to random walks.
+
+```figure
+random-walk-diffusion
+```
 
 ### Langevin Dynamics
 
@@ -195,27 +188,7 @@ graph LR
 
 ### MCMC: Markov Chain Monte Carlo
 
-Sometimes you need to sample from a distribution $p(x)$ that you can evaluate (up to a constant) but cannot sample from directly. Bayesian posteriors are the classic example -- you know the likelihood times the prior, but the normalizing constant is intractable.
-
-**Metropolis-Hastings** constructs a Markov chain whose stationary distribution is $p(x)$:
-
-1. Start at some position $x$
-2. Propose a new position $x'$ from a proposal distribution $Q(x' \mid x)$
-3. Compute acceptance ratio: $a = p(x') Q(x \mid x') / (p(x) Q(x' \mid x))$
-4. Accept $x'$ with probability $\min(1, a)$. Otherwise stay at $x$.
-5. Repeat.
-
-If $Q$ is symmetric (e.g., $Q(x' \mid x) = Q(x \mid x') = \mathcal{N}(x, \sigma^2){}$), the ratio simplifies to $a = p(x') / p(x)$. You only need the ratio of probabilities -- the normalizing constant cancels.
-
-The chain is guaranteed to converge to $p(x)$ under mild conditions. But convergence can be slow if the proposal is too small (random walk) or too large (high rejection). Tuning the proposal is the art of MCMC.
-
-**Why it works.** The acceptance ratio ensures detailed balance: the probability of being at $x$ and moving to $x'$ equals the probability of being at $x'$ and moving to $x$. Detailed balance implies that $p(x)$ is the stationary distribution of the chain. So after enough steps, the samples come from $p(x)$.
-
-**Practical considerations:**
-- **Burn-in**: discard the first $N$ samples. The chain needs time to reach the stationary distribution from its starting point.
-- **Thinning**: keep every $k$-th sample to reduce autocorrelation.
-- **Multiple chains**: run several chains from different starting points. If they converge to the same distribution, you have evidence of convergence.
-- **Acceptance rate**: for Gaussian proposals in $d$ dimensions, the optimal acceptance rate is about 23% (Roberts & Rosenthal, 2001). Too high means the chain barely moves. Too low means it rejects everything.
+Lesson 16 built Metropolis-Hastings from scratch. From the Markov chain perspective, Metropolis-Hastings designs a transition kernel satisfying **detailed balance** ($p(x) T(x \to x') = p(x') T(x' \to x)$) so that any unnormalized target density $p(x)$ is the chain's unique stationary distribution. Its spectral gap controls how fast the chain mixes after burn-in.
 
 ### Stochastic Processes in AI
 
@@ -227,10 +200,6 @@ The chain is guaranteed to converge to $p(x)$ under mild conditions. But converg
 | Langevin dynamics | Score-based generative models, SGLD |
 | Markov decision process | Reinforcement learning |
 | Metropolis-Hastings | Bayesian inference, posterior sampling |
-
-```figure
-random-walk-diffusion
-```
 
 ## Build It
 
@@ -312,26 +281,22 @@ def langevin_dynamics(grad_U, x0, dt, temperature, n_steps, seed=None):
 
 The gradient pushes $x$ toward low energy. The noise prevents it from getting stuck. At equilibrium, the distribution of samples is proportional to $\exp(-U(x)/\text{temperature})$.
 
-### Step 4: Metropolis-Hastings
+### Step 4: Forward diffusion process
 
 ```python
-def metropolis_hastings(target_log_prob, proposal_std, x0, n_samples, seed=None):
-    rng = np.random.RandomState(seed)
-    x = np.array(x0, dtype=float)
-    samples = [x.copy()]
-    accepted = 0
-    for _ in range(n_samples - 1):
-        x_proposed = x + rng.randn(*x.shape) * proposal_std
-        log_ratio = target_log_prob(x_proposed) - target_log_prob(x)
-        if np.log(rng.rand()) < log_ratio:
-            x = x_proposed
-            accepted += 1
-        samples.append(x.copy())
-    acceptance_rate = accepted / (n_samples - 1)
-    return np.array(samples), acceptance_rate
+def diffusion_forward(signal, n_steps, beta_start=0.0001, beta_end=0.02, seed=None):
+    rng = np.random.default_rng(seed)
+    betas = np.linspace(beta_start, beta_end, n_steps)
+    trajectory = [signal.copy()]
+    x = signal.copy()
+    for t in range(n_steps):
+        noise = rng.standard_normal(x.shape)
+        x = np.sqrt(1 - betas[t]) * x + np.sqrt(betas[t]) * noise
+        trajectory.append(x.copy())
+    return np.array(trajectory), betas
 ```
 
-The algorithm proposes a new point, checks if it has higher probability (or accepts with probability proportional to the ratio), and repeats. The acceptance rate should be around 23-50% for good mixing.
+Each step mixes the current signal with Gaussian noise using $\alpha_t = 1 - \beta_t$. After enough steps, the product $\bar{\alpha}_T = \prod_t (1 - \beta_t)$ approaches 0 and $x_T$ approaches $\mathcal{N}(0, I)$. (See `code/stochastic.py` for the full demo suite, including `metropolis_hastings`.)
 
 ## Use It
 
@@ -407,23 +372,7 @@ This lesson produces:
 | Absorbing state | End-of-sequence token, terminal states in RL |
 | Detailed balance | Correctness guarantee for MCMC samplers |
 
-Diffusion models deserve special attention. DDPM (Ho et al., 2020) defines a forward Markov chain:
-
-```math
-q(x_t \mid x_{t-1}) = \mathcal{N}\left(x_t; \sqrt{1-\beta_t} \, x_{t-1}, \beta_t I\right)
-```
-
-where $\beta_t$ is a noise schedule. After $T$ steps, $x_T$ is approximately $\mathcal{N}(0, I)$. The reverse process is parameterized by a neural network that predicts the noise:
-
-```math
-p_\theta(x_{t-1} \mid x_t) = \mathcal{N}\left(x_{t-1}; \mu_\theta(x_t, t), \sigma_t^2 I\right)
-```
-
-Every step of generation is a step in a learned Markov chain. Understanding Markov chains means understanding how and why diffusion models generate data.
-
-SGLD (Stochastic Gradient Langevin Dynamics) combines mini-batch gradient descent with Langevin noise. Instead of computing the full gradient, you use a stochastic estimate and add calibrated noise. As learning rate decays, SGLD transitions from optimization to sampling -- you get approximate Bayesian posterior samples for free. This is one of the simplest ways to get uncertainty estimates from a neural network.
-
-The key insight across all these connections: stochastic processes are not just theoretical tools. They are the computational mechanisms inside modern AI systems. When you tune the temperature of an LLM, you are adjusting a Markov chain. When you train a diffusion model, you are learning to reverse a Brownian-motion-like process. When you run Bayesian inference, you are constructing a chain that converges to the posterior.
+SGLD (Stochastic Gradient Langevin Dynamics) combines mini-batch gradient descent with calibrated Langevin noise. As the step size decays, SGLD transitions from optimization to approximate Bayesian posterior sampling.
 
 ## Exercises
 
