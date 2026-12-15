@@ -18,9 +18,9 @@
 
 You have a dataset with 784 features per sample. Maybe it is pixel values of handwritten digits. Maybe it is gene expression levels. Maybe it is user behavior signals. You cannot visualize 784 dimensions. You cannot plot them. You cannot even think about them.
 
-But most of those 784 features are redundant. The actual information lives on a much smaller surface. A handwritten "7" does not need 784 independent numbers to describe it. It needs a few: the angle of the stroke, the length of the crossbar, how much it leans. The rest is noise.
+But most of those 784 features are redundant. The real structure lives in a much smaller subspace. A handwritten "7" does not need 784 independent numbers to describe it. It needs a few: the angle of the stroke, the length of the crossbar, how much it leans. The rest is noise.
 
-Dimensionality reduction finds that smaller surface. It takes your 784-dimensional data and compresses it to 2, 10, or 50 dimensions while keeping the structure that matters.
+Dimensionality reduction finds that smaller subspace. It takes your 784-dimensional data and compresses it to 2, 10, or 50 dimensions while keeping the structure that matters.
 
 ## The Concept
 
@@ -40,7 +40,7 @@ Dimension    Avg distance ratio (max/min between random points)
 
 **Volume concentrates in corners.** A unit hypercube in $d$ dimensions has $2^d$ corners. In 100 dimensions, nearly all the volume is in the corners, far from the center. Data points spread to the edges and your models starve for data in the interior.
 
-**You need exponentially more data.** To maintain the same density of samples in a space, going from 2D to 20D means you need $10^{18}$ times more data. You never have enough. Reducing dimensions brings the data density back to something workable.
+**You need exponentially more data.** Keeping sample density constant from 2D to 20D requires $10^{18}$ times more data. You never have enough. Reducing dimensions restores workable data density.
 
 ### PCA: find the directions that matter
 
@@ -62,7 +62,7 @@ Why eigendecomposition? After centering $X_c = X - \mu$, the sample covariance m
 C = \frac{1}{n - 1} X_c^T X_c
 ```
 
-Entry $C_{ij}$ measures how features $i$ and $j$ vary together, and the diagonal $C_{ii}$ holds each feature's variance. For four 2D points $(-2, -2), (-1, -1), (1, 1), (2, 2)$ (already centered), $C = \frac{1}{3}\begin{bmatrix}10 & 10\\10 & 10\end{bmatrix}$. Its top eigenvector $(1, 1)/\sqrt{2}$ has eigenvalue $\lambda_1 = 20/3$ (all the variance), while $\lambda_2 = 0$.
+Entry $C_{ij}$ measures how features $i$ and $j$ vary together, and the diagonal $C_{ii}$ holds each feature's variance. Take four centered 2D points: $(-2, -2), (-1, -1), (1, 1), (2, 2)$. Their covariance is $C = \frac{10}{3}\begin{bmatrix}1 & 1\\1 & 1\end{bmatrix}$. Its top eigenvector $(1, 1)/\sqrt{2}$ has eigenvalue $\lambda_1 = 20/3$ (all the variance), while $\lambda_2 = 0$.
 
 ```figure
 pca-axes
@@ -133,7 +133,7 @@ Rule of thumb: use PCA for preprocessing and data compression. Use t-SNE or UMAP
 
 Standard PCA finds linear subspaces. It rotates your coordinate system and drops axes. But what if the data lies on a nonlinear manifold? A circle in 2D cannot be separated by any line. Standard PCA will not help.
 
-Kernel PCA applies PCA in a high-dimensional feature space induced by a kernel function, without explicitly computing the coordinates in that space. This is the kernel trick -- the same idea behind SVMs.
+Kernel PCA applies PCA in a high-dimensional feature space induced by a kernel function, without explicitly computing the coordinates in that space. This is the kernel trick, the same idea behind SVMs.
 
 The algorithm:
 1. Compute the kernel matrix $K$ where $K_{ij} = k(x_i, x_j)$
@@ -159,7 +159,7 @@ When to use kernel PCA vs standard PCA:
 | Scalability | Works on millions of samples | Kernel matrix is $n \times n$, memory-limited |
 | Reconstruction | Direct inverse transform | Requires pre-image approximation |
 
-The classic example: concentric circles in 2D. Two rings of points, one inside the other. Standard PCA projects both onto the same line -- useless for classification. Kernel PCA with an RBF kernel maps the inner circle and outer circle to different regions, making them linearly separable.
+The classic example: concentric circles in 2D. Two rings of points, one inside the other. Standard PCA projects both onto the same line, which cannot separate them. Kernel PCA with an RBF kernel maps the inner circle and outer circle to different regions, making them linearly separable.
 
 ### Reconstruction Error
 
@@ -364,23 +364,23 @@ This lesson produces:
 
 **Exercise 1.** Add `def inverse_transform(self, X_reduced): return X_reduced @ self.components + self.mean` to Step 1's `PCA` class (also shown in `code/dim_reduction.py`). Fit one model for 10, 50, and 200 components and compute `np.mean((X - X_hat) ** 2)`. The error must drop as `k` grows.
 
-**Exercise 2.** Fit `sklearn.manifold.TSNE` three times on the same subset, changing only `perplexity`, and use the same `random_state`. Low perplexity looks at few neighbors, so expect small tight groups; high perplexity looks at more neighbors, so expect larger, smoother groups.
+**Exercise 2.** Fit `sklearn.manifold.TSNE` three times on the same subset, changing only `perplexity`, with the same `random_state`. Low perplexity looks at few neighbors, producing small tight groups. High perplexity looks at more neighbors, producing larger, smoother groups.
 
 **Exercise 3.** Call `make_classification(n_features=50, n_informative=5, n_redundant=45)`, fit `PCA`, and print the cumulative explained variance. Redundant features are linear combinations of the informative ones, so the curve reaches almost 1.0 at 5 components. Then try `n_redundant=0`: the other 45 features are independent noise, and the curve does not flatten.
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
+| Term | What people say | What it means |
 |------|----------------|----------------------|
 | Curse of dimensionality | "Too many features" | Distances, volumes, and data density all behave counterintuitively as dimensions grow. Models need exponentially more data to compensate. |
-| PCA | "Reduce dimensions" | Rotate your coordinate system so the axes align with the directions of maximum variance, then drop the low-variance axes. |
+| PCA | "Reduce dimensions" | Rotate your coordinate system so the axes match the directions of maximum variance, then drop the low-variance axes. |
 | Principal component | "An important direction" | An eigenvector of the covariance matrix. The direction in feature space along which the data varies most. |
 | Explained variance ratio | "How much info this component has" | The fraction of total variance captured by one principal component. Sum the top $k$ ratios to see how much $k$ components preserve. |
 | Covariance matrix | "How features correlate" | A symmetric matrix where entry $(i,j)$ measures how feature $i$ and feature $j$ move together. Diagonal entries are individual variances. |
 | t-SNE | "That cluster plot" | A nonlinear method that maps high-dimensional data to 2D by preserving pairwise neighborhood probabilities. Good for visualization, not for preprocessing. |
 | UMAP | "Faster t-SNE" | A nonlinear method based on topological data analysis. Preserves both local and some global structure. Scales better than t-SNE. |
-| Perplexity | "A t-SNE knob" | Controls the effective number of neighbors each point considers. Low perplexity focuses on very local structure. High perplexity captures broader patterns. |
-| Manifold | "The surface the data lives on" | A lower-dimensional surface embedded in a higher-dimensional space. A sheet of paper crumpled in 3D is a 2D manifold. |
+| Perplexity | "A t-SNE setting" | Controls the effective number of neighbors each point considers. Low perplexity focuses on very local structure. High perplexity captures broader patterns. |
+| Manifold | "The shape the data lives on" | A lower-dimensional space embedded in a higher-dimensional space. A sheet of paper crumpled in 3D is a 2D manifold. |
 
 ## Further Reading
 
