@@ -133,13 +133,13 @@ Pick the class with the highest score.
 
 ### Maximum likelihood estimation (MLE)
 
-How do you get $P(\text{feature} \mid \text{class})$ from training data? Count.
+How do you get $P(\text{word} \mid \text{class})$ from training data? In Multinomial Naive Bayes, count how often each word appears in that class:
 
 ```math
-P(\text{"free"} \mid \text{spam}) = \frac{\text{number of spam emails containing "free"}}{\text{total spam emails}}
+P(\text{"free"} \mid \text{spam}) = \frac{\text{count}(\text{"free"}, \text{spam})}{\text{total\_words\_in\_spam}}
 ```
 
-This is MLE: choose the parameter values that make the observed data most likely. You are maximizing the likelihood function, which for discrete counts reduces to relative frequency.
+This is MLE: choose the parameter values that make the observed data most likely. For discrete word counts, maximizing the likelihood reduces to relative token frequency.
 
 Problem: if a word never appears in spam during training, MLE gives it probability zero. One unseen word kills the entire product. Fix this with Laplace smoothing:
 
@@ -147,7 +147,7 @@ Problem: if a word never appears in spam during training, MLE gives it probabili
 P(\text{word} \mid \text{class}) = \frac{\text{count}(\text{word}, \text{class}) + 1}{\text{total\_words\_in\_class} + \text{vocabulary\_size}}
 ```
 
-Adding 1 to every count ensures no probability is ever zero.
+Adding 1 to every word count ensures no probability is ever zero. Adding `vocabulary_size` to the denominator keeps the probabilities summing to 1.
 
 A word that never appeared in any training message is not in the vocabulary. `predict` skips it, because it gives no evidence for either class.
 
@@ -163,7 +163,13 @@ By Bayes' theorem:
 P(\text{parameters} \mid \text{data}) \propto P(\text{data} \mid \text{parameters}) \cdot P(\text{parameters})
 ```
 
-MAP adds a prior over the parameters themselves. If you believe parameters should be small, you encode that as a prior that penalizes large values. This is identical to L2 regularization in ML. The "ridge" penalty in ridge regression is literally a Gaussian prior on the weights.
+MAP adds a prior over the parameters themselves. Take logs with a zero-mean Gaussian prior $P(w) = \mathcal{N}(w; 0, \sigma^2)$:
+
+```math
+\log P(w \mid \text{data}) = \log P(\text{data} \mid w) - \frac{w^2}{2\sigma^2} + \text{const}
+```
+
+Maximizing this log-posterior matches minimizing negative log-likelihood plus an L2 penalty $\frac{1}{2\sigma^2} w^2$. The ridge penalty in ridge regression is a Gaussian prior on the weights.
 
 | Estimation | Optimizes | ML equivalent |
 |------------|-----------|---------------|
@@ -212,7 +218,7 @@ When the prior and posterior belong to the same family of distributions, the pri
 
 Why this matters: without conjugate priors, you need Monte Carlo sampling or variational inference to approximate the posterior. With conjugate priors, you just update two numbers.
 
-The Beta distribution is the most common conjugate prior in practice. $\text{Beta}(a, b)$ represents your belief about a probability parameter. The mean is $a/(a+b)$. The larger $a+b$, the more concentrated (confident) the distribution.
+The Beta distribution is the most common conjugate prior in practice. $\text{Beta}(a, b)$ represents your belief about a probability parameter. Its mean is $\frac{a}{a + b}$. When $a > 1$ and $b > 1$, its peak (the MAP estimate) is the mode $\frac{a - 1}{a + b - 2}$. Larger $a + b$ means a tighter, more confident distribution.
 
 Special cases of the Beta prior:
 - $\text{Beta}(1, 1)$ = uniform. You have no opinion about the parameter.
