@@ -425,9 +425,10 @@ safe_logits = [2.0, 1.0, 0.1]
 print(f"Naive:  {softmax_naive(safe_logits)}")
 print(f"Stable: {softmax_stable(safe_logits)}")
 
-dangerous_logits = [100.0, 101.0, 102.0]
+dangerous_logits = [1000.0, 1001.0, 1002.0]
 print(f"Stable: {softmax_stable(dangerous_logits)}")
-# softmax_naive(dangerous_logits) would return [nan, nan, nan]
+# softmax_naive(dangerous_logits) raises OverflowError in float64
+# (in float32, even [100.0, 101.0, 102.0] overflows to inf/nan)
 ```
 
 ### Step 3: Implement stable log-sum-exp
@@ -444,9 +445,9 @@ safe = [1.0, 2.0, 3.0]
 print(f"Naive:  {logsumexp_naive(safe):.6f}")
 print(f"Stable: {logsumexp_stable(safe):.6f}")
 
-large = [500.0, 501.0, 502.0]
+large = [1000.0, 1001.0, 1002.0]
 print(f"Stable: {logsumexp_stable(large):.6f}")
-# logsumexp_naive(large) returns inf
+# logsumexp_naive(large) raises OverflowError in float64 (exp(710) overflows)
 ```
 
 ### Step 4: Implement stable cross-entropy

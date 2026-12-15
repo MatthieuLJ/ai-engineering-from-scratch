@@ -204,7 +204,7 @@ def demo_catastrophic_cancellation():
     print("DEMO 2: Catastrophic Cancellation")
     print("=" * 60)
 
-    data = [1_000_000.0, 1_000_001.0, 1_000_002.0]
+    data = [1e9, 1e9 + 1.0, 1e9 + 2.0]
     true_var = 2.0 / 3.0
 
     var_naive = variance_naive(data)
@@ -217,17 +217,17 @@ def demo_catastrophic_cancellation():
     print(f"  Naive error:   {abs(var_naive - true_var):.2e}")
     print(f"  Welford error: {abs(var_welford - true_var):.2e}")
 
-    a = 1.0000001
-    b = 1.0000000
+    a = struct.unpack('f', struct.pack('f', 1.0000001))[0]
+    b = struct.unpack('f', struct.pack('f', 1.0000000))[0]
     true_diff = 1e-7
     computed_diff = a - b
     rel_error = abs(computed_diff - true_diff) / true_diff * 100
 
-    print(f"\n  Subtracting nearly equal numbers:")
-    print(f"  a = {a}")
-    print(f"  b = {b}")
-    print(f"  True a - b = {true_diff}")
-    print(f"  Computed:    {computed_diff}")
+    print(f"\n  Subtracting nearly equal float32 numbers:")
+    print(f"  a (float32) = {a:.14f}")
+    print(f"  b (float32) = {b:.14f}")
+    print(f"  True a - b  = {true_diff}")
+    print(f"  Computed    = {computed_diff:.14f}")
     print(f"  Relative error: {rel_error:.1f}%")
     print()
 
