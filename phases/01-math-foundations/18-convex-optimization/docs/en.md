@@ -93,17 +93,8 @@ The central theorem of convex optimization:
 
 This means gradient descent cannot get trapped in a bad local minimum. Every minimum it can reach has the same loss. For a smooth convex function that has a minimum, gradient descent with a suitable step size is guaranteed to converge to the optimal value.
 
-```mermaid
-graph LR
-    subgraph "Convex: ONE answer"
-        direction TB
-        C1["Loss surface has no false valleys"] --> C2["Gradient descent with a suitable step converges to the global minimum"]
-    end
-    subgraph "Non-convex: MANY traps"
-        direction TB
-        N1["Loss surface has multiple valleys and peaks"] --> N2["Gradient descent may get stuck in a local minimum"]
-        N2 --> N3["Global minimum might be missed"]
-    end
+```figure
+convex-vs-nonconvex
 ```
 
 Consequences:
@@ -129,31 +120,7 @@ Linear models with convex losses are convex. The moment you add hidden layers wi
 
 ### The Hessian matrix
 
-The Hessian $H$ of a function $f: \mathbb{R}^n \to \mathbb{R}$ is the $n \times n$ matrix of second partial derivatives.
-
-```math
-H_{ij} = \frac{\partial^2 f}{\partial x_i \, \partial x_j}
-```
-
-For $f(x, y) = x^2 + 3xy + y^2$:
-
-```math
-\begin{gathered}
-\begin{aligned}
-\frac{\partial f}{\partial x} &= 2x + 3y & \frac{\partial^2 f}{\partial x^2} &= 2 & \frac{\partial^2 f}{\partial x \, \partial y} &= 3 \\
-\frac{\partial f}{\partial y} &= 3x + 2y & \frac{\partial^2 f}{\partial y \, \partial x} &= 3 & \frac{\partial^2 f}{\partial y^2} &= 2
-\end{aligned} \\[8pt]
-H = \begin{bmatrix} 2 & 3 \\ 3 & 2 \end{bmatrix}
-\end{gathered}
-```
-
-The Hessian tells you about curvature:
-- Eigenvalues all positive: the function curves upward in every direction (convex at that point)
-- Eigenvalues all negative: curves downward in every direction (concave, a local max)
-- Mixed signs: saddle point (curves up in some directions, down in others)
-- Zero eigenvalue: flat in that direction (degenerate)
-
-For convexity, the Hessian must be positive semidefinite (all eigenvalues $\ge 0$) everywhere, not just at one point.
+Lesson 04 defined the Hessian $H_{ij} = \frac{\partial^2 f}{\partial x_i \partial x_j}$. Its eigenvalues classify curvature: all positive means locally convex (minimum), all negative means concave (maximum), and mixed signs indicate a saddle point. A twice-differentiable function is globally convex if and only if $H(x)$ is positive semidefinite (all eigenvalues $\ge 0$) everywhere.
 
 ### Newton's method
 
@@ -275,112 +242,41 @@ The KKT conditions (necessary for optimality):
 \end{aligned}
 ```
 
-Complementary slackness is the key insight: either the constraint is active ($g_i = 0$, the solution sits on the boundary) or the multiplier is zero (the constraint does not matter). A constraint that does not affect the solution has $\lambda = 0$.
+Complementary slackness is the key insight: either the constraint is active ($g_i = 0$, the solution sits on the boundary) or the multiplier is zero (the constraint does not matter).
 
-KKT conditions are central to SVMs. The support vectors are the data points where the constraint is active ($\lambda > 0$). All other data points have $\lambda = 0$ and do not affect the decision boundary.
+Worked example: minimize $f(x) = (x - 2)^2$ subject to $g(x) = x - c \le 0$. Stationarity gives $2(x - 2) + \lambda = 0$:
+- **Active constraint ($c = 1$):** the unconstrained minimum $x = 2$ violates $x \le 1$, so the solution hits the boundary $x^* = 1$ with $\lambda = 2 > 0$ ($\lambda g(x^*) = 2 \cdot 0 = 0$).
+- **Inactive constraint ($c = 5$):** the unconstrained minimum $x^* = 2$ already satisfies $2 \le 5$, so $g(2) = -3 < 0$ forces $\lambda = 0$.
 
 ### Regularization as constrained optimization
 
-L1 and L2 regularization are not arbitrary tricks. They are constrained optimization problems in disguise.
-
-**L2 regularization (Ridge):**
-
-```math
-\begin{aligned}
-&\text{minimize } \text{Loss}(w) \text{ subject to } \lVert w \rVert^2 \le t \\[4pt]
-&\text{Equivalent unconstrained form:} \\
-&\text{minimize } \text{Loss}(w) + \lambda \lVert w \rVert^2
-\end{aligned}
-```
-
-The constraint $\lVert w \rVert^2 \le t$ defines a ball (circle in 2D, sphere in 3D). The solution is where the loss contours first touch this ball.
-
-**L1 regularization (LASSO):**
-
-```math
-\begin{aligned}
-&\text{minimize } \text{Loss}(w) \text{ subject to } \lVert w \rVert_1 \le t \\[4pt]
-&\text{Equivalent unconstrained form:} \\
-&\text{minimize } \text{Loss}(w) + \lambda \lVert w \rVert_1
-\end{aligned}
-```
-
-The constraint $\lVert w \rVert_1 \le t$ defines a diamond (rotated square in 2D).
-
-| Property | L2 constraint (circle) | L1 constraint (diamond) |
-|---|---|---|
-| **Constraint shape** | Circle (sphere in higher dims) | Diamond (rotated square in 2D) |
-| **Where loss contour touches** | Smooth boundary — any point on the circle | Corner — aligned with an axis |
-| **Solution behavior** | Weights are small but nonzero | Some weights are exactly zero (sparse) |
-| **Result** | Weight shrinkage | Feature selection |
-
-This explains why L1 produces sparse models (feature selection) while L2 only shrinks weights. The diamond has corners aligned with axes. Loss contours are more likely to touch a corner, setting one or more weights exactly to zero.
+By Lagrange duality, minimizing $\text{Loss}(w)$ subject to $\lVert w \rVert_2^2 \le t$ (Ridge) or $\lVert w \rVert_1 \le t$ (LASSO) is equivalent to adding $\lambda \lVert w \rVert_2^2$ or $\lambda \lVert w \rVert_1$ directly to the loss. As Lesson 14 showed, the $L_1$ diamond has corners on the axes (producing sparse zero weights), while the smooth $L_2$ ball shrinks weights without zeroing them.
 
 ### Duality
 
-Every constrained optimization problem (the primal) has a companion problem (the dual). For convex problems, the primal and dual have the same optimal value. This is strong duality.
-
-The Lagrangian dual function:
+Every constrained problem (the primal) has a companion dual problem:
 
 ```math
 \begin{aligned}
-&\text{Primal:} && \text{minimize } f(x) \text{ subject to } g(x) \le 0 \\
-&\text{Lagrangian:} && L(x, \lambda) = f(x) + \lambda g(x) \\
-&\text{Dual function:} && d(\lambda) = \min_x L(x, \lambda) \\
-&\text{Dual problem:} && \text{maximize } d(\lambda) \text{ subject to } \lambda \ge 0
+\text{Primal:} \quad & \min_x f(x) \text{ subject to } g(x) \le 0 \\
+\text{Dual:} \quad & \max_{\lambda \ge 0} \; d(\lambda), \quad d(\lambda) = \min_x \bigl(f(x) + \lambda g(x)\bigr)
 \end{aligned}
 ```
 
-Why duality matters:
-- The dual problem is sometimes easier to solve than the primal
-- SVMs are solved in their dual form, where the problem depends on dot products between data points (enabling the kernel trick)
-- The dual provides a lower bound on the primal optimum, useful for checking solution quality
-
-For SVMs specifically:
-
-```
-Primal: find w, b that maximize the margin 2/||w|| subject to
-        y_i(w^T x_i + b) >= 1 for all i
-
-Dual:   maximize sum(alpha_i) - 0.5 * sum_ij(alpha_i * alpha_j * y_i * y_j * x_i^T x_j)
-        subject to alpha_i >= 0 and sum(alpha_i * y_i) = 0
-
-The dual only involves dot products x_i^T x_j.
-Replace x_i^T x_j with K(x_i, x_j) to get the kernel trick.
-```
+For convex problems satisfying mild regularity (Slater's condition), primal and dual optimal values match (**strong duality**). Duality provides optimality lower bounds and powers support vector machines in Phase 2, where the dual depends only on dot products between training points.
 
 ### Why deep learning works despite non-convexity
 
-Neural network loss functions are wildly non-convex. By every classical measure, optimizing them should fail. Yet stochastic gradient descent finds good solutions reliably. Several factors explain this.
-
-**Most local minima are good enough.** In high-dimensional spaces, random critical points (where the gradient is zero) are overwhelmingly saddle points, not local minima. The few local minima that exist tend to have loss values close to the global minimum. Getting trapped in a terrible local minimum is extremely unlikely when the parameter space has millions of dimensions.
-
-**Saddle points, not local minima, are the real obstacle.** In a function with $n$ parameters, a saddle point has a mix of positive and negative curvature directions. For a random critical point in high dimensions, the probability of all $n$ eigenvalues being positive (local minimum) is roughly $2^{-n}$. Almost all critical points are saddle points. SGD's noise helps escape them.
-
-**Overparameterization smooths the landscape.** Networks with more parameters than training examples have smoother, more connected loss surfaces. Wider networks have fewer bad local minima. This is counterintuitive but empirically consistent.
-
-**Loss landscape structure:**
-
-| Property | Low-dimensional space | High-dimensional space |
-|---|---|---|
-| **Landscape** | Many isolated peaks and valleys | Smoothly connected valleys |
-| **Minima** | Many isolated local minima | Few bad local minima; most are near-optimal |
-| **Navigation** | Hard to find global minimum | Many paths lead to good solutions |
-| **Critical points** | Mix of local minima and saddle points | Overwhelmingly saddle points, not local minima |
-
-**Stochastic noise acts as implicit regularization.** Mini-batch SGD adds noise that prevents settling into sharp minima. Sharp minima overfit; flat minima generalize. The noise biases optimization toward flat regions of the loss landscape.
+Neural network losses are non-convex, yet mini-batch SGD reliably finds good solutions for three reasons:
+- **High-dimensional critical points are mostly saddle points**, not bad local minima (roughly $2^{-n}$ chance all $n$ Hessian eigenvalues are positive).
+- **Overparameterization** creates smoothly connected low-loss valleys.
+- **Stochastic noise** in mini-batch SGD escapes saddles and biases training toward flatter valleys that generalize better.
 
 ### Second-order methods in practice
 
-Pure Newton's method is impractical for large models. Several approximations make second-order information usable.
-
-**L-BFGS (Limited-memory BFGS):** Approximates the inverse Hessian using the last $m$ gradient differences. Requires $O(mn)$ memory instead of $O(n^2)$. Works well for problems with up to ~10,000 parameters. Used in classical ML (logistic regression, CRFs) but not deep learning.
-
-**Natural gradient:** Uses the Fisher information matrix (expected Hessian of the log-likelihood) instead of the standard Hessian. This accounts for the geometry of probability distributions. K-FAC (Kronecker-Factored Approximate Curvature) approximates the Fisher matrix as a Kronecker product, making it practical for neural networks.
-
-**Hessian-free optimization:** Uses conjugate gradient to solve $Hx = g$ without ever forming $H$. Only requires Hessian-vector products, which can be computed in $O(n)$ time via automatic differentiation.
-
-**Diagonal approximations:** Adam's second moment is a diagonal approximation of the Hessian's diagonal. AdaHessian extends this by using actual Hessian diagonal elements via Hutchinson's estimator.
+Pure Newton's method needs $O(n^2)$ memory and $O(n^3)$ per step, so practitioners use approximations:
+- **L-BFGS:** approximates $H^{-1}$ from the last $m$ gradient differences in $O(mn)$ memory, ideal for medium convex models.
+- **Hessian-free (Newton-CG):** uses conjugate gradient (Lesson 17) with $O(n)$ Hessian-vector products instead of forming $H$.
 
 | Method | Memory | Per-step cost | When to use |
 |--------|--------|--------------|-------------|
@@ -388,11 +284,6 @@ Pure Newton's method is impractical for large models. Several approximations mak
 | Newton's method | $O(n^2)$ | $O(n^3)$ | Small convex problems |
 | L-BFGS | $O(mn)$ | $O(mn)$ | Medium convex problems |
 | Adam | $O(n)$ | $O(n)$ | Deep learning default |
-| K-FAC | $O(n)$ | $O(n)$ per layer | Research, large-batch training |
-
-```figure
-convex-vs-nonconvex
-```
 
 ## Build It
 
