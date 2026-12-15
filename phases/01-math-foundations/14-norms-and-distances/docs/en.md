@@ -18,11 +18,11 @@
 
 You have two vectors. Maybe they are word embeddings. Maybe they are user profiles. Maybe they are pixel arrays. You need to know: how close are they?
 
-The answer depends entirely on which distance function you pick. Two data points can be nearest neighbors under one metric and far apart under another. Your KNN classifier, your recommendation engine, your vector database, your clustering algorithm, your loss function -- they all depend on this choice. Get it wrong and your model optimizes for the wrong thing.
+The answer depends entirely on which distance function you pick. Two data points can be nearest neighbors under one metric and far apart under another. Your KNN classifier, recommendation engine, vector database, clustering algorithm, and loss function all depend on this choice. Get it wrong and your model optimizes for the wrong thing.
 
 There is no universal best distance. L2 works for spatial data. Cosine similarity dominates NLP. Jaccard handles sets. Edit distance handles strings. Mahalanobis accounts for correlations. Wasserstein moves probability mass. Each one encodes a different assumption about what "similar" means.
 
-This lesson builds every major distance function from scratch, shows you when each one is the right tool, and demonstrates how the same data produces completely different nearest neighbors depending on which metric you use.
+This lesson builds every major distance function from scratch and shows when each one fits. You will also see the same data yield different nearest neighbors under different metrics.
 
 ## The Concept
 
@@ -51,12 +51,12 @@ On a grid, you walk 3 blocks east and 4 blocks north.
 
 When to use L1:
 - High-dimensional sparse data (text features, one-hot encodings)
-- When you want robustness to outliers (a single huge difference does not dominate)
+- When you want resistance to outliers (a single huge difference does not dominate)
 - Feature selection problems (L1 regularization promotes sparsity)
 
 Connection to L1 regularization (Lasso): adding $\lVert w \rVert_1$ to your loss function penalizes the sum of absolute weight values. This pushes small weights to exactly zero, performing automatic feature selection. The L1 penalty creates diamond-shaped constraint regions in weight space, and the corners of diamonds lie on the axes where some weights are zero.
 
-Connection to loss functions: Mean Absolute Error (MAE) is the average L1 distance between predictions and targets. It penalizes all errors linearly, making it robust to outliers compared to MSE.
+Connection to loss functions: Mean Absolute Error (MAE) is the average L1 distance between predictions and targets. It penalizes all errors linearly, so outliers affect it less than MSE.
 
 ### L2 Norm (Euclidean distance)
 
@@ -151,7 +151,7 @@ Cosine distance converts it to a distance: cosine_distance = 1 - cosine_similari
 \end{aligned}
 ```
 
-Why cosine dominates NLP and embeddings: in text, document length should not affect similarity. A document about cats that is twice as long as another document about cats should still be "similar." Cosine similarity ignores magnitude (length) and only cares about direction. Two documents with the same word distribution but different lengths point in the same direction and get cosine similarity 1.0.
+Why cosine dominates NLP and embeddings: in text, document length should not affect similarity. A document about cats that is twice as long as another should still match. Cosine similarity ignores length and measures only direction. Two documents with the same word proportions point in the same direction and get cosine similarity 1.0.
 
 When to use cosine similarity:
 - Text similarity (TF-IDF vectors, word embeddings, sentence embeddings)
@@ -265,7 +265,7 @@ sittin -> sitting (insert g)
 Edit distance = 3
 ```
 
-Computed using dynamic programming. Fill a matrix where entry $(i, j)$ is the edit distance between the first $i$ characters of string A and the first $j$ characters of string B.
+Computed using dynamic programming. Entry $(i, j)$ stores the edit distance between the first $i$ characters of A and the first $j$ of B.
 
 ```
         ""  s  i  t  t  i  n  g
@@ -286,11 +286,11 @@ When to use edit distance:
 
 ### KL Divergence (not a distance, but used like one)
 
-Lesson 09 derived KL divergence $D_{KL}(P \Vert Q) = \sum_x p(x) \log\frac{p(x)}{q(x)}$. It fails symmetry ($D_{KL}(P \Vert Q) \ne D_{KL}(Q \Vert P)$) and the triangle inequality, so it is a divergence rather than a metric. Forward KL ($D_{KL}(P \Vert Q)$) is mean-seeking (covers all modes of $P$), while reverse KL ($D_{KL}(Q \Vert P)$) is mode-seeking.
+Lesson 09 derived KL divergence $D_{KL}(P \Vert Q) = \sum_x p(x) \log\frac{p(x)}{q(x)}$. It is not symmetric and breaks the triangle inequality, so it is a divergence rather than a metric. Forward KL is mean-seeking (covers all modes of $P$). Reverse KL is mode-seeking.
 
 ### Wasserstein Distance (Earth Mover's Distance)
 
-Wasserstein distance measures the minimum "work" needed to transform one probability distribution into another. Think of it as: if one distribution is a pile of dirt and the other is a hole, how much dirt do you have to move and how far?
+Wasserstein distance measures the minimum work needed to reshape one probability distribution into another. Picture one distribution as a pile of dirt and the other as a hole. Wasserstein measures how much dirt moves and how far.
 
 ```math
 W(P, Q) = \inf_{\gamma} \mathbb{E}[d(x, y)] \quad \text{(over all transport plans } \gamma\text{)}
@@ -320,7 +320,7 @@ Wasserstein gives a meaningful gradient. KL does not.
 
 When to use Wasserstein:
 - GAN training (WGAN, WGAN-GP)
-- Comparing distributions that may not overlap
+- Comparing distributions that do not overlap
 - Optimal transport problems
 - Image retrieval (comparing color histograms)
 
@@ -330,7 +330,7 @@ When to use Wasserstein:
 |------|--------------|-----|
 | Text similarity | Cosine | Magnitude is noise, direction is meaning |
 | Image pixel comparison | L2 | Spatial relationships matter, features are comparable scale |
-| Sparse high-dim features | L1 | Robust, does not amplify rare large differences |
+| Sparse high-dim features | L1 | Tolerates outliers, does not amplify rare large differences |
 | Set overlap (tags, categories) | Jaccard | Data is naturally set-valued, not vectorial |
 | String matching | Edit distance | Operations map to human editing intuition |
 | Outlier detection | Mahalanobis | Accounts for feature correlations and scales |
@@ -459,7 +459,7 @@ print(f"Top 5 most similar to item 0: {top_k}")
 print(f"Similarities: {similarities[top_k]}")
 ```
 
-When you call `model.encode(text)` and then search a vector database, this is what happens under the hood. The embedding model maps text to vectors. The vector database computes cosine similarity (or dot product) between your query vector and every stored vector, using ANN algorithms to avoid checking all of them.
+When you call `model.encode(text)` and search a vector database, this is the core computation. The model maps text to vectors. The database ranks stored vectors by cosine similarity or dot product, using ANN indexes to avoid scanning every vector.
 
 ## Exercises
 
@@ -475,11 +475,11 @@ When you call `model.encode(text)` and then search a vector database, this is wh
 
 ### Hints
 
-**Exercise 1.** The difference vector is (-3, 2, -3), so compute the three norms of that vector with `l1_norm`, `l2_norm`, and `linf_norm`. For the proof, compare the largest $\lvert d_i \rvert$ with the sum of squares, and compare the sum of squares with the square of the sum of absolute values.
+**Exercise 1.** The difference vector is `(-3, 2, -3)`. Compute its three norms with `l1_norm`, `l2_norm`, and `linf_norm`. For the proof, square both sides and compare the largest $d_i^2$, the sum $\sum d_i^2$, and $(\sum |d_i|)^2$.
 
 **Exercise 2.** Cosine similarity ignores length, so start with two vectors that point in almost the same direction and make one of them much longer. For the second case, use two short vectors near the origin that point in different directions, then check both conditions with `cosine_similarity` and `l2_distance`.
 
-**Exercise 3.** Call `find_nearest_neighbor(query, dataset, distance_fn)` once for each of `l1_distance`, `l2_distance`, `cosine_distance`, and `mahalanobis_distance`. `demo_different_neighbors` shows a dataset where the metrics disagree, so read it first and then change the points until all four answers differ.
+**Exercise 3.** Call `find_nearest_neighbor(query, dataset, distance_fn)` with `l1_distance`, `l2_distance`, `cosine_distance`, and `mahalanobis_distance`. Start from `demo_different_neighbors` in `code/distances.py` and adjust points until all four disagree.
 
 **Exercise 4.** Write the cumulative sum of each distribution, then add the absolute differences of the two cumulative sums. Check both hand results with `wasserstein_1d(p, q)`, then explain the larger value by how far the probability mass must move.
 
@@ -487,10 +487,10 @@ When you call `model.encode(text)` and then search a vector database, this is wh
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
+| Term | What people say | What it means |
 |------|----------------|----------------------|
 | Norm | "Size of a vector" | A function that maps a vector to a non-negative scalar, satisfying triangle inequality, absolute homogeneity, and zero only for the zero vector |
-| L1 norm | "Manhattan distance" | Sum of absolute component values. Produces sparsity in optimization. Robust to outliers |
+| L1 norm | "Manhattan distance" | Sum of absolute component values. Produces sparsity in optimization and resists outliers |
 | L2 norm | "Euclidean distance" | Square root of sum of squared components. The straight-line distance in Euclidean space |
 | Lp norm | "Generalized norm" | The $p$-th root of the sum of $p$-th powers of absolute components. L1 and L2 are special cases |
 | L-infinity norm | "Max norm" or "Chebyshev distance" | The maximum absolute component value. The limit of Lp as $p$ approaches infinity |
