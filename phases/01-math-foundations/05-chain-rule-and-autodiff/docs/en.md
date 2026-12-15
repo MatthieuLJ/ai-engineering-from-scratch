@@ -3,7 +3,7 @@
 > The chain rule is the engine behind every neural network that learns.
 
 **Type:** Build
-**Language:** Python
+**Languages:** Python, Julia
 **Prerequisites:** Phase 1, Lesson 04 (Derivatives & Gradients)
 **Time:** ~90 minutes
 
@@ -146,7 +146,7 @@ An autograd engine needs three things:
 2. **Graph recording.** Every operation records its inputs and the local gradient function.
 3. **Backward pass.** Topological sort the graph, then walk it in reverse, applying the chain rule at each node.
 
-This is the exact mechanism behind PyTorch's `autograd` (Phase 3, Lesson 11), which builds a dynamic computation graph on every forward pass and accumulates gradients when `.backward()` runs.
+This is the exact mechanism behind PyTorch `autograd` (Phase 3, Lesson 11). It builds a dynamic graph on each forward pass and accumulates gradients on `.backward()`.
 
 ## Build It
 
@@ -348,14 +348,14 @@ print(f"Difference: {diff:.2e}")
 # Difference should be < 1e-5
 ```
 
-Gradient checking is essential when implementing new operations. If your backward pass has a bug, the numerical check catches it. Every serious deep learning implementation runs gradient checks during development.
+Gradient checking is essential when implementing new operations. If your backward pass has a bug, the numerical check detects it. Every serious deep learning implementation runs gradient checks during development.
 
 **When to use gradient checking:**
 
 | Situation | Do gradient check? |
 |-----------|-------------------|
 | Adding a new operation to your autograd | Yes, always |
-| Debugging a training loop that won't converge | Yes, check gradients first |
+| Debugging a training loop that does not converge | Yes, check gradients first |
 | Production training | No, too slow (2x forward passes per parameter) |
 | Unit tests for autograd code | Yes, automate it |
 
@@ -415,8 +415,8 @@ print(f"df/dc = {c.grad}")  #  1.0
 ## Ship It
 
 This lesson produces:
-- `outputs/skill-autodiff.md` -- a skill for building and debugging autograd systems
-- `code/autodiff.py` -- a minimal autograd engine you can extend
+- `outputs/skill-autodiff.md`: a skill for building and debugging autograd systems
+- `code/autodiff.py`: a minimal autograd engine you can extend
 
 The Value class built here is the foundation for the neural network training loop in Phase 3.
 
@@ -438,12 +438,12 @@ The Value class built here is the foundation for the neural network training loo
 
 **Exercise 3.** Build `w1*x1 + w2*x2 + b` from `Value` objects, apply `relu`, and call `backward`. Check by hand first: if the input to `relu` is positive, `w1.grad` equals `x1`. If it is negative, all five gradients are 0.
 
-**Exercise 4.** Store a value and a derivative in each `Dual`, and use the product rule $(a, a')(b, b') = (ab, a'b + ab')$ for multiplication. Seed the input with derivative 1 and compare the result with `x.grad` from the reverse-mode engine for the same function.
+**Exercise 4.** Store a value and derivative in each `Dual`, using $(a, a')(b, b') = (ab, a'b + ab')$ for multiplication. Seed the input with derivative 1 and compare against `x.grad` from reverse mode.
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
-|------|----------------|----------------------|
+| Term | What people say | What it means |
+|------|----------------|---------------|
 | Chain rule | "Multiply the derivatives" | The derivative of composed functions equals the product of each function's local derivative, evaluated at the right point |
 | Computational graph | "The network diagram" | A directed acyclic graph where nodes are operations and edges carry values (forward) or gradients (backward) |
 | Forward mode | "Push derivatives forward" | Autodiff that propagates derivatives from inputs to outputs. One pass per input variable. |
@@ -459,6 +459,6 @@ The Value class built here is the foundation for the neural network training loo
 
 ## Further Reading
 
-- [3Blue1Brown: Backpropagation calculus](https://www.youtube.com/watch?v=tIeHLnjs5U8) -- visual explanation of the chain rule in neural networks
-- [PyTorch Autograd mechanics](https://pytorch.org/docs/stable/notes/autograd.html) -- how the real system works
-- [Baydin et al., Automatic Differentiation in Machine Learning: a Survey](https://arxiv.org/abs/1502.05767) -- comprehensive reference
+- [3Blue1Brown: Backpropagation calculus](https://www.youtube.com/watch?v=tIeHLnjs5U8): visual explanation of the chain rule in neural networks
+- [PyTorch Autograd mechanics](https://pytorch.org/docs/stable/notes/autograd.html): how the real system works
+- [Baydin et al., Automatic Differentiation in Machine Learning: a Survey](https://arxiv.org/abs/1502.05767): full reference survey
