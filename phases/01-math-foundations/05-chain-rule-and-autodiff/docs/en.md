@@ -57,6 +57,10 @@ y &= f(g(h(x))) \\[4pt]
 
 Every layer in a neural network is one link in this chain.
 
+```figure
+chain-rule
+```
+
 ### Computational Graphs
 
 A computational graph makes the chain rule visual. Every operation becomes a node. Data flows forward through the graph. Gradients flow backward.
@@ -164,10 +168,6 @@ PyTorch internally:
 5. Gradients accumulate in `.grad` attributes via addition (not replacement)
 
 The graph is dynamic (define-by-run). A new graph is built on every forward pass. This is why PyTorch supports control flow (if/else, loops) inside models.
-
-```figure
-chain-rule
-```
 
 ## Build It
 
@@ -491,21 +491,21 @@ The Value class built here is the foundation for the neural network training loo
 
 ## Exercises
 
-1. Add `__pow__` to the Value class so you can compute `x ** n`. Verify that $\frac{d}{dx}(x^3)$ at $x=2$ equals `12.0`.
+1. Add `sigmoid` to `Value` using $\sigma(x) = 1 / (1 + e^{-x})$ and $\sigma'(x) = \sigma(x)(1 - \sigma(x))$. Verify $\sigma'(0) = 0.25$ and check at $x = 1.5$ with `gradient_check`.
 
-2. Add `tanh` as an activation function. Verify that $\tanh'(0) = 1$ and $\tanh'(2) = 0.0707$ (approx).
+2. Add `sin` to `Value` using $\sin'(x) = \cos(x)$. Verify the derivative of $\sin(x^2)$ at $x = 2.0$ matches $2x \cos(x^2)$ via `gradient_check`.
 
-3. Build a computation graph for a single neuron: `y = relu(w1*x1 + w2*x2 + b)`. Compute all five gradients and verify against PyTorch.
+3. Build a computation graph for a single unit `y = relu(w1*x1 + w2*x2 + b)`. Compute all five gradients and verify each with numerical finite differences.
 
 4. Implement forward-mode autodiff using dual numbers. Create a `Dual` class and verify it gives the same derivatives as your reverse-mode engine.
 
 ### Hints
 
-**Exercise 1.** `Value` already defines `__pow__`. Read its `_backward` and confirm it applies $n x^{n-1}$ to the incoming gradient. Run `x = Value(2.0)`, `y = x ** 3`, `y.backward()`; `x.grad` must be 12.0.
+**Exercise 1.** Compute `s = 1.0 / (1.0 + math.exp(-self.data))` in the forward pass and accumulate `s * (1.0 - s) * out.grad` in `_backward`. Verify with `gradient_check(lambda x: x.sigmoid(), 1.5)`.
 
-**Exercise 2.** Use $\tanh'(x) = 1 - \tanh(x)^2$ in `_backward`. Check against your own finite difference: $\frac{\tanh(x + h) - \tanh(x - h)}{2h}$ must agree at $x = 0$ and $x = 2$.
+**Exercise 2.** Compute `math.sin(self.data)` in the forward pass and accumulate `math.cos(self.data) * out.grad` in `_backward`. Calling `gradient_check(lambda x: (x ** 2).sin(), 2.0)` must show a difference below `1e-5`.
 
-**Exercise 3.** Build `w1*x1 + w2*x2 + b` from `Value` objects, apply `relu`, and call `backward`. Before you compare with PyTorch, check by hand: if the input to `relu` is positive, the gradient for `w1` equals `x1`; if it is negative, all five gradients are 0.
+**Exercise 3.** Build `w1*x1 + w2*x2 + b` from `Value` objects, apply `relu`, and call `backward`. Check by hand first: if the input to `relu` is positive, `w1.grad` equals `x1`. If it is negative, all five gradients are 0.
 
 **Exercise 4.** Store a value and a derivative in each `Dual`, and use the product rule $(a, a')(b, b') = (ab, a'b + ab')$ for multiplication. Seed the input with derivative 1 and compare the result with `x.grad` from the reverse-mode engine for the same function.
 
