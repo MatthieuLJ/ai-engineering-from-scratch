@@ -98,111 +98,63 @@ Cross-entropy is entropy plus KL divergence. Since entropy of the true distribut
 
 KL divergence is not symmetric: $D_{KL}(P \Vert Q) \ne D_{KL}(Q \Vert P)$. It is not a true distance metric.
 
-### Mutual Information
-
-Mutual information measures how much knowing one variable tells you about another.
-
-```math
-\begin{aligned}
-I(X; Y) &= H(X) - H(X \mid Y) \\
-&= H(X) + H(Y) - H(X, Y)
-\end{aligned}
+```figure
+entropy-kl
 ```
-
-If $X$ and $Y$ are independent, mutual information is zero. Knowing one tells you nothing about the other. If they are perfectly correlated, mutual information equals the entropy of either variable.
-
-In feature selection, high mutual information between a feature and the target means the feature is useful. Low mutual information means it is noise.
-
-### Conditional Entropy
-
-$H(Y \mid X)$ measures how much uncertainty remains about $Y$ after you observe $X$.
-
-```math
-H(Y \mid X) = H(X,Y) - H(X)
-```
-
-Two extremes:
-- If $X$ completely determines $Y$, then $H(Y \mid X) = 0$. Knowing $X$ eliminates all uncertainty about $Y$. Example: $X$ = temperature in Celsius, $Y$ = temperature in Fahrenheit.
-- If $X$ tells you nothing about $Y$, then $H(Y \mid X) = H(Y)$. Knowing $X$ does not reduce your uncertainty at all. Example: $X$ = coin flip, $Y$ = tomorrow's weather.
-
-Conditional entropy is always non-negative and never exceeds $H(Y)$:
-
-```math
-0 \le H(Y \mid X) \le H(Y)
-```
-
-In machine learning, conditional entropy appears in decision trees. At each split, the algorithm picks the feature $X$ that minimizes $H(Y \mid X)$ -- the feature that removes the most uncertainty about the label $Y$.
 
 ### Joint Entropy
 
-$H(X,Y)$ is the entropy of the joint distribution of $X$ and $Y$ together.
+$H(X,Y)$ is the entropy of the joint distribution of $X$ and $Y$ together:
 
 ```math
 H(X,Y) = -\sum_{x} \sum_{y} p(x,y) \log(p(x,y))
 ```
 
-Key property:
+Key property: $H(X,Y) \le H(X) + H(Y)$, with equality only when $X$ and $Y$ are independent. When they share information, their joint entropy is smaller than the sum of their individual entropies.
+
+### Conditional Entropy
+
+$H(Y \mid X)$ measures how much uncertainty remains about $Y$ after you observe $X$:
 
 ```math
-H(X,Y) \le H(X) + H(Y)
+H(Y \mid X) = H(X,Y) - H(X)
 ```
 
-Equality holds when $X$ and $Y$ are independent. If they share information, the joint entropy is less than the sum of individual entropies. The "missing" entropy is exactly the mutual information.
+Conditional entropy satisfies $0 \le H(Y \mid X) \le H(Y)$:
+- If $X$ determines $Y$ (Celsius and Fahrenheit), then $H(Y \mid X) = 0$.
+- If $X$ and $Y$ are independent (a coin flip and tomorrow's weather), then $H(Y \mid X) = H(Y)$.
 
-```mermaid
-graph TD
-    subgraph "Information Venn Diagram"
-        direction LR
-        HX["H(X)"]
-        HY["H(Y)"]
-        MI["I(X;Y)<br/>Mutual<br/>Information"]
-        HXgY["H(X|Y)<br/>= H(X) - I(X;Y)"]
-        HYgX["H(Y|X)<br/>= H(Y) - I(X;Y)"]
-        HXY["H(X,Y) = H(X) + H(Y) - I(X;Y)"]
-    end
+In decision trees, each split picks the feature $X$ that minimizes $H(Y \mid X)$, removing the most uncertainty about the label $Y$.
 
-    HXgY --- MI
-    MI --- HYgX
-    HX -.- HXgY
-    HX -.- MI
-    HY -.- MI
-    HY -.- HYgX
-    HXY -.- HXgY
-    HXY -.- MI
-    HXY -.- HYgX
-```
+### Mutual Information
 
-The relationships:
-- $H(X,Y) = H(X) + H(Y \mid X) = H(Y) + H(X \mid Y)$
-- $I(X;Y) = H(X) - H(X \mid Y) = H(Y) - H(Y \mid X)$
-- $H(X,Y) = H(X) + H(Y) - I(X;Y)$
-
-### Mutual Information (Deep Dive)
-
-Mutual information $I(X;Y)$ quantifies how much knowing one variable reduces uncertainty about the other.
+Mutual information $I(X;Y)$ measures how much knowing one variable reduces uncertainty about the other:
 
 ```math
 \begin{aligned}
-I(X;Y) &= H(X) - H(X \mid Y) \\
-&= H(Y) - H(Y \mid X) \\
+I(X;Y) &= H(X) - H(X \mid Y) = H(Y) - H(Y \mid X) \\
 &= H(X) + H(Y) - H(X,Y) \\
 &= \sum_{x} \sum_{y} p(x,y) \log\left(\frac{p(x,y)}{p(x) \, p(y)}\right)
 \end{aligned}
 ```
 
-Properties:
-- $I(X;Y) \ge 0$ always. You never lose information by observing something.
-- $I(X;Y) = 0$ if and only if $X$ and $Y$ are independent.
-- $I(X;Y) = I(Y;X)$. It is symmetric, unlike KL divergence.
-- $I(X;X) = H(X)$. A variable shares all its information with itself.
+Here is how all four quantities fit together:
 
-**Mutual information for feature selection.** In ML, you want features that are informative about the target. Mutual information gives you a principled way to rank features:
+```
+|------------ H(X, Y) = 1.469 bits ------------|
+|--- H(X|Y) ---|--- I(X;Y) ---|--- H(Y|X) ---|
+|   0.469 bit  |  0.531 bits  |   0.469 bit  |
+|<-------- H(X) = 1.0 ------->|
+               |<-------- H(Y) = 1.0 ------->|
+```
 
-1. For each feature $X_i$, compute $I(X_i; Y)$ where $Y$ is the target variable.
-2. Rank features by MI score.
-3. Keep the top $k$ features.
+Concrete example: suppose $p(X, Y)$ is `[[0.45, 0.05], [0.05, 0.45]]` (two strongly correlated binary variables). Both marginals are `[0.5, 0.5]`, so $H(X) = H(Y) = 1.0$ bit. The joint entropy is $H(X,Y) = 1.469$ bits, leaving $H(Y \mid X) = 0.469$ bits and $I(X;Y) = 0.531$ bits of shared information.
 
-This works for any relationship between feature and target -- linear, nonlinear, monotonic, or not. Pearson correlation only catches linear relationships. MI catches any dependence, but with finite data its estimate needs enough samples and a sensible binning.
+Key properties:
+- $I(X;Y) \ge 0$, with equality if and only if $X$ and $Y$ are independent.
+- $I(X;Y) = I(Y;X)$ (symmetric, unlike KL divergence) and $I(X;X) = H(X)$.
+
+In feature selection, you rank each feature $X_i$ by $I(X_i; Y)$ and keep the top $k$. Unlike Pearson correlation (linear only), mutual information detects any statistical dependence, though finite samples need careful binning.
 
 | Method | Detects | Computational cost | Handles categorical? |
 |--------|---------|-------------------|---------------------|
@@ -284,10 +236,6 @@ Perplexity is the exponential of cross-entropy. It tells you the effective numbe
 A language model with perplexity 50 is, on average, as confused as if it had to pick uniformly from 50 possible next tokens. Lower is better.
 
 GPT-2 achieved perplexity ~30 on common benchmarks. Modern models are in the single digits for well-represented domains.
-
-```figure
-entropy-kl
-```
 
 ## Build It
 
