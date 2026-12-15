@@ -368,7 +368,7 @@ def sample_categorical(probs, n=1):
 def sample_normal_box_muller(mu, sigma, n=1):
     samples = []
     for _ in range(n):
-        u1 = random.random()
+        u1 = max(random.random(), 1e-12)
         u2 = random.random()
         z = math.sqrt(-2 * math.log(u1)) * math.cos(2 * math.pi * u2)
         samples.append(mu + sigma * z)
@@ -412,9 +412,12 @@ def demonstrate_clt(dist_fn, n_samples, n_averages):
 ```python
 import matplotlib.pyplot as plt
 
+mu, sigma = 0.0, 1.0
 xs = [mu + sigma * (i - 500) / 100 for i in range(1001)]
-ys = [normal_pdf(x, mu, sigma) for x, mu, sigma in ...]
+ys = [normal_pdf(x, mu, sigma) for x in xs]
 plt.plot(xs, ys)
+plt.title("Standard Normal PDF")
+plt.show()
 ```
 
 Full implementations with all visualizations are in `code/probability.py`.
