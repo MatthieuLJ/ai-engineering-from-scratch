@@ -16,7 +16,7 @@
 
 ## The Problem
 
-Social networks, molecules, knowledge bases, citation networks, road maps -- all are graphs. Traditional ML treats data as flat tables. Each row is independent. Each feature is a column. But when the structure of connections matters, tables fail.
+Social networks, molecules, knowledge bases, citation networks, and road maps are all graphs. Traditional ML treats data as flat tables. Each row is independent. Each feature is a column. But when the structure of connections matters, tables fail.
 
 Consider a social network. You want to predict what product a user will buy. Their purchase history matters. But their friends' purchase history matters more. The connections carry signal.
 
@@ -27,8 +27,8 @@ Graph Neural Networks (GNNs) are the fastest-growing area in deep learning. They
 You need four things:
 1. A way to represent graphs as matrices (so you can multiply them)
 2. Traversal algorithms to explore graph structure
-3. The Laplacian -- the single most important matrix in spectral graph theory
-4. Message passing -- the operation that makes GNNs work
+3. The Laplacian: the single most important matrix in spectral graph theory
+4. Message passing: the operation that makes GNNs work
 
 ## The Concept
 
@@ -38,7 +38,7 @@ A graph $G = (V, E)$ consists of vertices (nodes) $V$ and edges $E$. Each edge c
 
 **Directed vs undirected.** In an undirected graph, edge $(u, v)$ means $u$ connects to $v$ AND $v$ connects to $u$. In a directed graph (digraph), edge $(u, v)$ means $u$ points to $v$, but not necessarily the reverse.
 
-**Weighted vs unweighted.** In an unweighted graph, edges either exist or they don't. In a weighted graph, each edge has a numerical weight -- a distance, a cost, a strength.
+**Weighted vs unweighted.** In an unweighted graph, edges either exist or they do not. In a weighted graph, each edge carries a numerical weight such as distance, cost, or strength.
 
 | Graph type | Example |
 |-----------|---------|
@@ -57,7 +57,7 @@ A[i][j] = \begin{cases} 1 & \text{if there is an edge from node } i \text{ to no
 
 For undirected graphs, $A$ is symmetric: $A[i][j] = A[j][i]$. For weighted graphs, $A[i][j]$ = weight of edge $(i, j)$.
 
-**Example -- a triangle:**
+**Example: a triangle**
 
 ```
 Nodes: 0, 1, 2
@@ -161,9 +161,9 @@ The Laplacian has remarkable properties:
 
 2. **The number of zero eigenvalues equals the number of connected components.** A connected graph has exactly one zero eigenvalue. A graph with 3 disconnected components has three zero eigenvalues.
 
-3. **The smallest non-zero eigenvalue (Fiedler value) measures connectivity.** A large Fiedler value means the graph is well-connected. A small Fiedler value means the graph has a weak point -- a bottleneck.
+3. **The smallest non-zero eigenvalue (Fiedler value) measures connectivity.** A large Fiedler value means the graph is well-connected. A small Fiedler value means the graph has a bottleneck.
 
-4. **The eigenvector of the Fiedler value (Fiedler vector) reveals the best split.** Nodes with positive values go in one group, nodes with negative values go in the other. For the 4-node path `0 - 1 - 2 - 3`, the Fiedler vector is `[-0.65, -0.27, +0.27, +0.65]`, splitting `{0, 1}` from `{2, 3}` right across the middle bridge `(1, 2)`.
+4. **The Fiedler vector reveals the best split.** Positive entries go in one group, negative entries in the other. On `0 - 1 - 2 - 3`, it is `[-0.65, -0.27, +0.27, +0.65]`, splitting `{0, 1}` from `{2, 3}`.
 
 ```mermaid
 graph TD
@@ -338,7 +338,7 @@ def dfs(graph, start):
     return order
 ```
 
-BFS uses a deque (double-ended queue) for $O(1)$ popleft. DFS uses a list as a stack. Both visit every node exactly once -- $O(V + E)$ time.
+BFS uses a deque (double-ended queue) for $O(1)$ popleft. DFS uses a list as a stack. Both visit every node once in $O(V + E)$ time.
 
 ### Step 3: Connected components and Laplacian eigenvalues
 
@@ -361,7 +361,7 @@ def laplacian_eigenvalues(graph):
     return eigenvalues
 ```
 
-`eigvalsh` is for symmetric matrices -- the Laplacian is always symmetric for undirected graphs. It returns eigenvalues in ascending order. Count the zeros to find the number of connected components.
+`eigvalsh` is for symmetric matrices, and the Laplacian is always symmetric for undirected graphs. It returns eigenvalues in ascending order. Count the zeros to find the number of connected components.
 
 ### Step 4: Spectral bisection
 
@@ -447,7 +447,7 @@ print(f"Cluster A: {group_a}")
 print(f"Cluster B: {group_b}")
 ```
 
-The Fiedler vector does the heavy lifting. Positive entries in one cluster, negative in the other. No iterative optimization needed -- just one eigendecomposition.
+The Fiedler vector splits the graph directly: positive entries in one cluster, negative in the other. No iterative optimization is needed, just one eigendecomposition.
 
 ## Ship It
 
@@ -479,7 +479,7 @@ This lesson produces `outputs/skill-graph-analysis.md`, a skill reference for an
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
+| Term | What people say | What it means |
 |------|----------------|----------------------|
 | Graph | "Nodes and edges" | A mathematical structure $G=(V,E)$ encoding pairwise relationships |
 | Adjacency matrix | "The connection table" | An $n \times n$ matrix where $A[i][j] = 1$ if nodes $i$ and $j$ are connected |
@@ -494,8 +494,8 @@ This lesson produces `outputs/skill-graph-analysis.md`, a skill reference for an
 
 ## Further Reading
 
-- **Kipf & Welling (2017)** -- "Semi-Supervised Classification with Graph Convolutional Networks." The paper that launched modern GNNs. Shows that spectral graph convolutions simplify to message passing.
-- **Spielman (2012)** -- "Spectral Graph Theory" lecture notes. The definitive introduction to Laplacians, spectral gaps, and graph partitioning.
-- **Hamilton (2020)** -- "Graph Representation Learning." Book covering GNNs from fundamentals to applications.
-- **Bronstein et al. (2021)** -- "Geometric Deep Learning: Grids, Groups, Graphs, Geodesics, and Gauges." The unifying framework paper.
-- **Veličković et al. (2018)** -- "Graph Attention Networks." Extends message passing with attention mechanisms.
+- **Kipf & Welling (2017)** - "Semi-Supervised Classification with Graph Convolutional Networks." The paper that launched modern GNNs. Shows that spectral graph convolutions simplify to message passing.
+- **Spielman (2012)** - "Spectral Graph Theory" lecture notes. The definitive introduction to Laplacians, spectral gaps, and graph partitioning.
+- **Hamilton (2020)** - "Graph Representation Learning." Book covering GNNs from fundamentals to applications.
+- **Bronstein et al. (2021)** - "Geometric Deep Learning: Grids, Groups, Graphs, Geodesics, and Gauges." The unifying framework paper.
+- **Veličković et al. (2018)** - "Graph Attention Networks." Extends message passing with attention mechanisms.
