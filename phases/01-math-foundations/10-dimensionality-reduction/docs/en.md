@@ -139,7 +139,7 @@ The algorithm:
 1. Compute the kernel matrix $K$ where $K_{ij} = k(x_i, x_j)$
 2. Center the kernel matrix in feature space
 3. Eigendecompose the centered kernel matrix
-4. The top eigenvectors (scaled by $1/\sqrt{\text{eigenvalue}}$) are the projections
+4. The training projections are the top eigenvectors scaled by $\sqrt{\lambda_i}$: $z_i = \sqrt{\lambda_i}\,\alpha_i$.
 
 Common kernel functions:
 
@@ -166,17 +166,16 @@ The classic example: concentric circles in 2D. Two rings of points, one inside t
 How good is your dimensionality reduction? You compressed 784 dimensions to 50. What did you lose?
 
 Measure reconstruction error:
-1. Project data to $k$ dimensions: $X_{\text{reduced}} = X W_k$
-2. Reconstruct: $\hat{X} = X_{\text{reduced}} W_k^T$
-3. Compute MSE: $\text{mean}((X - \hat{X})^2)$
+1. Center and project to $k$ dimensions: $Z = (X - \mu) W_k$
+2. Reconstruct: $\hat{X} = Z W_k^T + \mu$
+3. Compute per-sample squared error $\frac{1}{n}\sum_i \|x_i - \hat{x}_i\|^2$ (dividing by $d$ gives per-feature MSE)
 
-For PCA, reconstruction error has a clean relationship to explained variance:
+For PCA, per-sample squared error equals the dropped variance (scaled by $(n - 1)/n$ when using sample covariance):
 
 ```math
 \begin{aligned}
-\text{Reconstruction error} &= \text{sum of eigenvalues NOT included} \\
-\text{Total variance} &= \text{sum of ALL eigenvalues} \\
-\text{Fraction lost} &= \frac{\text{sum of dropped eigenvalues}}{\text{sum of all eigenvalues}}
+\frac{1}{n}\sum_{i=1}^n \|x_i - \hat{x}_i\|^2 &= \frac{n - 1}{n}\sum_{j = k + 1}^{d} \lambda_j \\
+\text{Fraction lost} &= \frac{\sum_{j = k + 1}^{d} \lambda_j}{\sum_{j = 1}^{d} \lambda_j}
 \end{aligned}
 ```
 
@@ -303,7 +302,21 @@ X_tsne = tsne.fit_transform(X_mnist)
 print(f"\nt-SNE output shape: {X_tsne.shape}")
 ```
 
-### Step 5: UMAP comparison
+### Step 5: Kernel PCA on concentric circles
+
+```python
+def rbf_kernel_pca(X, n_components=2, gamma=0.5):
+    n = X.shape[0]
+    sq = np.sum(X ** 2, axis=1, keepdims=True)
+    K = np.exp(-gamma * (sq + sq.T - 2 * X @ X.T))
+    one_n = np.ones((n, n)) / n
+    K_c = K - one_n @ K - K @ one_n + one_n @ K @ one_n
+    vals, vecs = np.linalg.eigh(K_c)
+    idx = np.argsort(vals)[::-1][:n_components]
+    return vecs[:, idx] * np.sqrt(np.maximum(vals[idx], 0.0))
+```
+
+### Step 6: UMAP comparison
 
 ```python
 try:

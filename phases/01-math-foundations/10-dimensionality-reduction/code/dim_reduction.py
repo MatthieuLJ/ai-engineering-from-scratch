@@ -214,14 +214,10 @@ def kernel_pca(X, n_components, kernel="rbf", gamma=1.0):
     eigenvalues = eigenvalues[sorted_idx]
     eigenvectors = eigenvectors[:, sorted_idx]
 
-    top_vals = eigenvalues[:n_components]
+    top_vals = np.maximum(eigenvalues[:n_components], 0.0)
     top_vecs = eigenvectors[:, :n_components]
 
-    for i in range(n_components):
-        if top_vals[i] > 1e-10:
-            top_vecs[:, i] = top_vecs[:, i] / np.sqrt(top_vals[i])
-
-    return top_vecs * top_vals[:n_components]
+    return top_vecs * np.sqrt(top_vals)
 
 
 def reconstruction_error(X, X_reconstructed):
