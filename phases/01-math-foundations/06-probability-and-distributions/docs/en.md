@@ -447,23 +447,23 @@ You built these from scratch. Now you know what the library calls are doing.
 
 ## Exercises
 
-1. Implement inverse transform sampling for the exponential distribution. Verify by sampling 10,000 values and comparing the histogram to the true PDF.
+1. Use `demonstrate_clt` with `random.random` for `n_samples` equal to 1, 5, and 30 (5,000 averages each). Compare the empirical mean and standard deviation against $\mu = 0.5$ and $\sigma / \sqrt{n}$.
 
 2. Build a joint distribution table for two loaded dice. Compute the marginal distributions and check whether the dice are independent.
 
-3. Compute the cross-entropy loss for a 5-class classifier that outputs logits `[2.0, 0.5, -1.0, 3.0, 0.1]` when the correct class is index 3. Then verify your answer with PyTorch's `nn.CrossEntropyLoss`.
+3. Compute the cross-entropy loss for a 5-class classifier with logits `[2.0, 0.5, -1.0, 3.0, 0.1]` and target index 3. Verify your answer with `scipy.special.log_softmax`.
 
-4. Write a function that takes a list of log probabilities and returns the most likely sequence, the total log probability, and the equivalent raw probability. Test it with a sentence of 50 words where each word has probability 0.01.
+4. Write a function that takes a list of log probabilities and returns the total log probability and equivalent raw probability. Test it with 50 words where each word has probability 0.01.
 
 ### Hints
 
-**Exercise 1.** Draw `u` from a uniform distribution and return $-\ln(1 - u) / \lambda$. Check that the sample mean is close to $1/\lambda$ and that the histogram bins follow $\lambda e^{-\lambda x}$.
+**Exercise 1.** For a uniform distribution on $[0, 1]$, the mean is $0.5$ and standard deviation is $1 / \sqrt{12} \approx 0.289$. Check that the standard deviation of the sample averages shrinks like $0.289 / \sqrt{n}$.
 
-**Exercise 2.** Fill a 6x6 table where every cell is a probability and the sum of all cells is 1, then call `joint_to_marginals`. Use `check_independence`: the dice are independent only if every cell equals the product of its two marginals.
+**Exercise 2.** Fill a 6x6 table where every cell is a probability summing to 1, then compute row and column marginals. The dice are independent only if every cell equals the product of its two marginals.
 
-**Exercise 3.** Apply `softmax` to the logits and take $-\ln$ of the probability at index 3. The result must be close to 0.421, which is the value `nn.CrossEntropyLoss` gives for the same logits and target.
+**Exercise 3.** Apply `log_softmax` to the logits and negate the entry at index 3. The result must be close to `0.421`, matching `-scipy.special.log_softmax(logits)[3]`.
 
-**Exercise 4.** Add the log probabilities; do not multiply raw probabilities. For 50 words with probability 0.01, the total must be $50 \ln(0.01) \approx -230.26$, and the raw probability is $10^{-100}$.
+**Exercise 4.** Add the log probabilities instead of multiplying raw probabilities. For 50 words with probability 0.01, the total is $50 \ln(0.01) \approx -230.26$, and the raw probability is $10^{-100}$.
 
 ## Key Terms
 
