@@ -454,7 +454,7 @@ def sample_uniform(a, b):
     return a + (b - a) * random.random()
 
 def sample_exponential_inverse_cdf(lam):
-    u = random.random()
+    u = max(random.random(), 1e-12)
     return -math.log(u) / lam
 ```
 
@@ -542,10 +542,20 @@ def softmax(logits):
     total = sum(exps)
     return [e / total for e in exps]
 
+def sample_from_probs(probs):
+    r = random.random()
+    cumsum = 0.0
+    for i, p in enumerate(probs):
+        cumsum += p
+        if r <= cumsum:
+            return i
+    return len(probs) - 1
+
 def temperature_sample(logits, temperature):
+    if temperature <= 0:
+        return logits.index(max(logits))
     scaled = [z / temperature for z in logits]
-    probs = softmax(scaled)
-    return sample_from_probs(probs)
+    return sample_from_probs(softmax(scaled))
 ```
 
 Show how temperature changes the output distribution for a set of token logits.
@@ -583,12 +593,10 @@ def top_p_sample(logits, p):
 ```python
 def reparam_sample(mu, sigma):
     epsilon = random.gauss(0, 1)
-    return mu + sigma * epsilon
+    return mu + sigma * epsilon, epsilon
 
-def reparam_gradient(mu, sigma, epsilon):
-    dz_dmu = 1.0
-    dz_dsigma = epsilon
-    return dz_dmu, dz_dsigma
+def reparam_gradient(epsilon):
+    return 1.0, epsilon
 ```
 
 Demonstrate that gradients flow through the reparameterized sample but not through direct sampling.
@@ -597,11 +605,11 @@ Demonstrate that gradients flow through the reparameterized sample but not throu
 
 ```python
 def gumbel_sample():
-    u = random.random()
+    u = max(random.random(), 1e-12)
     return -math.log(-math.log(u))
 
 def gumbel_softmax(logits, temperature):
-    gumbels = [math.log(p) + gumbel_sample() for p in logits]
+    gumbels = [z + gumbel_sample() for z in logits]
     return softmax([g / temperature for g in gumbels])
 ```
 

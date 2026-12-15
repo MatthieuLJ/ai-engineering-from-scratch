@@ -9,7 +9,7 @@ def sample_uniform(a, b):
 
 
 def sample_exponential_inverse_cdf(lam):
-    u = random.random()
+    u = max(random.random(), 1e-12)
     return -math.log(u) / lam
 
 
@@ -29,7 +29,7 @@ def normal_pdf(x, mu, sigma):
 
 
 def sample_normal_box_muller(mu=0.0, sigma=1.0):
-    u1 = random.random()
+    u1 = max(random.random(), 1e-12)
     u2 = random.random()
     z = math.sqrt(-2 * math.log(u1)) * math.cos(2 * math.pi * u2)
     return mu + sigma * z
