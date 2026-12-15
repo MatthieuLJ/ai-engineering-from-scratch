@@ -28,63 +28,17 @@ Statistics gives you the tools to distinguish signal from noise. It tells you wh
 
 ### Descriptive Statistics: Summarizing Your Data
 
-Before you model anything, you need to know what your data looks like. Descriptive statistics compress a dataset into a few numbers that capture its shape.
+Lesson 06 introduced mean and variance. For real ML datasets, you also need outlier-resistant summaries and tail percentiles:
 
-**Measures of central tendency** answer "where is the middle?"
-
-```
-Mean:   sum of all values / count
-        mu = (1/n) * sum(x_i)
-
-Median: middle value when sorted
-        Robust to outliers. If you have [1, 2, 3, 4, 1000], the mean is 202
-        but the median is 3.
-
-Mode:   most frequent value
-        Useful for categorical data. For continuous data, rarely informative.
-```
-
-The mean is the balance point. The median is the halfway mark. When they diverge, your distribution is skewed. Income distributions have $\text{mean} \gg \text{median}$ (right skew from billionaires). Loss distributions during training often have $\text{mean} \ll \text{median}$ (left skew from easy samples).
-
-**Measures of spread** answer "how dispersed is the data?"
-
-```
-Variance:   average squared deviation from the mean
-            sigma^2 = (1/n) * sum((x_i - mu)^2)
-
-Standard deviation:  square root of variance
-                     sigma = sqrt(sigma^2)
-                     Same units as the data, so more interpretable.
-
-Range:      max - min
-            Sensitive to outliers. Almost never useful alone.
-
-IQR:        Q3 - Q1 (interquartile range)
-            The range of the middle 50% of the data.
-            Robust to outliers. Used for box plots and outlier detection.
-```
-
-**Percentiles** divide sorted data into 100 equal parts. The 25th percentile (Q1) means 25% of values fall below this point. The 50th percentile is the median. The 75th percentile is Q3.
-
-```
-For latency monitoring:
-  P50 = median latency        (typical user experience)
-  P95 = 95th percentile       (bad but not worst case)
-  P99 = 99th percentile       (tail latency, often 10x the median)
-```
-
-In ML, you care about percentiles for inference latency, prediction confidence distributions, and understanding error distributions. A model with low average error but terrible P99 error might be useless for safety-critical applications.
-
-**Sample vs population statistics.** When computing variance from a sample, divide by $(n-1)$ instead of $n$. This is Bessel's correction. It compensates for the fact that your sample mean is not the true population mean. With $n$ in the denominator, you systematically underestimate the true variance. With $(n-1)$, the estimate is unbiased.
+- **Median** (middle sorted value) and **IQR** ($Q_3 - Q_1$, middle 50% spread) resist outliers. On `[1, 2, 3, 4, 1000]`, the mean is 202 while the median is 3. When mean and median diverge, your data is skewed.
+- **Percentiles** (`P50`, `P95`, `P99`) capture tail behavior. A model with low average latency but terrible `P99` latency can still fail production SLAs.
+- **Bessel's correction:** sample variance divides by $n - 1$ instead of $n$ so it stays unbiased when using the sample mean $\bar{x}$:
 
 ```math
-\begin{aligned}
-\text{Population variance:} \quad \sigma^2 &= \frac{1}{N} \sum (x_i - \mu)^2 \\
-\text{Sample variance:} \quad s^2 &= \frac{1}{n-1} \sum (x_i - \bar{x})^2
-\end{aligned}
+s^2 = \frac{1}{n - 1} \sum_{i=1}^{n} (x_i - \bar{x})^2
 ```
 
-In practice: if $n$ is large (thousands of samples), the difference is negligible. If $n$ is small (dozens of samples), it matters.
+For large $n$ the difference is tiny; for small $n$ (like 5 or 10 cross-validation folds) it matters.
 
 ### Correlation: How Variables Move Together
 
@@ -93,7 +47,7 @@ Correlation measures the strength and direction of a linear relationship between
 **Pearson correlation coefficient** measures linear association:
 
 ```
-r = sum((x_i - x_bar)(y_i - y_bar)) / (n * s_x * s_y)
+r = sum((x_i - x_bar)(y_i - y_bar)) / ((n - 1) * s_x * s_y)
 
 r = +1:  perfect positive linear relationship
 r = -1:  perfect negative linear relationship
@@ -131,33 +85,7 @@ Spearman:   Ordinal data (rankings, ratings).
 
 ### Covariance Matrix
 
-The covariance between two variables measures how they vary together:
-
-```
-Cov(X, Y) = (1/n) * sum((x_i - x_bar)(y_i - y_bar))
-
-Cov(X, Y) > 0:  X and Y tend to increase together
-Cov(X, Y) < 0:  when X increases, Y tends to decrease
-Cov(X, Y) = 0:  no linear co-movement
-```
-
-For $d$ features, the covariance matrix $C$ is a $d \times d$ matrix where $C[i][j] = \mathop{\mathrm{Cov}}(\text{feature}_i, \text{feature}_j)$. The diagonal entries $C[i][i]$ are the variances of each feature.
-
-```
-C = | Var(x1)      Cov(x1,x2)  Cov(x1,x3) |
-    | Cov(x2,x1)  Var(x2)      Cov(x2,x3) |
-    | Cov(x3,x1)  Cov(x3,x2)  Var(x3)     |
-
-Properties:
-  - Symmetric: C[i][j] = C[j][i]
-  - Positive semi-definite: all eigenvalues >= 0
-  - Diagonal = variances
-  - Off-diagonal = covariances
-```
-
-**Connection to PCA.** PCA eigendecomposes the covariance matrix. The eigenvectors are the principal components (directions of maximum variance). The eigenvalues tell you how much variance each component captures. This is exactly what Lesson 10 covered, but now you see why the covariance matrix is the right thing to decompose: it encodes all pairwise linear relationships in your data.
-
-**Connection to correlation.** The correlation matrix is the covariance matrix of standardized variables (each divided by its standard deviation). Correlation normalizes covariance so all values fall in $[-1, 1]$.
+Sample covariance measures how two variables vary together: $\text{Cov}(X, Y) = \frac{1}{n-1}\sum (x_i - \bar{x})(y_i - \bar{y})$. For $d$ features, the symmetric $d \times d$ covariance matrix $C$ stores variances on the diagonal and pairwise covariances off-diagonal (used directly by PCA in Lesson 10). Standardizing each feature first turns $C$ into the correlation matrix, with all entries in $[-1, 1]$.
 
 ### Hypothesis Testing
 
@@ -199,7 +127,7 @@ computed intervals would contain the true mean. It does NOT mean there
 is a 95% probability the true mean is in this specific interval.
 ```
 
-The width of the confidence interval tells you about precision. Wide intervals mean high uncertainty. Narrow intervals mean your estimate is precise (but not necessarily accurate, if your data is biased).
+The width of the confidence interval tells you about precision. Wide intervals mean high uncertainty. Narrow intervals mean your estimate is precise (though not necessarily unbiased). Unlike Lesson 07's Bayesian credible interval (which gives the probability that a parameter lies in a range given a prior), a frequentist 95% confidence interval is a property of the sampling procedure across repeated experiments.
 
 ### The t-test
 
@@ -383,101 +311,23 @@ Sort the B bootstrap statistics
 4. If the CI does not contain 0, the difference is significant
 ```
 
-This is more robust than the paired t-test because it makes no distributional assumptions.
+This avoids distributional assumptions and often outperforms a paired t-test on skewed ML metrics like F1 or AUC.
+
+```figure
+f3-bootstrap-resample
+```
 
 ### Parametric vs Non-parametric Tests
 
-**Parametric tests** assume a specific distribution (usually normal):
-
-```
-t-test:         assumes normally distributed data (or large n by CLT)
-ANOVA:          assumes normality and equal variances
-Pearson r:      assumes bivariate normality
-```
-
-**Non-parametric tests** make no distributional assumptions:
-
-```
-Mann-Whitney U:     compares two groups (replaces independent t-test)
-Wilcoxon signed-rank: compares paired data (replaces paired t-test)
-Spearman rho:       correlation on ranks (replaces Pearson)
-Kruskal-Wallis:     compares multiple groups (replaces ANOVA)
-```
-
-**When to use non-parametric:**
-
-```
-- Small sample size (n < 30) and data is clearly non-normal
-- Ordinal data (ratings, rankings)
-- Heavy outliers you cannot remove
-- Skewed distributions
-```
-
-**When to use parametric:**
-
-```
-- Large sample size (CLT makes the test statistic approximately normal)
-- Data is roughly symmetric without extreme outliers
-- More statistical power (better at detecting real differences)
-```
-
-In ML experiments, you typically have small $n$ (5 or 10 cross-validation folds), so non-parametric tests like Wilcoxon signed-rank are often more appropriate than t-tests.
-
-### Central Limit Theorem: Practical Implications
-
-The CLT says the distribution of sample means approaches a normal distribution as $n$ grows, regardless of the underlying population distribution.
-
-```
-If X_1, X_2, ..., X_n are iid with mean mu and variance sigma^2:
-
-    X_bar ~ Normal(mu, sigma^2 / n)    as n -> infinity
-
-Works for n >= 30 in most cases.
-For highly skewed distributions, you might need n >= 100.
-```
-
-**Why this matters for ML:**
-
-```
-1. Justifies confidence intervals and t-tests on aggregated metrics
-2. Explains why averaging over cross-validation folds gives stable
-   estimates even when individual folds vary wildly
-3. Mini-batch gradient descent works because the average gradient
-   over a batch approximates the true gradient (CLT in action)
-4. Ensemble methods: averaging predictions from many models gives
-   more stable output than any single model
-```
-
-**What CLT does NOT do:**
-
-```
-- Does NOT make your data normal. It makes the MEAN of samples normal.
-- Does NOT work for heavy-tailed distributions with infinite variance
-  (Cauchy distribution).
-- Does NOT apply to dependent data (time series without correction).
-```
+Parametric tests (t-test, Pearson $r$) assume roughly normal data or large $n$ (by the Central Limit Theorem from Lesson 06), giving higher statistical power when assumptions hold. Non-parametric tests (Spearman $\rho$, Wilcoxon signed-rank, Mann-Whitney U, and bootstrap resampling) avoid normality assumptions and work better on small $n$ (such as 5 to 10 cross-validation folds), ordinal scores, or heavy outliers.
 
 ### Common Statistical Mistakes in ML Papers
 
-1. **Testing on the training set.** Guarantees overfitting. Always hold out data the model never sees during training.
-
-2. **No confidence intervals.** Reporting a single accuracy number without uncertainty makes results unreproducible and unverifiable.
-
-3. **Ignoring multiple comparisons.** Testing 50 configurations and reporting the best one without correction inflates false positive rates.
-
-4. **Confusing statistical and practical significance.** A p-value of 0.001 on a 0.01% accuracy improvement is not meaningful.
-
-5. **Using accuracy on imbalanced data.** 99% accuracy on a dataset with 99% negative class means the model learned nothing. Use precision, recall, F1, or AUC.
-
-6. **Cherry-picking metrics.** Reporting only the metric where your model wins. Honest evaluation reports all relevant metrics.
-
-7. **Leaking information across train/test splits.** Normalizing before splitting, or using future data to predict the past.
-
-8. **Small test sets with no variance estimates.** Evaluating on 100 samples and claiming 2% improvement is noise, not signal.
-
-9. **Assuming independence when data is not independent.** Medical images from the same patient, multiple sentences from the same document. Observations within a group are correlated.
-
-10. **P-hacking.** Trying different tests, subsets, or exclusion criteria until you get $p < 0.05$. The result is an artifact of the search.
+1. **Testing on training data or leaking splits** — always fit scalers and preprocessing inside each fold.
+2. **Reporting point estimates without confidence intervals** — a 2% gain on 100 samples is often noise.
+3. **Ignoring multiple comparisons or p-hacking** — testing 50 configs without Bonferroni correction inflates false positives.
+4. **Confusing statistical and practical significance** — report both p-value and effect size (Cohen's $d$).
+5. **Assuming independence on grouped data** — multiple samples from the same patient or document are correlated.
 
 ## Building It
 
