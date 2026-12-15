@@ -12,15 +12,15 @@
 - Implement a tensor class with shape, strides, reshape, transpose, and element-wise operations from scratch
 - Apply broadcasting rules to operate on tensors of different shapes without copying data
 - Write einsum expressions for dot products, matrix multiplications, outer products, and batched operations
-- Trace the exact tensor shapes through every step of multi-head attention
+- Trace tensor shapes through a batched multi-head projection and pairwise dot-product pipeline (the pattern behind attention)
 
 ## The Problem
 
-You build a transformer. The forward pass looks clean. You run it and get: `RuntimeError: mat1 and mat2 shapes cannot be multiplied (32x768 and 512x768)`. You stare at the shapes. You try a transpose. Now it says `Expected 4D input (got 3D input)`. You add an unsqueeze. Something else breaks.
+You build a multi-layer model. The forward pass looks clean. You run it and get: `RuntimeError: mat1 and mat2 shapes cannot be multiplied (32x768 and 512x768)`. You try a transpose. Now it says `Expected 4D input (got 3D input)`. You add an unsqueeze and something else breaks.
 
-Shape errors are the most common bug in deep learning code. They are not hard conceptually -- each operation has a shape contract -- but they multiply fast. A transformer has dozens of reshapes, transposes, and broadcasts chained together. One wrong axis and the error cascades. Worse, some shape mistakes do not throw errors at all. They silently produce garbage by broadcasting along the wrong dimension or summing over the wrong axis.
+Shape errors are the most common bug in deep learning code. Each operation has a simple shape contract, but mistakes multiply fast across chained reshapes, transposes, and broadcasts. Worse, some shape mistakes never throw an error. They silently produce wrong numbers by broadcasting along the wrong dimension or summing over the wrong axis.
 
-Matrices handle pairwise relationships between two sets of things. Real data does not fit into two dimensions. A batch of 32 RGB images at 224x224 is a 4D tensor: `(32, 3, 224, 224)`. Self-attention with 12 heads is also 4D: `(batch, heads, seq_len, head_dim)`. You need a data structure that generalizes to any number of dimensions, with operations that compose cleanly across all of them. That structure is the tensor. Master its operations and shape errors become trivially debuggable.
+Matrices handle pairwise tables. Real data needs more axes. A batch of 32 RGB images at 224x224 is a 4D tensor: `(32, 3, 224, 224)`. Splitting a sequence of 128 vectors into 12 parallel subspaces is also 4D: `(batch, heads, seq_len, head_dim)`. Tensors generalize matrices to any number of axes, and once you master their shape contracts, shape errors become easy to debug.
 
 ## The Concept
 
@@ -241,29 +241,33 @@ batch_mm = np.einsum("bij,bjk->bik", batch_A, batch_B)
 
 The computational cost of a contraction is the product of all index sizes (kept and summed). For `bij,bjk->bik` with $B=32$, $I=128$, $J=64$, $K=128$: $32 \cdot 128 \cdot 64 \cdot 128 = 33{,}554{,}432$ multiply-adds.
 
-### Step 7: Attention mechanism via einsum
+### Step 7: Batched parallel projections and pairwise dot products
 
-The `demo_attention_einsum()` function implements multi-head attention end to end.
+This 4D pipeline projects a batch of sequences `(B, T, E)` into `H` parallel subspaces of size `D`, computes all pairwise dot products `(B, H, T, T)`, weights a value tensor, and merges back to `(B, T, E)`. In Phase 7 you will meet this exact shape pipeline as multi-head attention (`demo_attention_einsum()` in `code/tensors.py`):
 
 ```python
 B, H, T, D = 2, 4, 8, 16
 E = H * D
 
 X = np.random.randn(B, T, E)
-W_q = np.random.randn(E, E) * 0.02
+W_q, W_k, W_v, W_o = [np.random.randn(E, E) * 0.02 for _ in range(4)]
 
-Q = np.einsum("bte,ek->btk", X, W_q)
-Q = Q.reshape(B, T, H, D).transpose(0, 2, 1, 3)
+# 1. Project (B, T, E) -> (B, T, E) and split into H parallel subspaces (B, H, T, D)
+Q = np.einsum("bte,eo->bto", X, W_q).reshape(B, T, H, D).transpose(0, 2, 1, 3)
+K = np.einsum("bte,eo->bto", X, W_k).reshape(B, T, H, D).transpose(0, 2, 1, 3)
+V = np.einsum("bte,eo->bto", X, W_v).reshape(B, T, H, D).transpose(0, 2, 1, 3)
 
+# 2. Pairwise dot products (B, H, T, T), row-wise softmax, and weighted sum (B, H, T, D)
 scores = np.einsum("bhtd,bhsd->bhts", Q, K) / np.sqrt(D)
 weights = softmax(scores, axis=-1)
-attn_output = np.einsum("bhts,bhsd->bhtd", weights, V)
+mixed = np.einsum("bhts,bhsd->bhtd", weights, V)
 
-concat = attn_output.transpose(0, 2, 1, 3).reshape(B, T, E)
-output = np.einsum("bte,ek->btk", concat, W_o)
+# 3. Merge subspaces back to (B, T, E) and apply final linear projection
+concat = mixed.transpose(0, 2, 1, 3).reshape(B, T, E)
+output = np.einsum("bte,eo->bto", concat, W_o)
 ```
 
-Every step is a tensor operation: projection (matmul via einsum), head splitting (reshape + transpose), attention scores (batch matmul via einsum), weighted sum (batch matmul via einsum), head merging (transpose + reshape), output projection (matmul via einsum).
+Every step is pure tensor shape arithmetic: linear projection (`einsum`), axis split (`reshape` + `transpose`), batched pairwise dot product (`einsum`), weighted combination (`einsum`), and axis merge (`transpose` + `reshape`).
 
 ## Use It
 
@@ -325,7 +329,7 @@ This lesson produces two reusable prompts:
 
 3. **Hard -- Build einsum from scratch.** Implement a basic `einsum(subscripts, *tensors)` function that handles at least: dot product (`i,i->`), matrix multiply (`ij,jk->ik`), outer product (`i,j->ij`), and transpose (`ij->ji`). Parse the subscript string, identify contracted indices, and loop over all index combinations. Compare your results against `np.einsum`.
 
-4. **Hard -- Attention shape tracker.** Write a function that takes `batch_size`, `seq_len`, `embed_dim`, and `num_heads` as inputs and prints the exact shape at every step of multi-head attention: input, Q/K/V projection, head split, attention scores, softmax weights, weighted sum, head merge, output projection. Verify against the `demo_attention_einsum()` output.
+4. **Hard: Batched 4D shape tracker.** Write a function that takes `batch_size`, `seq_len`, `embed_dim`, and `num_heads` and prints the exact shape at every stage of Step 7: input, linear projection, subspace split, pairwise scores, softmax weights, weighted sum, merge, and output projection. Verify against `demo_attention_einsum()`.
 
 ### Hints
 
