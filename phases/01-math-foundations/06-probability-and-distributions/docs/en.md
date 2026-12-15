@@ -137,6 +137,10 @@ Standard normal: mu = 0, sigma = 1
   99.7% within 3 sigma
 ```
 
+```figure
+gaussian-pdf
+```
+
 **Poisson:** counts of rare events in a fixed interval. Models event rates.
 
 ```math
@@ -262,6 +266,10 @@ Same result, no overflow.
 
 Log-softmax combines softmax and log for numerical stability. PyTorch uses this internally for cross-entropy loss.
 
+```figure
+softmax-temperature
+```
+
 ### Sampling
 
 Sampling means drawing random values from a distribution. In ML:
@@ -271,10 +279,6 @@ Sampling means drawing random values from a distribution. In ML:
 - Diffusion models sample noise and progressively denoise
 
 Sampling from arbitrary distributions requires techniques like inverse transform sampling, rejection sampling, or the reparameterization trick (used in VAEs).
-
-```figure
-gaussian-pdf
-```
 
 ## Build It
 
