@@ -2,9 +2,9 @@
 
 > Randomness with structure. The math behind random walks, Markov chains, and diffusion models.
 
-**Type:** Learn
+**Type:** Build
 **Language:** Python
-**Prerequisites:** Phase 1, Lessons 06-07 (probability, Bayes)
+**Prerequisites:** Phase 1, Lessons 03-04 (Eigenvalues, Calculus), 06-07 (Probability, Bayes), 16 (Sampling Methods)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -89,9 +89,7 @@ P = [[0.7, 0.1, 0.2],    (if sunny: 70% sunny, 10% rainy, 20% cloudy)
      [0.4, 0.2, 0.4]]    (if cloudy: 40% sunny, 20% rainy, 40% cloudy)
 ```
 
-Start in any state. After many transitions, the distribution of states converges to the stationary distribution $\pi$, where $\pi P = \pi$. This is the left eigenvector of $P$ with eigenvalue 1.
-
-For the weather chain, the stationary distribution is [0.55, 0.18, 0.27] -- over the long run, it is sunny 55% of the time regardless of the starting state.
+Start sunny: $\pi^{(0)} = [1, 0, 0]$. One step gives $\pi^{(1)} = \pi^{(0)} P = [0.70, 0.10, 0.20]$. A second step gives $\pi^{(2)} = \pi^{(1)} P = [0.60, 0.15, 0.25]$. After many steps, every starting state converges to the stationary distribution $\pi = [0.55, 0.18, 0.27]$, where $\pi P = \pi$ (the left eigenvector of $P$ with eigenvalue 1).
 
 ```mermaid
 graph LR
@@ -160,7 +158,9 @@ Two forces act on the particle:
 1. **Gradient force** ($-dt \cdot \nabla U$): pushes toward low energy (like gradient descent)
 2. **Random force** ($\sqrt{2T dt} \cdot z$): pushes in random directions (exploration)
 
-At temperature $T = 0$, this is pure gradient descent. At high temperature, it is nearly a random walk. At the right temperature, the particle explores the energy landscape and spends more time in low-energy regions.
+Concrete 1D example: for the quadratic potential $U(x) = \frac{1}{2}x^2$, $\nabla U(x) = x$, so $x_{t+1} = (1 - dt)x_t + \sqrt{2 T \, dt}\,z_t$. The pull toward 0 balances the Gaussian noise, and the samples settle into $\mathcal{N}(0, T)$.
+
+At temperature $T = 0$, this is pure gradient descent. At high temperature, it is nearly a random walk. At moderate temperature, the particle explores low-energy regions.
 
 **Connection to diffusion models.** The forward process of a diffusion model is:
 
@@ -209,15 +209,15 @@ Lesson 16 built Metropolis-Hastings from scratch. From the Markov chain perspect
 import numpy as np
 
 def random_walk_1d(n_steps, seed=None):
-    rng = np.random.RandomState(seed)
+    rng = np.random.default_rng(seed)
     steps = rng.choice([-1, 1], size=n_steps)
     positions = np.concatenate([[0], np.cumsum(steps)])
     return positions
 
 
 def random_walk_2d(n_steps, seed=None):
-    rng = np.random.RandomState(seed)
-    directions = rng.choice(4, size=n_steps)
+    rng = np.random.default_rng(seed)
+    directions = rng.integers(0, 4, size=n_steps)
     dx = np.zeros(n_steps)
     dy = np.zeros(n_steps)
     dx[directions == 0] = 1   # right
@@ -242,12 +242,12 @@ class MarkovChain:
 
     def step(self, current_state, rng=None):
         if rng is None:
-            rng = np.random.RandomState()
+            rng = np.random.default_rng()
         probs = self.P[current_state]
         return rng.choice(self.n_states, p=probs)
 
     def simulate(self, start_state, n_steps, seed=None):
-        rng = np.random.RandomState(seed)
+        rng = np.random.default_rng(seed)
         states = [start_state]
         current = start_state
         for _ in range(n_steps):
@@ -259,8 +259,10 @@ class MarkovChain:
         eigenvalues, eigenvectors = np.linalg.eig(self.P.T)
         idx = np.argmin(np.abs(eigenvalues - 1.0))
         stationary = np.real(eigenvectors[:, idx])
-        stationary = stationary / stationary.sum()
-        return np.abs(stationary)
+        if stationary.sum() < 0:
+            stationary = -stationary
+        stationary = np.clip(stationary, 0, None)
+        return stationary / stationary.sum()
 ```
 
 The stationary distribution is the left eigenvector of $P$ with eigenvalue 1. We find it by computing eigenvectors of $P^T$ (transposing turns left eigenvectors into right eigenvectors).
@@ -269,11 +271,11 @@ The stationary distribution is the left eigenvector of $P$ with eigenvalue 1. We
 
 ```python
 def langevin_dynamics(grad_U, x0, dt, temperature, n_steps, seed=None):
-    rng = np.random.RandomState(seed)
+    rng = np.random.default_rng(seed)
     x = np.array(x0, dtype=float)
     trajectory = [x.copy()]
     for _ in range(n_steps):
-        noise = rng.randn(*x.shape)
+        noise = rng.standard_normal(x.shape)
         x = x - dt * grad_U(x) + np.sqrt(2 * temperature * dt) * noise
         trajectory.append(x.copy())
     return np.array(trajectory)
@@ -305,7 +307,7 @@ In practice, you use established libraries for these algorithms. But understandi
 ```python
 import numpy as np
 
-rng = np.random.RandomState(42)
+rng = np.random.default_rng(42)
 walk = np.cumsum(rng.choice([-1, 1], size=10000))
 print(f"Final position: {walk[-1]}")
 print(f"Expected distance: {np.sqrt(10000):.1f}")
