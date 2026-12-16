@@ -16,7 +16,7 @@
 
 ## The Problem
 
-Many AI systems involve randomness that evolves over time. Not static randomness -- structured, sequential randomness where each step depends on what came before.
+Many AI systems involve randomness that evolves over time. Instead of static draws, each step depends on what came before.
 
 Language models generate tokens one at a time. Each token depends on the previous context. The model outputs a probability distribution, samples from it, and moves on. That is a stochastic process.
 
@@ -24,13 +24,13 @@ Diffusion models add noise to an image step by step until it becomes pure static
 
 Reinforcement learning agents take actions in an environment. Each action leads to a new state with some probability. The agent follows a random policy in a random world. The whole thing is a Markov decision process.
 
-MCMC sampling -- the backbone of Bayesian inference -- constructs a Markov chain whose stationary distribution is the posterior you want to sample from.
+MCMC sampling, the backbone of Bayesian inference, constructs a Markov chain whose stationary distribution is the posterior you want to sample from.
 
 All of these build on four foundational ideas:
-1. Random walks -- the simplest stochastic process
-2. Markov chains -- structured randomness with a transition matrix
-3. Langevin dynamics -- gradient descent with noise
-4. Metropolis-Hastings -- sampling from any distribution
+1. Random walks: the simplest stochastic process
+2. Markov chains: structured randomness with a transition matrix
+3. Langevin dynamics: gradient descent with noise
+4. Metropolis-Hastings: sampling from any distribution
 
 ## The Concept
 
@@ -40,7 +40,7 @@ Start at position 0. At each step, flip a fair coin. Heads: move right (+1). Tai
 
 After $n$ steps, your position is the sum of $n$ random $\pm 1$ values. The expected position is 0 (the walk is unbiased). But the expected distance from the origin grows as $\sqrt{n}$.
 
-This is counterintuitive. The walk is fair -- no drift in either direction. But over time, it wanders further and further from where it started. The standard deviation after $n$ steps is $\sqrt{n}$.
+This is counterintuitive. The walk is fair, with no drift in either direction. Yet over time it wanders farther from where it started. The standard deviation after $n$ steps is $\sqrt{n}$.
 
 ```
 Step 0:  Position = 0
@@ -57,11 +57,11 @@ Step 10000: Expected distance from origin ~ 100 (sqrt(10000))
 
 This $\sqrt{n}$ scaling shows up everywhere in ML. SGD noise scales as 1/sqrt(batch_size). Embedding dimensions scale as $\sqrt{d}$. The square root is the signature of independent random additions.
 
-**Connection to Brownian motion.** Take a random walk with step size $1/\sqrt{n}$ and $n$ steps per unit time. As $n$ goes to infinity, the walk converges to Brownian motion $B(t)$ -- a continuous-time process where $B(t)$ is normally distributed with mean 0 and variance $t$.
+**Connection to Brownian motion.** Take a random walk with step size $1/\sqrt{n}$ and $n$ steps per unit time. As $n \to \infty$, it converges to Brownian motion $B(t)$, where $B(t) \sim \mathcal{N}(0, t)$.
 
-Brownian motion is the mathematical foundation of diffusion. It models the random jiggling of particles in a fluid, the fluctuations of stock prices, and -- crucially -- the noise process in diffusion models.
+Brownian motion is the mathematical foundation of diffusion. It models particle jiggling in fluid, stock fluctuations, and the noise process in diffusion models.
 
-**Gambler's ruin.** A random walker starting at position $k$, with absorbing barriers at 0 and $N$. What is the probability of reaching $N$ before 0? For a fair walk: $P(\text{reach } N) = k/N$. This is surprisingly simple and elegant. It connects to the theory of martingales -- the fair random walk is a martingale (expected future value = current value).
+**Gambler's ruin.** A random walker starting at position $k$, with absorbing barriers at 0 and $N$. What is the probability of reaching $N$ before 0? For a fair walk: $P(\text{reach } N) = k/N$. This is surprisingly simple and elegant. It connects to martingales: the fair random walk has expected future value equal to its current value.
 
 ### Markov Chains
 
@@ -79,7 +79,7 @@ P[i][j] = \text{probability of going from state } i \text{ to state } j
 
 Each row of $P$ sums to 1 (you must go somewhere).
 
-**Example -- Weather:**
+**Example: Weather**
 
 ```
 States: Sunny (0), Rainy (1), Cloudy (2)
@@ -89,7 +89,7 @@ P = [[0.7, 0.1, 0.2],    (if sunny: 70% sunny, 10% rainy, 20% cloudy)
      [0.4, 0.2, 0.4]]    (if cloudy: 40% sunny, 20% rainy, 40% cloudy)
 ```
 
-Start sunny: $\pi^{(0)} = [1, 0, 0]$. One step gives $\pi^{(1)} = \pi^{(0)} P = [0.70, 0.10, 0.20]$. A second step gives $\pi^{(2)} = \pi^{(1)} P = [0.60, 0.15, 0.25]$. After many steps, every starting state converges to the stationary distribution $\pi = [0.55, 0.18, 0.27]$, where $\pi P = \pi$ (the left eigenvector of $P$ with eigenvalue 1).
+Start sunny: $\pi^{(0)} = [1, 0, 0]$. One step gives $\pi^{(1)} = \pi^{(0)} P = [0.70, 0.10, 0.20]$. A second step gives $\pi^{(2)} = \pi^{(1)} P = [0.60, 0.15, 0.25]$. After many steps, every start converges to $\pi = [0.55, 0.18, 0.27]$. This satisfies $\pi P = \pi$, the left eigenvector for eigenvalue 1.
 
 ```mermaid
 graph LR
@@ -117,13 +117,13 @@ Both approaches require the chain to satisfy convergence conditions.
 
 Most chains you encounter in ML satisfy both conditions.
 
-**Absorbing states.** A state is absorbing if once you enter it, you never leave ($P[i][i] = 1$). Absorbing Markov chains model processes with terminal states -- a game that ends, a customer who churns, a token sequence that hits the end-of-text token.
+**Absorbing states.** A state is absorbing if once you enter it, you never leave ($P[i][i] = 1$). Absorbing Markov chains model terminal states such as a finished game, a churned customer, or an end-of-text token.
 
 **Mixing time.** How many steps until the chain is "close" to the stationary distribution? Formally, the number of steps until the total variation distance from stationarity drops below some threshold. Fast mixing = few steps needed. For a reversible chain, the spectral gap of $P$ (1 minus the largest eigenvalue magnitude other than the eigenvalue 1) controls the mixing time. Larger gap = faster mixing.
 
 ### Connection to Language Models
 
-Autoregressive token generation is a Markov process over token contexts: at each step the model outputs a next-token distribution, shaped by temperature, top-k, or top-p sampling (built in Lesson 16).
+Autoregressive token generation is a Markov process over token contexts. At each step the model outputs a next-token distribution shaped by temperature, top-k, or top-p sampling (Lesson 16).
 
 ### Brownian Motion
 
@@ -132,7 +132,7 @@ The continuous-time limit of the random walk. Position $B(t)$ has three properti
 2. $B(t) - B(s)$ is normally distributed with mean 0 and variance $t - s$ (for $t > s$)
 3. Increments on non-overlapping intervals are independent
 
-Brownian motion is continuous but nowhere differentiable -- it jiggles at every scale. The path has fractal dimension 2 in the plane.
+Brownian motion is continuous but nowhere differentiable because it jiggles at every scale. The path has fractal dimension 2 in the plane.
 
 In discrete simulation, you approximate Brownian motion by:
 
@@ -158,7 +158,7 @@ Two forces act on the particle:
 1. **Gradient force** ($-dt \cdot \nabla U$): pushes toward low energy (like gradient descent)
 2. **Random force** ($\sqrt{2T dt} \cdot z$): pushes in random directions (exploration)
 
-Concrete 1D example: for the quadratic potential $U(x) = \frac{1}{2}x^2$, $\nabla U(x) = x$, so $x_{t+1} = (1 - dt)x_t + \sqrt{2 T \, dt}\,z_t$. The pull toward 0 balances the Gaussian noise, and the samples settle into $\mathcal{N}(0, T)$.
+Concrete 1D example: for $U(x) = \frac{1}{2}x^2$, the gradient is $\nabla U(x) = x$. Each step updates $x_{t+1} = (1 - dt)x_t + \sqrt{2T\,dt}\,z_t$. The pull toward 0 balances the Gaussian noise, and samples settle into $\mathcal{N}(0, T)$.
 
 At temperature $T = 0$, this is pure gradient descent. At high temperature, it is nearly a random walk. At moderate temperature, the particle explores low-energy regions.
 
@@ -170,7 +170,7 @@ x_t = \sqrt{\alpha_t} \, x_{t-1} + \sqrt{1 - \alpha_t} \cdot \text{noise}
 
 This is a Markov chain that gradually mixes the data with noise. After enough steps, $x_T$ is pure Gaussian noise.
 
-The reverse process -- going from noise back to data -- is also a Markov chain, but its transition probabilities are learned by a neural network. The network learns to predict the noise that was added at each step, then subtracts it.
+The reverse process (from noise back to data) is also a Markov chain with learned transitions. The network predicts the added noise at each step and subtracts it.
 
 ```mermaid
 graph LR
@@ -188,7 +188,7 @@ graph LR
 
 ### MCMC: Markov Chain Monte Carlo
 
-Lesson 16 built Metropolis-Hastings from scratch. From the Markov chain perspective, Metropolis-Hastings designs a transition kernel satisfying **detailed balance** ($p(x) T(x \to x') = p(x') T(x' \to x)$) so that any unnormalized target density $p(x)$ is the chain's unique stationary distribution. Its spectral gap controls how fast the chain mixes after burn-in.
+Lesson 16 built Metropolis-Hastings from scratch. It builds a Markov kernel satisfying detailed balance, $p(x) T(x \to x') = p(x') T(x' \to x)$. That guarantees any unnormalized target $p(x)$ is the unique stationary distribution. Its spectral gap controls how fast the chain mixes after burn-in.
 
 ### Stochastic Processes in AI
 
@@ -281,7 +281,7 @@ def langevin_dynamics(grad_U, x0, dt, temperature, n_steps, seed=None):
     return np.array(trajectory)
 ```
 
-The gradient pushes $x$ toward low energy. The noise prevents it from getting stuck. At equilibrium, the distribution of samples is proportional to $\exp(-U(x)/\text{temperature})$.
+The gradient pushes $x$ toward low energy. The noise prevents it from stalling in a single basin. At equilibrium, the distribution of samples is proportional to $\exp(-U(x)/\text{temperature})$.
 
 ### Step 4: Forward diffusion process
 
@@ -298,7 +298,7 @@ def diffusion_forward(signal, n_steps, beta_start=0.0001, beta_end=0.02, seed=No
     return np.array(trajectory), betas
 ```
 
-Each step mixes the current signal with Gaussian noise using $\alpha_t = 1 - \beta_t$. After enough steps, the product $\bar{\alpha}_T = \prod_t (1 - \beta_t)$ approaches 0 and $x_T$ approaches $\mathcal{N}(0, I)$. (See `code/stochastic.py` for the full demo suite, including `metropolis_hastings`.)
+Each step mixes the current signal with Gaussian noise using $\alpha_t = 1 - \beta_t$. After enough steps, $\bar{\alpha}_T = \prod_t (1 - \beta_t)$ approaches 0 and $x_T$ approaches $\mathcal{N}(0, I)$. See `code/stochastic.py` for the full demo suite, including `metropolis_hastings`.
 
 ## Use It
 
@@ -352,12 +352,12 @@ print(f"Spectral gap: {spectral_gap:.4f}")
 print(f"Approximate mixing time: {1/spectral_gap:.1f} steps")
 ```
 
-The spectral gap tells you how fast the chain forgets its initial state. A gap of 0.2 means roughly 5 steps to mix. A gap of 0.01 means roughly 100 steps. Always check this before running long simulations -- a slowly mixing chain wastes compute.
+The spectral gap tells you how fast the chain forgets its initial state. A gap of 0.2 means roughly 5 steps to mix. A gap of 0.01 means roughly 100 steps. Always check this before running long simulations, because a slowly mixing chain wastes compute.
 
 ## Ship It
 
 This lesson produces:
-- `outputs/prompt-stochastic-process-advisor.md` -- a prompt that helps identify which stochastic process framework applies to a given problem
+- `outputs/prompt-stochastic-process-advisor.md`: a prompt that helps identify which stochastic process framework applies to a given problem
 
 ## Connections
 
@@ -394,31 +394,31 @@ SGLD (Stochastic Gradient Langevin Dynamics) combines mini-batch gradient descen
 
 **Exercise 2.** Count each word pair, then divide each row by its total so that every row adds up to 1. Pass the matrix to `MarkovChain(transition_matrix, state_names)` and call `simulate`. Check that every pair of words in your output also occurs in the corpus.
 
-**Exercise 3.** Accept a worse point with probability $\exp(-\Delta / T)$ and multiply $T$ by a factor such as 0.99 after each step. Test on a function whose minimum you know, and check your answer against a fine grid search.
+**Exercise 3.** Accept a worse point with probability $\exp(-\Delta / T)$. Multiply $T$ by 0.99 each step. Test on a function with a known minimum and compare against grid search.
 
-**Exercise 4.** The gradient is $4x(x^2 - 1)$, so pass that to `langevin_dynamics(grad_U, x0, dt, temperature, n_steps)`. The barrier at $x = 0$ has height 1, so count how often the sign of $x$ changes for temperatures from 0.05 to 1 and look for the temperature where the count starts to rise quickly.
+**Exercise 4.** The gradient is $4x(x^2 - 1)$, so pass it to `langevin_dynamics(grad_U, x0, dt, temperature, n_steps)`. The barrier at $x = 0$ has height 1. Count sign changes of $x$ for temperatures from 0.05 to 1 to find where mixing rises.
 
-**Exercise 5.** Call `diffusion_forward(signal, 100)` and compute $\bar{\alpha}$ at the last step as the product of $(1 - \beta_t)$. If $\bar{\alpha}$ is far from 0, the signal is not yet pure noise, so raise `beta_end`. Test your denoiser first with the true noise: then $(x_t - \sqrt{1 - \bar{\alpha}_t} \epsilon)/\sqrt{\bar{\alpha}_t}$ must give back the original signal exactly.
+**Exercise 5.** Call `diffusion_forward(signal, 100)` and compute $\bar{\alpha}$ at the last step as the product of $(1 - \beta_t)$. If $\bar{\alpha}$ is far from 0, the signal is not yet pure noise, so raise `beta_end`. Test your denoiser with the true noise first. Computing $(x_t - \sqrt{1 - \bar{\alpha}_t}\epsilon)/\sqrt{\bar{\alpha}_t}$ must recover the original signal exactly.
 
 ## Key Terms
 
-| Term | What people say | What it actually means |
+| Term | What people say | What it means |
 |------|----------------|----------------------|
 | Random walk | "Coin-flip movement" | A process where position changes by random increments at each step |
 | Markov property | "Memoryless" | The future depends only on the present state, not on the history |
 | Transition matrix | "The probability table" | $P[i][j]$ = probability of moving from state $i$ to state $j$ |
-| Stationary distribution | "The long-run average" | The distribution $\pi$ where $\pi P = \pi$ -- the chain's equilibrium |
+| Stationary distribution | "The long-run average" | The equilibrium distribution $\pi$ satisfying $\pi P = \pi$ |
 | Brownian motion | "Random jiggling" | The continuous-time limit of a random walk, $B(t) \sim \mathcal{N}(0, t)$ |
 | Langevin dynamics | "Gradient descent with noise" | Update rule that combines deterministic gradient and random perturbation |
 | MCMC | "Walking toward the target" | Constructing a Markov chain whose stationary distribution is the one you want |
 | Metropolis-Hastings | "Propose and accept/reject" | MCMC algorithm that uses acceptance ratios to ensure convergence |
-| Temperature | "The randomness knob" | Parameter controlling the tradeoff between exploration and exploitation |
+| Temperature | "The randomness setting" | Parameter controlling the tradeoff between exploration and exploitation |
 | Diffusion process | "Noise in, noise out" | Forward: gradually add noise. Reverse: gradually remove it. Generates data. |
 
 ## Further Reading
 
-- **Ho, Jain, Abbeel (2020)** -- "Denoising Diffusion Probabilistic Models." The DDPM paper that launched the diffusion model revolution. Clear derivation of the forward and reverse Markov chains.
-- **Song & Ermon (2019)** -- "Generative Modeling by Estimating Gradients of the Data Distribution." Score-based approach using Langevin dynamics for sampling.
-- **Roberts & Rosenthal (2004)** -- "General state space Markov chains and MCMC algorithms." The theory behind when and why MCMC works.
-- **Norris (1997)** -- "Markov Chains." The standard textbook. Covers convergence, stationary distributions, and hitting times.
-- **Welling & Teh (2011)** -- "Bayesian Learning via Stochastic Gradient Langevin Dynamics." Combines SGD with Langevin dynamics for scalable Bayesian inference.
+- **Ho, Jain, Abbeel (2020)** - "Denoising Diffusion Probabilistic Models." The DDPM paper that launched the diffusion model revolution. Clear derivation of the forward and reverse Markov chains.
+- **Song & Ermon (2019)** - "Generative Modeling by Estimating Gradients of the Data Distribution." Score-based approach using Langevin dynamics for sampling.
+- **Roberts & Rosenthal (2004)** - "General state space Markov chains and MCMC algorithms." The theory behind when and why MCMC works.
+- **Norris (1997)** - "Markov Chains." The standard textbook. Covers convergence, stationary distributions, and hitting times.
+- **Welling & Teh (2011)** - "Bayesian Learning via Stochastic Gradient Langevin Dynamics." Combines SGD with Langevin dynamics for scalable Bayesian inference.
