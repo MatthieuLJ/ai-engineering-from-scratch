@@ -36,18 +36,6 @@ Given a dataset of labeled points and a new query point:
 4. For classification: majority vote among the K neighbors
 5. For regression: average (or weighted average) of the K neighbors' values
 
-```mermaid
-graph TD
-    Q["Query point ?"] --> D["Compute distances<br>to all training points"]
-    D --> S["Sort by distance"]
-    S --> K["Select K nearest"]
-    K --> C{"Classification<br>or Regression?"}
-    C -->|Classification| V["Majority vote"]
-    C -->|Regression| A["Average values"]
-    V --> P["Prediction"]
-    A --> P
-```
-
 That is the entire algorithm. No fitting. No gradient descent. No epochs.
 
 ### Choosing K
@@ -63,54 +51,9 @@ K is the single hyperparameter. It controls the bias-variance trade-off:
 
 A common starting point is $K = \sqrt{N}$ for a dataset of $N$ points. Use odd K for binary classification to avoid ties.
 
-```mermaid
-graph LR
-    subgraph "K=1 (overfitting)"
-        A["Jagged boundary<br>follows every point"]
-    end
-    subgraph "K=15 (good)"
-        B["Smooth boundary<br>captures true pattern"]
-    end
-    subgraph "K=N (underfitting)"
-        C["Flat boundary<br>predicts majority class"]
-    end
-    A -->|"increase K"| B -->|"increase K"| C
-```
-
 ### Distance metrics
 
-The distance function defines what "near" means. Different metrics produce different neighbors, different predictions.
-
-**L2 (Euclidean)** is the default. Straight-line distance.
-
-```math
-d(a, b) = \sqrt{\sum_i (a_i - b_i)^2}
-```
-
-Sensitive to feature scale. Always standardize features before using L2 with KNN.
-
-**L1 (Manhattan)** sums absolute differences. More robust to outliers than L2 because it does not square the differences.
-
-```math
-d(a, b) = \sum_i \lvert a_i - b_i \rvert
-```
-
-**Cosine distance** measures the angle between vectors, ignoring magnitude. Essential for text and embedding data.
-
-```math
-d(a, b) = 1 - \frac{a \cdot b}{\lVert a \rVert \, \lVert b \rVert}
-```
-
-**Minkowski** generalizes L1 and L2 with parameter $p$.
-
-```math
-\begin{aligned}
-& d(a, b) = \left( \sum_i \lvert a_i - b_i \rvert^p \right)^{1/p} \\[6pt]
-& p=1\text{: Manhattan} \\
-& p=2\text{: Euclidean} \\
-& p \to \infty\text{: Chebyshev (max absolute difference)}
-\end{aligned}
-```
+In Phase 1 Lesson 14 you implemented L2 (Euclidean), L1 (Manhattan), cosine, and Minkowski ($L_p$) distances. In KNN, the metric defines what "near" means, so changing the metric changes which neighbors vote. Always standardize features before using L2 or L1 so a large-scale feature (such as salary in tens of thousands) does not drown out a small-scale one (such as age).
 
 Which metric to use depends on the data:
 
@@ -139,6 +82,10 @@ Standard KNN gives equal weight to all K neighbors. But a neighbor at distance 0
 The $\epsilon$ prevents division by zero when a query point exactly matches a training point.
 
 Weighted KNN is less sensitive to the choice of K because distant neighbors contribute very little regardless.
+
+Trace a 3-neighbor vote to see the difference. Suppose a query point has 3 nearest neighbors: one Class A point at distance `0.1`, and two Class B points at distance `2.0`.
+- **Unweighted KNN ($K=3$):** Class B wins 2 votes to 1, even though both B points are 20 times farther away.
+- **Weighted KNN ($\epsilon = 0$):** Class A gets weight $1/0.1 = 10.0$, while Class B gets $1/2.0 + 1/2.0 = 1.0$. Class A wins.
 
 ### The curse of dimensionality
 
@@ -213,15 +160,7 @@ Lazy learning is ideal when:
 
 ### KNN for regression
 
-Instead of majority voting, KNN for regression averages the target values of the K neighbors.
-
-```math
-\begin{aligned}
-& \text{prediction} = \frac{1}{K} \sum_{i \in K \text{ nearest neighbors}} y_i \\[6pt]
-& \text{Or with distance weighting:} \\
-& \text{prediction} = \frac{\sum_i w_i y_i}{\sum_i w_i} \quad \text{where } w_i = \frac{1}{\text{distance}_i + \epsilon}
-\end{aligned}
-```
+Instead of majority voting, KNN for regression averages the target values of the K nearest neighbors (unweighted or inverse-distance weighted, using the exact same weights $w_i = 1 / (\text{distance}_i + \epsilon)$ above).
 
 KNN regression produces piecewise-constant (or piecewise-smooth with weighting) predictions. It cannot extrapolate beyond the range of the training data. If the training targets are all between 0 and 100, KNN will never predict 200.
 
@@ -231,89 +170,83 @@ knn-smoothness
 
 ## Build It
 
-### Step 1: Distance functions
+The complete implementation (including all four distance metrics from Phase 1 Lesson 14, feature standardization, and benchmarks) lives in `code/knn.py` and the TypeScript port `code/knn.ts` (`npx tsx code/knn.ts`). Below are the two core algorithms: neighbor voting/averaging and KD-tree search.
 
-Implement L1, L2, cosine, and Minkowski distances. These connect directly to Phase 1 Lesson 14.
+### Step 1: KNN prediction (`_predict_one`)
 
-```python
-import math
-
-def l2_distance(a, b):
-    return math.sqrt(sum((ai - bi) ** 2 for ai, bi in zip(a, b)))
-
-def l1_distance(a, b):
-    return sum(abs(ai - bi) for ai, bi in zip(a, b))
-
-def cosine_distance(a, b):
-    dot_val = sum(ai * bi for ai, bi in zip(a, b))
-    norm_a = math.sqrt(sum(ai ** 2 for ai in a))
-    norm_b = math.sqrt(sum(bi ** 2 for bi in b))
-    if norm_a == 0 or norm_b == 0:
-        return 1.0
-    return 1.0 - dot_val / (norm_a * norm_b)
-
-def minkowski_distance(a, b, p=2):
-    if p == float('inf'):
-        return max(abs(ai - bi) for ai, bi in zip(a, b))
-    return sum(abs(ai - bi) ** p for ai, bi in zip(a, b)) ** (1 / p)
-```
-
-### Step 2: KNN classifier and regressor
-
-Build the full KNN with configurable K, distance metric, and optional distance weighting.
+Fit only stores `(X, y)`. At query time, `_predict_one` sorts by distance, takes the $K$ closest neighbors, and runs either unweighted or inverse-distance weighted voting/averaging:
 
 ```python
 class KNN:
-    def __init__(self, k=5, distance_fn=l2_distance, weighted=False,
-                 task="classification"):
-        self.k = k
-        self.distance_fn = distance_fn
-        self.weighted = weighted
-        self.task = task
-        self.X_train = None
-        self.y_train = None
+    def __init__(self, k=5, distance_fn=l2_distance, weighted=False, task="classification"):
+        self.k, self.distance_fn, self.weighted, self.task = k, distance_fn, weighted, task
 
     def fit(self, X, y):
-        self.X_train = X
-        self.y_train = y
+        self.X_train, self.y_train = X, y
 
-    def predict(self, X):
-        return [self._predict_one(x) for x in X]
+    def _predict_one(self, x):
+        dists = sorted((self.distance_fn(x, xi), yi) for xi, yi in zip(self.X_train, self.y_train))
+        neighbors = dists[:self.k]
+        weights = [1.0 / (d + 1e-8) if self.weighted else 1.0 for d, _ in neighbors]
+
+        if self.task == "regression":
+            return sum(w * y for w, (_, y) in zip(weights, neighbors)) / sum(weights)
+
+        votes = {}
+        for w, (_, label) in zip(weights, neighbors):
+            votes[label] = votes.get(label, 0.0) + w
+        return max(votes, key=votes.get)
 ```
 
-### Step 3: KD-tree for efficient search
+### Step 2: KD-tree split and backtracking search
 
-Build a KD-tree from scratch that recursively splits on the median of each dimension.
+A KD-tree splits on the median along `axis = depth % d`. During search, it visits the closer branch first and only visits the far branch if the splitting plane is closer than the current $k$-th best distance:
 
 ```python
 class KDTree:
-    def __init__(self, X, indices=None, depth=0):
-        # Recursively partition the data
-        self.axis = depth % len(X[0])
-        # Split on median of the current axis
-        ...
+    def _build(self, pts, depth):
+        if not pts:
+            return None
+        axis = depth % self.d
+        pts.sort(key=lambda item: item[0][axis])
+        mid = len(pts) // 2
+        return {
+            "point": pts[mid][0], "idx": pts[mid][1], "axis": axis,
+            "left": self._build(pts[:mid], depth + 1),
+            "right": self._build(pts[mid + 1:], depth + 1),
+        }
 
-    def query(self, point, k=1):
-        # Traverse to leaf, then backtrack
-        ...
+    def _search(self, node, query, k, best):
+        if node is None:
+            return
+        dist = l2_distance(query, node["point"])
+        if len(best) < k or dist < best[-1][0]:
+            best.append((dist, node["idx"]))
+            best.sort()
+            if len(best) > k:
+                best.pop()
+        diff = query[node["axis"]] - node["point"][node["axis"]]
+        near, far = (node["left"], node["right"]) if diff <= 0 else (node["right"], node["left"])
+        self._search(near, query, k, best)
+        if len(best) < k or abs(diff) < best[-1][0]:
+            self._search(far, query, k, best)
 ```
 
-See `code/knn.py` for the complete implementation with all helper methods and demos. `code/knn.ts` is a TypeScript port with the same functions and demos. Run it with `npx tsx code/knn.ts`.
+### Expected Output
 
-### Step 4: Feature scaling
+Run `python code/knn.py` to observe the curse of dimensionality, scaling impact, and KD-tree speedup:
 
-KNN requires feature scaling because distances are sensitive to feature magnitudes. A feature ranging from 0 to 1000 will dominate a feature ranging from 0 to 1.
+```text
+CURSE OF DIMENSIONALITY (200 uniform points in [0, 1]^d)
+  Dimensions:   2 -> max/min dist = 44.32 |  K=5 Acc = 0.9750
+  Dimensions:  20 -> max/min dist =  2.39 |  K=5 Acc = 0.7375
+  Dimensions: 100 -> max/min dist =  1.37
 
-```python
-def standardize(X):
-    n = len(X)
-    d = len(X[0])
-    means = [sum(X[i][j] for i in range(n)) / n for j in range(d)]
-    stds = [
-        max(1e-10, (sum((X[i][j] - means[j]) ** 2 for i in range(n)) / n) ** 0.5)
-        for j in range(d)
-    ]
-    return [[((X[i][j] - means[j]) / stds[j]) for j in range(d)] for i in range(n)], means, stds
+FEATURE SCALING (age 10-70 vs salary 10k-90k)
+  Without scaling: 0.8750  |  With scaling: 0.9500
+
+KD-TREE SPEEDUP (2D, k=5)
+  N=100:  3.2x faster  |  N=1000: 26.8x faster  |  N=5000: 130.1x faster
 ```
 
 ## Use It
@@ -344,6 +277,13 @@ index = faiss.IndexFlatL2(dimension)
 index.add(embeddings)
 distances, indices = index.search(query_vectors, k=5)
 ```
+
+## Ship It
+
+This lesson produces:
+- `outputs/prompt-distance-metric-advisor.md` - a prompt that recommends the right distance metric, scaling strategy, and search structure for a dataset
+- `code/knn.py` - from-scratch KNN classifier/regressor, KD-tree, and dimensionality experiments
+- `code/knn.ts` - TypeScript port (`npx tsx code/knn.ts`)
 
 ## Exercises
 
