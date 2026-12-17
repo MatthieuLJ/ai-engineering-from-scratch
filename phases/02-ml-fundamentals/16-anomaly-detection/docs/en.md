@@ -22,7 +22,7 @@ These are anomalies. Finding them matters. Fraud costs billions. Equipment failu
 
 The challenge: you rarely have labeled examples of anomalies. Fraud makes up 0.1% of transactions. Equipment failures happen a few times per year. You cannot train a standard classifier because there is almost nothing in the "anomaly" class to learn from. Even if you have some labels, the anomalies you have seen are not the only types you will encounter. Tomorrow's fraud scheme looks different from today's.
 
-Anomaly detection flips the problem. Instead of learning what is abnormal, learn what is normal. Anything that deviates from normal is suspicious. This works without labels, adapts to new types of anomalies, and scales to massive datasets.
+Anomaly detection flips the problem. Instead of learning what is abnormal, learn what is normal. Anything that deviates from normal is suspicious. In Lesson 7 you saw clustering flag outliers as DBSCAN noise or low-probability GMM points; here we build dedicated statistical, isolation-based, and density-based detectors that work without labels and scale cleanly.
 
 ## The Concept
 
@@ -152,7 +152,10 @@ The anomaly score is based on the average path length across all trees, normaliz
 \text{score}(x) = 2^{-\text{average\_path\_length}(x) / c(n)}
 ```
 
-Where `c(n)` is the expected path length for $n$ samples. Score near 1 means anomaly. Score near 0.5 means normal. Score near 0 means very normal (deep in dense clusters).
+Where `c(n)` is the expected path length for $n$ samples. For the default subsample size $n = 256$, $c(256) \approx 10.24$:
+- An anomaly isolated in `3` splits scores $2^{-3/10.24} \approx 0.82$ (close to `1`, strongly anomalous).
+- A normal point requiring `10` splits scores $2^{-10/10.24} \approx 0.51$ (near `0.5`, normal).
+- A deep interior point requiring `15` splits scores $2^{-15/10.24} \approx 0.36$ (very normal).
 
 **Strengths:** No distribution assumptions. Works in high dimensions. Scales well (sublinear in sample size because each tree uses a subsample). Handles mixed feature types.
 
@@ -213,19 +216,14 @@ flowchart LR
     style F fill:#9f9,stroke:#333
 ```
 
-### Anomaly Detection Pipeline
+### Production Anomaly Detection Workflow
 
-In practice, anomaly detection follows this workflow:
+In practice, treat anomaly detection as an ongoing feedback loop rather than a one-shot model:
 
-1. **Collect baseline data.** Ideally, a period where you know there are no (or very few) anomalies.
-2. **Feature engineering.** Raw features plus derived features (rolling statistics, time features, ratios).
-3. **Train the detector.** Fit on the baseline data. The model learns what "normal" looks like.
-4. **Score new data.** Each new observation gets an anomaly score.
-5. **Threshold selection.** Choose the score cutoff. This is a business decision: higher threshold means fewer false alarms but more missed anomalies.
-6. **Alert and investigate.** Flagged points go to human review or automated response.
-7. **Feedback collection.** Record whether flagged items were true anomalies or false alarms. Use this data to evaluate the detector and tune the threshold over time.
-
-The pipeline is never "done." Data distributions shift, new anomaly types emerge, and thresholds need adjustment. Treat anomaly detection as a living system, not a one-time model.
+1. **Train on clean baseline data** (daily/weekly batch) using engineered rolling, ratio, and time-since-last-event features; score new events online with matching feature buffers.
+2. **Set thresholds from business costs:** compare the cost of a missed anomaly (fraud chargeback, \$500k equipment failure) against the cost of a false alarm (5-minute analyst review, \$50k shutdown), and start conservative to avoid alert fatigue.
+3. **Ensemble and explain:** combine normalized scores from multiple detectors so alerts fire only when methods agree, and surface the reason (e.g., `"isolated in 3.1 splits vs. 8.5 normal"`).
+4. **Monitor and close the loop:** track score-distribution drift over time and log operator confirmations/dismissals to retune thresholds and evaluate precision@k.
 
 ```figure
 f3-anomaly-fence
@@ -233,7 +231,7 @@ f3-anomaly-fence
 
 ## Build It
 
-The code in `code/anomaly_detection.py` implements Z-score, IQR, and Isolation Forest from scratch.
+The code in `code/anomaly_detection.py` implements Z-score, IQR, and Isolation Forest from scratch (LOF is left as Exercise 3).
 
 ### Z-Score Detector
 
@@ -309,51 +307,32 @@ class IsolationTree:
 
 The path length to isolate a point determines its anomaly score. Shorter paths mean more anomalous.
 
-The `IsolationForest` class wraps multiple trees:
+`IsolationForest` builds `n_estimators` trees on random `max_samples=256` subsamples and normalizes each point's average path length by `c(n)`:
 
 ```python
-class IsolationForest:
-    def __init__(self, n_estimators=100, max_samples=256, seed=42):
-        self.n_estimators = n_estimators
-        self.max_samples = max_samples
-        self.seed = seed
-        self.trees = []
-        self.n_train = 0
-
-    def fit(self, X):
-        self.n_train = X.shape[0]
-        rng = np.random.RandomState(self.seed)
-        self.trees = []
-        sample_size = min(self.max_samples, X.shape[0])
-        max_depth = int(np.ceil(np.log2(sample_size)))
-        for _ in range(self.n_estimators):
-            idx = rng.choice(X.shape[0], size=sample_size, replace=False)
-            tree = IsolationTree(max_depth=max_depth)
-            tree.fit(X[idx])
-            self.trees.append(tree)
-        return self
-
-    def anomaly_score(self, X):
-        avg_path = np.zeros(X.shape[0])
-        for tree in self.trees:
-            for i in range(X.shape[0]):
-                avg_path[i] += tree.path_length(X[i])
-        avg_path /= self.n_estimators
-        c = _c_factor(min(self.max_samples, self.n_train))
-        return 2.0 ** (-avg_path / c) if c > 0 else np.zeros(X.shape[0])
+def anomaly_score(self, X):
+    avg_path = np.mean([[tree.path_length(x) for x in X] for tree in self.trees], axis=0)
+    c = _c_factor(min(self.max_samples, self.n_train))
+    return 2.0 ** (-avg_path / c) if c > 0 else np.zeros(len(X))
 ```
 
-The normalization factor `c(n)` (`_c_factor` in the code) is the expected path length of an unsuccessful search in a binary search tree with $n$ elements. It equals `2 * H(n-1) - 2*(n-1)/n` where `H` is the harmonic number. The code uses the standard approximation `H(i) ≈ ln(i) + 0.5772` (Euler's constant), as the original Isolation Forest paper does. This normalization ensures scores are comparable across datasets of different sizes.
+### Expected Output
 
-### Demo Scenarios
+Run `python code/anomaly_detection.py` to compare all three detectors on a single Gaussian cluster versus multimodal (3-cluster) data:
 
-The code generates multiple test scenarios:
+```text
+SINGLE CLUSTER (525 samples, 25 anomalies)
+  Z-score (t=3.0):    Precision 1.000 | Recall 1.000 | F1 1.000 | P@25 1.000
+  IQR (f=1.5):        Precision 0.807 | Recall 1.000 | F1 0.893 | P@25 1.000
+  IsoForest (t=0.6):  Precision 0.962 | Recall 1.000 | F1 0.980 | P@25 1.000
 
-1. **Single cluster with outliers.** A 2D Gaussian cluster with anomalies injected far from the center. All methods should work here.
-2. **Multimodal data.** Three clusters of different sizes and densities. Points between clusters are anomalous. Z-score struggles because the per-feature ranges are wide.
-3. **High-dimensional data.** 50 features, but anomalies differ in only 5 of them. Tests whether methods can find anomalies in a subset of features.
+MULTIMODAL DATA (620 samples, 20 anomalies across 3 clusters)
+  Z-score (t=3.0):    Precision 1.000 | Recall 0.100 | F1 0.182 | P@20 0.500
+  IQR (f=1.5):        Precision 0.000 | Recall 0.000 | F1 0.000 | P@20 0.050
+  IsoForest (t=0.6):  Precision 0.778 | Recall 0.700 | F1 0.737 | P@20 0.750
+```
 
-Each demo compares all methods using precision, recall, F1, and Precision@k.
+When data has multiple clusters, points sitting *between* clusters look normal on every individual axis (so Z-score and IQR collapse), whereas Isolation Forest isolates them cleanly in joint space.
 
 ## Use It
 
@@ -372,20 +351,7 @@ lof.fit(X_train)
 predictions = lof.predict(X_test)
 ```
 
-Note `contamination` sets the expected fraction of anomalies. Setting it correctly matters -- too low misses anomalies, too high creates false alarms.
-
-The code in `anomaly_detection.py` compares from-scratch implementations against sklearn on the same data.
-
-### sklearn Contamination Parameter
-
-The `contamination` parameter in sklearn determines the threshold for converting continuous anomaly scores into binary predictions. It does not change the underlying scores.
-
-```python
-iso_5 = IsolationForest(contamination=0.05)
-iso_10 = IsolationForest(contamination=0.10)
-```
-
-Both produce the same anomaly scores. But `iso_5` flags the top 5% while `iso_10` flags the top 10%. If you do not know the true anomaly rate (you usually do not), set contamination to "auto" and work with the raw scores directly. Set your own threshold based on the cost tradeoff between false positives and false negatives.
+Note `contamination` only sets the cutoff threshold on raw scores (`"auto"` lets you choose your own cost-based threshold on `decision_function()`).
 
 ### One-Class SVM
 
@@ -401,57 +367,11 @@ predictions = oc_svm.predict(X_test)
 
 The `nu` parameter approximates the fraction of anomalies. One-Class SVM works well on small to medium datasets but does not scale to very large data (the kernel matrix grows quadratically).
 
-### Autoencoder Approach (Preview)
-
-Autoencoders are neural networks that learn to compress and reconstruct data. Train on normal data. At test time, anomalies have high reconstruction error because the network learned to reconstruct normal patterns only.
-
-This is covered in Phase 3 (Deep Learning), but the principle is the same: model what is normal, flag what deviates.
-
-### Ensemble Anomaly Detection
-
-Just as ensemble methods improve classification (Lesson 11), combining multiple anomaly detectors improves detection. The simplest approach:
-
-1. Run multiple detectors (Z-score, IQR, Isolation Forest, LOF)
-2. Normalize each detector's scores to [0, 1]
-3. Average the normalized scores
-4. Flag points above the threshold on the average score
-
-This reduces false positives because different methods have different failure modes. A point flagged by all four methods is almost certainly anomalous. A point flagged by only one might be a quirk of that method.
-
-More sophisticated ensembles weight each detector by its estimated reliability (measured on a validation set with known anomalies, if available).
-
-### Production Considerations
-
-1. **Threshold drift.** As data distribution shifts, a fixed threshold becomes outdated. Monitor the distribution of anomaly scores and adjust periodically.
-2. **Alert fatigue.** Too many false alarms and operators stop paying attention. Start with a high threshold (fewer, more reliable alerts) and lower it as trust builds.
-3. **Ensemble approach.** In production, combine multiple detectors. Flag a point only if multiple methods agree it is anomalous. This reduces false positives significantly.
-4. **Feature engineering.** Raw features are rarely enough. Add rolling statistics, ratios, time-since-last-event, and domain-specific features. A good feature set matters more than the choice of detector.
-5. **Feedback loop.** When operators investigate flagged items and confirm or dismiss them, feed this back into the system. Accumulate labeled data over time to evaluate and improve the detector.
-
 ## Ship It
 
 This lesson produces:
-- `outputs/skill-anomaly-detector.md` -- a decision skill for choosing the right detector
-- `code/anomaly_detection.py` -- Z-score, IQR, and Isolation Forest from scratch, with sklearn comparison
-
-### Choosing a Threshold
-
-The anomaly score is continuous. You need a threshold to make binary decisions. This is a business decision, not a technical one.
-
-Consider two scenarios:
-- **Fraud detection.** Missing fraud is expensive (chargebacks, customer trust). False alarms cost a human analyst 5 minutes to investigate. Set the threshold low to catch more fraud, accept more false alarms.
-- **Equipment maintenance.** A false alarm means an unnecessary shutdown costing $50,000. A missed failure means a $500,000 repair. Set the threshold to balance these costs.
-
-In both cases, the optimal threshold depends on the cost ratio between false positives and false negatives. Plot precision and recall at different thresholds, overlay the cost function, and pick the minimum-cost point.
-
-### Scaling to Production
-
-For real-time anomaly detection in production:
-
-1. **Batch training, online scoring.** Train the model periodically (daily, weekly) on recent normal data. Score each new observation as it arrives.
-2. **Feature computation must match.** If you trained with rolling statistics over 30 days, you need 30 days of history to compute features for a new observation. Buffer the required history.
-3. **Score distribution monitoring.** Track the distribution of anomaly scores over time. If the median score drifts upward, either the data is changing or the model is stale.
-4. **Explainability.** When you flag an anomaly, say why. Z-score: "Feature X is 4.2 standard deviations above normal." Isolation Forest: "This point was isolated in 3.1 splits on average (normal points take 8.5)."
+- `outputs/skill-anomaly-detector.md` - a decision skill for choosing the right detector and setting cost-based thresholds
+- `code/anomaly_detection.py` - Z-score, IQR, and Isolation Forest from scratch, with single-cluster and multimodal benchmarks
 
 ## Exercises
 
