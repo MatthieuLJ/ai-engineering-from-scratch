@@ -32,8 +32,8 @@ Parameters are learned during training (weights, biases, split thresholds). Hype
 | Number of trees/epochs | How long to train | 10 to 10,000 |
 | Max depth | Model complexity | 1 to 30 |
 | Regularization ($\lambda$) | Overfitting prevention | 0.0001 to 100 |
-| Batch size | Gradient estimation noise | 16 to 512 |
-| Dropout rate | Fraction of neurons dropped | 0.0 to 0.5 |
+| Min samples per leaf | Tree smoothness | 1 to 50 |
+| Subsample ratio | Row sampling per boosting round | 0.5 to 1.0 |
 
 ### Grid Search
 
@@ -105,6 +105,12 @@ The two key components:
 - **Upper Confidence Bound (UCB):** Prediction plus a multiple of uncertainty. Higher UCB means either promising or unexplored.
 - **Probability of Improvement (PI):** What is the probability this point beats the current best?
 
+Compare two candidate hyperparameter settings using $\text{UCB}(x) = \mu(x) + 2\sigma(x)$ when the current best score is `0.87`:
+- **Candidate A (exploitation):** predicted score $\mu = 0.88$, uncertainty $\sigma = 0.02 \implies \text{UCB} = 0.88 + 0.04 = 0.92$.
+- **Candidate B (exploration):** predicted score $\mu = 0.82$, uncertainty $\sigma = 0.10 \implies \text{UCB} = 0.82 + 0.20 = 1.02$.
+
+UCB picks Candidate B next because the unexplored region could exceed `0.92`, whereas after evaluating it $\sigma$ shrinks and the search tightens around the true peak.
+
 Bayesian optimization typically finds better hyperparameters than random search with 2-5x fewer evaluations. The overhead of fitting the surrogate model is negligible compared to training the actual model.
 
 ### Early Stopping
@@ -116,59 +122,7 @@ Strategies:
 - **Median pruning:** Stop if the trial's intermediate result is worse than the median of completed trials at the same step
 - **Hyperband:** Allocate small budgets to many configurations, then progressively increase budget for the best ones
 
-Hyperband is particularly effective. It starts 81 configurations with 1 epoch each, keeps the top third, gives them 3 epochs, keeps the top third, and so on. This finds good configurations 10-50x faster than evaluating all configs for the full budget.
-
-### Learning Rate Schedulers
-
-The learning rate is almost always the most important hyperparameter. Rather than keeping it fixed, schedulers adjust it during training.
-
-| Scheduler | Formula | When to use |
-|-----------|---------|-------------|
-| Step decay | Multiply by 0.1 every N epochs | Classic CNN training |
-| Cosine annealing | $\text{lr} \cdot 0.5 \cdot (1 + \cos(\pi t / T))$ | Modern default |
-| Warmup + decay | Linear increase then cosine decay | Transformers |
-| One-cycle | Increase then decrease over one cycle | Fast convergence |
-| Reduce on plateau | Reduce by factor when metric stalls | Safe default |
-
-### Hyperparameter Importance
-
-Not all hyperparameters matter equally. Research on random forests (Probst et al., 2019) and gradient boosting shows consistent patterns:
-
-**High importance:**
-- Learning rate (always tune first)
-- Number of estimators / epochs (use early stopping instead of tuning)
-- Regularization strength
-
-**Medium importance:**
-- Max depth / number of layers
-- Min samples per leaf / weight decay
-- Subsample ratio
-
-**Low importance:**
-- Max features (for random forests)
-- Specific activation function choice
-- Batch size (within reasonable range)
-
-Tune the important ones first, leave the rest at defaults.
-
-### Practical Strategy
-
-```mermaid
-flowchart TD
-    A[Start with defaults] --> B[Coarse random search: 20-50 trials]
-    B --> C[Identify important hyperparameters]
-    C --> D[Fine random or Bayesian search: 50-100 trials in narrowed space]
-    D --> E[Final model with best hyperparameters]
-    E --> F[Retrain on full training data]
-```
-
-The concrete workflow:
-
-1. **Start with library defaults.** They are chosen by experienced practitioners and are often 80% of the way there.
-2. **Coarse random search.** Wide ranges, 20-50 trials. Use early stopping to kill bad runs fast.
-3. **Analyze results.** Which hyperparameters correlate with performance? Narrow the search space.
-4. **Fine search.** Bayesian optimization or focused random search in the narrowed space. 50-100 trials.
-5. **Retrain on all training data** with the best hyperparameters found.
+Hyperband is particularly effective. It starts 81 configurations with 1 epoch each, keeps the top third, gives them 3 epochs, keeps the top third, and so on. This finds good configurations 10-50x faster than evaluating all configs for the full budget. (Dynamic learning-rate schedules for neural networks are covered in Phase 3 Lesson 9.)
 
 ### Cross-Validation Integration
 
@@ -222,132 +176,92 @@ print(f"Nested CV MSE: {-outer_scores.mean():.4f} +/- {outer_scores.std():.4f}")
 
 This is expensive (5 outer folds x 5 inner folds x 27 grid points = 675 model fits), but it gives you a trustworthy performance estimate. Use it when reporting final results in papers or when the stake of the decision is high.
 
-### Practical Tips
+### Tuning Playbook and Common Pitfalls
 
-**Start with the learning rate.** It is always the most important hyperparameter for gradient-based methods. A bad learning rate makes everything else irrelevant. Fix other hyperparameters at defaults and sweep learning rate first.
+1. **Start with defaults**, then run a coarse random search (20–50 trials) before narrowing to Bayesian optimization (50–100 trials).
+2. **Tune high-impact knobs first (Probst et al., 2019):**
+   - *High impact:* `learning_rate` and regularization (`alpha`, `C`, `lambda`) — always on a **log-uniform** scale — plus tree structure (`max_depth`, `max_features`, `min_samples_leaf` for Random Forests).
+   - *Medium impact:* subsampling (`subsample`, `colsample_bytree`) and `min_child_weight`.
+   - *Low impact:* `n_estimators` (set high and let **early stopping** stop) and random seed.
+3. **Avoid four classic traps:**
+   - *Preprocessing leakage:* always put scalers/imputers inside a `Pipeline` so each CV fold fits independently.
+   - *Validation overfitting:* thousands of trials overfit the validation set; use nested CV or a sealed test set.
+   - *Boundary hits:* if the winning value sits on the edge of your range, widen the range.
+   - *Isolated tuning:* tune interacting parameters (such as `learning_rate` and `n_estimators`) jointly.
 
-**Use log-uniform distributions for learning rate and regularization.** The difference between 0.001 and 0.01 matters as much as the difference between 0.1 and 1.0. Searching linearly wastes budget on the large end.
-
-**Use early stopping instead of tuning n_estimators.** For boosting and neural networks, set n_estimators or epochs high and let early stopping decide when to stop. This removes one hyperparameter from the search.
-
-**Budget allocation.** Spend 60% of your tuning budget on the top 2 most important hyperparameters. Spend the remaining 40% on everything else. The top 2 account for most of the performance variation.
-
-**Scale matters.** Never search batch size on a log scale (16, 32, 64 are fine). Always search learning rate on a log scale. Match the search distribution to how the hyperparameter affects the model.
-
-| Model Type | Top Hyperparameters | Recommended Search | Budget |
-|-----------|--------------------|--------------------|--------|
-| Random Forest | n_estimators, max_depth, min_samples_leaf | Random search, 50 trials | Low (fast training) |
-| Gradient Boosting | learning_rate, n_estimators, max_depth | Bayesian, 100 trials + early stopping | Medium |
-| Neural Network | learning_rate, weight_decay, batch_size | Bayesian or random, 100+ trials | High (slow training) |
-| SVM | C, gamma (RBF kernel) | Grid on log scale, 25-50 trials | Low (2 params) |
-| Lasso/Ridge | alpha | 1D search on log scale, 20 trials | Very low |
-| XGBoost | learning_rate, max_depth, subsample, colsample | Bayesian, 100-200 trials + early stopping | Medium |
-
-**When in doubt:** random search with 2x the number of hyperparameters as trials (e.g., 6 hyperparameters = 12+ trials minimum). You will be surprised how often random search with 50 trials beats carefully designed grid search.
-
-```figure
-k-fold-cv
-```
+| Model Type | Top Hyperparameters | Recommended Search |
+|-----------|--------------------|--------------------|
+| Random Forest | `max_depth`, `min_samples_leaf`, `max_features` | Random search, 50 trials |
+| Gradient Boosting / XGBoost | `learning_rate`, `max_depth`, `subsample`, `colsample` | Bayesian, 100 trials + early stopping |
+| SVM (RBF) | `C`, `gamma` | Log-scale grid or random, 25–50 trials |
+| Ridge / Lasso | `alpha` | 1D log-scale search, 20 trials |
 
 ## Build It
 
-### Step 1: Grid Search from Scratch
+The complete runnable implementations (including helper `sample_param` and `SimpleBayesianOptimizer._norm_cdf` / `_norm_pdf`) live in `code/tuning.py`. All three search strategies share the same `objective_fn(params) -> float` interface.
 
-The code in `code/tuning.py` implements grid search, random search, and a simple Bayesian optimizer from scratch.
+### Step 1: Grid Search and Random Search
 
 ```python
-def grid_search(model_fn, param_grid, X_train, y_train, X_val, y_val):
-    keys = list(param_grid.keys())
-    values = list(param_grid.values())
-    best_score = -float("inf")
-    best_params = None
-    n_evals = 0
+import itertools
+import numpy as np
 
+def grid_search(objective_fn, param_grid):
+    keys, values = list(param_grid.keys()), list(param_grid.values())
+    best_params, best_score, n_evals = None, -float("inf"), 0
     for combo in itertools.product(*values):
         params = dict(zip(keys, combo))
-        model = model_fn(**params)
-        model.fit(X_train, y_train)
-        score = evaluate(model, X_val, y_val)
+        score = objective_fn(params)
         n_evals += 1
-
         if score > best_score:
-            best_score = score
-            best_params = params
-
+            best_params, best_score = params, score
     return best_params, best_score, n_evals
-```
 
-### Step 2: Random Search from Scratch
-
-```python
-def random_search(model_fn, param_distributions, X_train, y_train,
-                  X_val, y_val, n_iter=50, seed=42):
+def random_search(objective_fn, param_distributions, n_iter=50, seed=42):
     rng = np.random.RandomState(seed)
-    best_score = -float("inf")
-    best_params = None
-
+    best_params, best_score = None, -float("inf")
     for _ in range(n_iter):
         params = {k: sample(v, rng) for k, v in param_distributions.items()}
-        model = model_fn(**params)
-        model.fit(X_train, y_train)
-        score = evaluate(model, X_val, y_val)
-
+        score = objective_fn(params)
         if score > best_score:
-            best_score = score
-            best_params = params
-
+            best_params, best_score = params, score
     return best_params, best_score, n_iter
 ```
 
-### Step 3: Bayesian Optimization (Simplified)
+### Step 2: Bayesian Optimization (GP Surrogate + Expected Improvement)
 
-The core idea: fit a Gaussian process to observed (hyperparameter, score) pairs, then use an acquisition function to decide where to look next.
+Fit a Gaussian process to observed `(params, score)` pairs, then pick the candidate that maximizes Expected Improvement (see `SimpleBayesianOptimizer` in `code/tuning.py` for the full runnable version with `_norm_cdf` / `_norm_pdf`):
 
 ```python
 class SimpleBayesianOptimizer:
     def __init__(self, search_space, n_initial=5):
-        self.search_space = search_space
-        self.n_initial = n_initial
-        self.X_observed = []
-        self.y_observed = []
+        self.search_space, self.n_initial = search_space, n_initial
+        self.X_observed, self.y_observed = [], []
 
     def _kernel(self, x1, x2, length_scale=1.0):
         dists = np.sum((x1[:, None, :] - x2[None, :, :]) ** 2, axis=2)
         return np.exp(-0.5 * dists / length_scale ** 2)
 
     def _fit_gp(self, X_new):
-        X_obs = np.array(self.X_observed)
-        y_obs = np.array(self.y_observed)
+        X_obs, y_obs = np.array(self.X_observed), np.array(self.y_observed)
         y_mean = y_obs.mean()
-        y_centered = y_obs - y_mean
-
         K = self._kernel(X_obs, X_obs) + 1e-4 * np.eye(len(X_obs))
         K_star = self._kernel(X_new, X_obs)
-
         L = np.linalg.cholesky(K)
-        alpha = np.linalg.solve(L.T, np.linalg.solve(L, y_centered))
+        alpha = np.linalg.solve(L.T, np.linalg.solve(L, y_obs - y_mean))
         mu = K_star @ alpha + y_mean
-
         v = np.linalg.solve(L, K_star.T)
-        var = 1.0 - np.sum(v ** 2, axis=0)
-        var = np.maximum(var, 1e-6)
-
+        var = np.maximum(1.0 - np.sum(v ** 2, axis=0), 1e-6)
         return mu, var
-
-    def _expected_improvement(self, mu, var, best_y):
-        sigma = np.sqrt(var)
-        z = (mu - best_y) / (sigma + 1e-10)
-        ei = sigma * (z * norm_cdf(z) + norm_pdf(z))
-        return ei
 
     def suggest(self):
         if len(self.X_observed) < self.n_initial:
             return sample_random(self.search_space)
-
         candidates = [sample_random(self.search_space) for _ in range(500)]
-        X_cand = np.array([to_vector(c) for c in candidates])
-        mu, var = self._fit_gp(X_cand)
-        ei = self._expected_improvement(mu, var, max(self.y_observed))
+        mu, var = self._fit_gp(np.array([to_vector(c) for c in candidates]))
+        sigma = np.sqrt(var)
+        z = (mu - max(self.y_observed)) / (sigma + 1e-10)
+        ei = sigma * (z * norm_cdf(z) + norm_pdf(z))
         return candidates[np.argmax(ei)]
 
     def observe(self, params, score):
@@ -355,68 +269,9 @@ class SimpleBayesianOptimizer:
         self.y_observed.append(score)
 ```
 
-The GP surrogate gives two things at each candidate point: a predicted score (mu) and an uncertainty (var). Expected Improvement balances these: it favors points where the model predicts high scores OR where uncertainty is high. Early on, most points have high uncertainty so the optimizer explores. Later, it focuses on the most promising region.
+### Step 3: Compare All Three on a Shared Budget
 
-### Step 4: Compare All Methods
-
-Run all three methods on the same synthetic objective and compare. This comparison uses a simplified wrapper that calls each optimizer with a direct objective function (no model training), so the API differs from the model-based implementations above:
-
-```python
-def synthetic_objective(params):
-    lr = params["learning_rate"]
-    depth = params["max_depth"]
-    return -(np.log10(lr) + 2) ** 2 - (depth - 4) ** 2 + 10
-
-param_grid = {
-    "learning_rate": [0.001, 0.01, 0.1, 1.0],
-    "max_depth": [2, 3, 4, 5, 6, 7, 8],
-}
-
-grid_best = None
-grid_score = -float("inf")
-grid_history = []
-for combo in itertools.product(*param_grid.values()):
-    params = dict(zip(param_grid.keys(), combo))
-    score = synthetic_objective(params)
-    grid_history.append((params, score))
-    if score > grid_score:
-        grid_score = score
-        grid_best = params
-
-param_dist = {
-    "learning_rate": ("log_float", 0.001, 1.0),
-    "max_depth": ("int", 2, 8),
-}
-
-rand_best = None
-rand_score = -float("inf")
-rand_history = []
-rng = np.random.RandomState(42)
-for _ in range(28):
-    params = {k: sample(v, rng) for k, v in param_dist.items()}
-    score = synthetic_objective(params)
-    rand_history.append((params, score))
-    if score > rand_score:
-        rand_score = score
-        rand_best = params
-
-optimizer = SimpleBayesianOptimizer(param_dist, n_initial=5)
-bayes_history = []
-for _ in range(28):
-    params = optimizer.suggest()
-    score = synthetic_objective(params)
-    optimizer.observe(params, score)
-    bayes_history.append((params, score))
-bayes_score = max(s for _, s in bayes_history)
-
-print(f"{'Method':<20} {'Best Score':>12} {'Evaluations':>12}")
-print("-" * 50)
-print(f"{'Grid Search':<20} {grid_score:>12.4f} {len(grid_history):>12}")
-print(f"{'Random Search':<20} {rand_score:>12.4f} {len(rand_history):>12}")
-print(f"{'Bayesian Opt':<20} {bayes_score:>12.4f} {len(bayes_history):>12}")
-```
-
-With the same budget, Bayesian optimization usually finds the best score fastest because it does not waste evaluations in clearly bad regions. Random search covers more ground than grid search. Grid search only wins when you have very few hyperparameters and can afford to be exhaustive.
+Run `python code/tuning.py` to compare all three strategies under the exact same 28-evaluation budget on a 2D objective with optimal `learning_rate=0.01`, `max_depth=4`. Bayesian optimization concentrates evaluations near the peak instead of wasting trials on bad regions.
 
 ## Use It
 
@@ -456,37 +311,36 @@ Key Optuna features:
 
 ### Optuna with Pruning
 
-Pruning stops unpromising trials early, saving massive compute. Here is the pattern:
+Pruning only works when you report intermediate metrics across training steps (such as boosting stages or epochs) so `MedianPruner` can stop weak trials early:
 
 ```python
 import optuna
-from sklearn.model_selection import cross_val_score
+from sklearn.ensemble import GradientBoostingRegressor
+from sklearn.metrics import mean_squared_error
 
 def objective(trial):
-    params = {
-        "learning_rate": trial.suggest_float("lr", 1e-4, 0.5, log=True),
-        "max_depth": trial.suggest_int("max_depth", 2, 10),
-        "n_estimators": trial.suggest_int("n_estimators", 50, 500),
-        "subsample": trial.suggest_float("subsample", 0.5, 1.0),
-    }
+    model = GradientBoostingRegressor(
+        learning_rate=trial.suggest_float("lr", 1e-4, 0.5, log=True),
+        max_depth=trial.suggest_int("max_depth", 2, 10),
+        subsample=trial.suggest_float("subsample", 0.5, 1.0),
+        warm_start=True,
+        random_state=42,
+    )
+    for step in range(1, 21):
+        model.set_params(n_estimators=step * 25)
+        model.fit(X_train, y_train)
+        val_mse = mean_squared_error(y_val, model.predict(X_val))
+        trial.report(val_mse, step=step)
+        if trial.should_prune():
+            raise optuna.TrialPruned()
+    return val_mse
 
-    model = GradientBoostingRegressor(**params)
-    scores = cross_val_score(model, X_train, y_train, cv=3,
-                             scoring="neg_mean_squared_error")
-    mean_score = -scores.mean()
-
-    trial.report(mean_score, step=0)
-    if trial.should_prune():
-        raise optuna.TrialPruned()
-
-    return mean_score
-
-pruner = optuna.pruners.MedianPruner(n_startup_trials=10, n_warmup_steps=5)
+pruner = optuna.pruners.MedianPruner(n_startup_trials=10, n_warmup_steps=4)
 study = optuna.create_study(direction="minimize", pruner=pruner)
 study.optimize(objective, n_trials=200)
 ```
 
-The `MedianPruner` stops a trial if its intermediate value is worse than the median of all completed trials at the same step. Pruning requires calling `trial.report()` to report intermediate metrics and `trial.should_prune()` to check whether the trial should be stopped. The `n_startup_trials=10` ensures at least 10 trials complete fully before pruning kicks in. This typically saves 40-60% of total compute.
+Every 25 trees, `trial.report()` logs the current validation MSE. After `n_warmup_steps=4` (100 trees), any trial worse than the median of completed trials is pruned immediately, saving 40–60% of total compute.
 
 ### sklearn's Built-in Tuners
 
@@ -518,17 +372,11 @@ print(f"Best CV MSE: {-search.best_score_:.4f}")
 
 Use `loguniform` from scipy for learning rate and regularization. Use `randint` for integer hyperparameters. The `n_jobs=-1` flag parallelizes across all CPU cores.
 
-### Common Mistakes in Hyperparameter Tuning
+## Ship It
 
-**Data leakage through preprocessing.** If you fit a scaler on the full dataset before cross-validation, information from the validation fold leaks into training. Always put preprocessing inside a `Pipeline` so it is fit only on the training fold.
-
-**Overfitting to the validation set.** Running thousands of trials effectively trains on the validation set. Use nested cross-validation for final performance estimates, or hold out a separate test set that you never touch during tuning.
-
-**Searching too narrow a range.** If your best value is at the boundary of your search space, you have not searched widely enough. The optimal value might be outside your range. Always check if the best parameters are at the edges.
-
-**Ignoring interaction effects.** Learning rate and number of estimators interact strongly in boosting. A low learning rate needs more estimators. Tuning them independently gives worse results than tuning them together.
-
-**Not using early stopping for iterative models.** For gradient boosting and neural networks, set n_estimators or epochs to a high value and use early stopping. This is strictly better than tuning the number of iterations as a hyperparameter.
+This lesson produces:
+- `outputs/prompt-tuning-strategy.md` - a prompt that designs a hyperparameter search space, budget, and CV protocol for a given model and dataset
+- `code/tuning.py` - from-scratch grid search, random search, and Gaussian-process Bayesian optimization
 
 ## Exercises
 
@@ -536,7 +384,7 @@ Use `loguniform` from scipy for learning rate and regularization. Use `randint` 
 
 2. Implement Hyperband from scratch. Start with 81 configurations, each trained for 1 epoch. Keep the top 1/3 at each round and triple their budget. Compare total compute (sum of all epochs across all configs) to running 81 configs for the full budget.
 
-3. Add a learning rate scheduler (cosine annealing) to the gradient boosting implementation from Lesson 11. Does it help compared to a fixed learning rate?
+3. Add a cosine-annealing learning rate schedule ($\text{lr}_t = \text{lr}_0 \cdot \frac{1}{2}(1 + \cos(\pi t / T))$; see [Phase 03, Lesson 09](../../../03-deep-learning-core/09-learning-rate-schedules/docs/en.md) for a full treatment) to the gradient boosting implementation from [Lesson 11](../../11-ensemble-methods/docs/en.md). Does it help compared to a fixed learning rate?
 
 4. Use Optuna to tune a RandomForestClassifier on a real dataset (e.g., sklearn's breast cancer dataset). Use `optuna.visualization.plot_param_importances(study)` to see which hyperparameters matter most. Does it match the importance ranking from this lesson?
 
