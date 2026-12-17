@@ -408,16 +408,15 @@ if __name__ == "__main__":
     print("\n=== Regression Metrics ===")
     X_reg, y_reg = make_regression_data(200)
 
-    col0 = [x[0] for x in X_reg]
-    col1 = [x[1] for x in X_reg]
-    col0_s, m0, s0 = standardize(col0)
-    col1_s, m1, s1 = standardize(col1)
-    X_reg_scaled = [[col0_s[i], col1_s[i]] for i in range(len(X_reg))]
+    X_tr_r, y_tr_r, X_v_r, y_v_r, X_te_r, y_te_r = train_val_test_split(X_reg, y_reg)
+    col0_tr, m0, s0 = standardize([x[0] for x in X_tr_r])
+    col1_tr, m1, s1 = standardize([x[1] for x in X_tr_r])
+    X_tr_r_scaled = [[col0_tr[i], col1_tr[i]] for i in range(len(X_tr_r))]
+    X_te_r_scaled = [[(x[0] - m0) / s0, (x[1] - m1) / s1] for x in X_te_r]
 
-    X_tr_r, y_tr_r, X_v_r, y_v_r, X_te_r, y_te_r = train_val_test_split(X_reg_scaled, y_reg)
     reg_model = SimpleLinearRegression(lr=0.01, epochs=500)
-    reg_model.fit(X_tr_r, y_tr_r)
-    y_pred_r = [reg_model.predict(x) for x in X_te_r]
+    reg_model.fit(X_tr_r_scaled, y_tr_r)
+    y_pred_r = [reg_model.predict(x) for x in X_te_r_scaled]
 
     print(f"  MSE:       {mse(y_te_r, y_pred_r):.4f}")
     print(f"  RMSE:      {rmse(y_te_r, y_pred_r):.4f}")

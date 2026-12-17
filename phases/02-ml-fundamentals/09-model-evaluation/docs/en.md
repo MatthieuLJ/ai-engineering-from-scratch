@@ -3,7 +3,7 @@
 > A model is only as good as the way you measure it.
 
 **Type:** Build
-**Languages:** Python
+**Languages:** Python, Julia
 **Prerequisites:** Phase 1 (Probability & Distributions, Statistics for ML), Phase 2 Lessons 1-8
 **Time:** ~90 minutes
 
@@ -89,22 +89,22 @@ $K=5$ or $K=10$ are standard choices. Every data point gets used for validation 
 
 **Stratified K-fold**: preserves the class distribution in each fold. If your dataset is 70% class A and 30% class B, each fold will have roughly the same ratio. This is important for imbalanced datasets where a random split might put all minority samples in one fold.
 
+```figure
+k-fold-cv
+```
+
 ### Classification Metrics
 
-**Confusion matrix**: the foundation. For binary classification:
+In Lesson 3 you built the confusion matrix, precision, recall, and F1 score. Here we add **AUC-ROC** (Area Under the Receiver Operating Characteristic curve) so you can evaluate ranking quality across *all* thresholds at once:
 
-|  | Predicted Positive | Predicted Negative |
-|--|---|---|
-| Actually Positive | True Positive (TP) | False Negative (FN) |
-| Actually Negative | False Positive (FP) | True Negative (TN) |
+- **Precision** $= TP / (TP + FP)$, **Recall (TPR)** $= TP / (TP + FN)$, **FPR** $= FP / (FP + TN)$, **F1** $= 2PR / (P + R)$.
+- **AUC-ROC** plots TPR against FPR as the threshold sweeps from 1 down to 0. Equivalently, AUC-ROC is the probability that the model scores a random positive higher than a random negative (`0.5` = random, `1.0` = perfect).
 
-From this matrix, all other metrics follow:
+Trace a 4-point ranking to see AUC-ROC by hand. Suppose two positives score `[0.9, 0.4]` and two negatives score `[0.6, 0.2]`:
+- Out of `2 × 2 = 4` positive-negative pairs, the model ranks `(0.9 > 0.6)`, `(0.9 > 0.2)`, and `(0.4 > 0.2)` correctly, and gets `(0.4 < 0.6)` wrong.
+- Three of four pairs are ordered correctly, so **AUC-ROC = `3 / 4 = 0.75`**.
 
-- **Accuracy** = $(TP + TN) / (TP + TN + FP + FN)$. Fraction of correct predictions. Misleading when classes are imbalanced.
-- **Precision** = $TP / (TP + FP)$. Of all things predicted positive, how many actually were? Use when false positives are costly (e.g., spam filter marking real email as spam).
-- **Recall** (sensitivity) = $TP / (TP + FN)$. Of all actual positives, how many did we catch? Use when false negatives are costly (e.g., cancer screening missing a tumor).
-- **F1 score** = $2 \cdot \text{precision} \cdot \text{recall} / (\text{precision} + \text{recall})$. Harmonic mean of precision and recall. Balances both when neither clearly dominates.
-- **AUC-ROC**: Area Under the Receiver Operating Characteristic curve. Plots true positive rate vs false positive rate at various classification thresholds. AUC = 0.5 means random guessing, AUC = 1.0 means perfect separation. Threshold-independent: it measures how well the model ranks positives above negatives, regardless of the cutoff you pick.
+For extreme class imbalance (e.g., 1% fraud), AUC-ROC can still look optimistic because TN is huge; Lesson 17 introduces AUPRC and MCC for those cases.
 
 ### Regression Metrics
 
@@ -113,22 +113,9 @@ From this matrix, all other metrics follow:
 - **MAE** (Mean Absolute Error) = $\text{mean}(\lvert y_{\text{true}} - y_{\text{pred}} \rvert)$. Treats all errors linearly. More robust to outliers than MSE.
 - **R-squared** = $1 - SS_{\text{res}} / SS_{\text{tot}}$, where $SS_{\text{res}} = \sum (y_{\text{true}} - y_{\text{pred}})^2$ and $SS_{\text{tot}} = \sum (y_{\text{true}} - y_{\text{mean}})^2$. Fraction of variance explained by the model. $R^2 = 1.0$ is perfect. $R^2 = 0.0$ means the model is no better than always predicting the mean. $R^2$ can be negative if the model is worse than the mean.
 
-### Learning Curves
+### Learning & Validation Curves (Preview)
 
-Plot training and validation scores as a function of training set size:
-
-- **High bias (underfitting)**: both curves converge to a low score. Adding more data will not help. You need a more complex model.
-- **High variance (overfitting)**: training score is high but validation score is much lower. The gap between them is large. Adding more data should help.
-
-### Validation Curves
-
-Plot training and validation scores as a function of a hyperparameter:
-
-- At low complexity: both scores are low (underfitting)
-- At the right complexity: both scores are high and close together
-- At high complexity: training score stays high but validation score drops (overfitting)
-
-The optimal hyperparameter value is where the validation score peaks.
+Plotting training and validation scores against training-set size (**learning curves**) or hyperparameter complexity (**validation curves**) reveals whether a model suffers from high bias (both curves stuck low) or high variance (large train-validation gap). Lesson 10 covers these diagnostic curves and the bias-variance decomposition in full.
 
 ### Common Evaluation Mistakes
 
@@ -148,486 +135,89 @@ precision-recall-threshold
 
 ## Build It
 
-### Step 1: Train/validation/test split
+The complete runnable harness (including train/val/test splitting, K-fold CV, learning curves, and a paired t-test model comparison) lives in `code/evaluation.py` and the Julia port `code/main.jl`. Below are the three core mechanisms.
+
+### Step 1: Stratified K-Fold Split
+
+Group indices by class label before slicing into $k$ folds so every fold preserves the original class ratio:
 
 ```python
 import random
-import math
-
-
-def train_val_test_split(X, y, train_ratio=0.6, val_ratio=0.2, seed=42):
-    random.seed(seed)
-    n = len(X)
-    indices = list(range(n))
-    random.shuffle(indices)
-
-    train_end = int(n * train_ratio)
-    val_end = int(n * (train_ratio + val_ratio))
-
-    train_idx = indices[:train_end]
-    val_idx = indices[train_end:val_end]
-    test_idx = indices[val_end:]
-
-    X_train = [X[i] for i in train_idx]
-    y_train = [y[i] for i in train_idx]
-    X_val = [X[i] for i in val_idx]
-    y_val = [y[i] for i in val_idx]
-    X_test = [X[i] for i in test_idx]
-    y_test = [y[i] for i in test_idx]
-
-    return X_train, y_train, X_val, y_val, X_test, y_test
-```
-
-### Step 2: K-fold and stratified K-fold cross-validation
-
-```python
-def kfold_split(n, k=5, seed=42):
-    random.seed(seed)
-    indices = list(range(n))
-    random.shuffle(indices)
-
-    fold_size = n // k
-    folds = []
-
-    for i in range(k):
-        start = i * fold_size
-        end = start + fold_size if i < k - 1 else n
-        val_idx = indices[start:end]
-        train_idx = indices[:start] + indices[end:]
-        folds.append((train_idx, val_idx))
-
-    return folds
-
 
 def stratified_kfold_split(y, k=5, seed=42):
     random.seed(seed)
-
     class_indices = {}
     for i, label in enumerate(y):
         class_indices.setdefault(label, []).append(i)
-
-    for label in class_indices:
-        random.shuffle(class_indices[label])
+    for indices in class_indices.values():
+        random.shuffle(indices)
 
     folds = [{"train": [], "val": []} for _ in range(k)]
-
-    for label, indices in class_indices.items():
-        fold_size = len(indices) // k
+    for indices in class_indices.values():
+        size = len(indices) // k
         for i in range(k):
-            start = i * fold_size
-            end = start + fold_size if i < k - 1 else len(indices)
-            val_part = indices[start:end]
-            train_part = indices[:start] + indices[end:]
-            folds[i]["val"].extend(val_part)
-            folds[i]["train"].extend(train_part)
-
+            start, end = i * size, (i + 1) * size if i < k - 1 else len(indices)
+            folds[i]["val"].extend(indices[start:end])
+            folds[i]["train"].extend(indices[:start] + indices[end:])
     return [(f["train"], f["val"]) for f in folds]
-
-
-def cross_validate(X, y, model_fn, k=5, metric_fn=None, stratified=False):
-    n = len(X)
-
-    if stratified:
-        folds = stratified_kfold_split(y, k)
-    else:
-        folds = kfold_split(n, k)
-
-    scores = []
-    for train_idx, val_idx in folds:
-        X_train = [X[i] for i in train_idx]
-        y_train = [y[i] for i in train_idx]
-        X_val = [X[i] for i in val_idx]
-        y_val = [y[i] for i in val_idx]
-
-        model = model_fn()
-        model.fit(X_train, y_train)
-        predictions = [model.predict(x) for x in X_val]
-
-        if metric_fn:
-            score = metric_fn(y_val, predictions)
-        else:
-            score = sum(1 for yt, yp in zip(y_val, predictions) if yt == yp) / len(y_val)
-        scores.append(score)
-
-    return scores
 ```
 
-### Step 3: Confusion matrix and classification metrics
+### Step 2: ROC Curve and Trapezoidal AUC
+
+Sweep every unique score as a threshold, record `(FPR, TPR)`, and integrate with the trapezoidal rule:
 
 ```python
-def confusion_matrix(y_true, y_pred):
-    tp = sum(1 for yt, yp in zip(y_true, y_pred) if yt == 1 and yp == 1)
-    tn = sum(1 for yt, yp in zip(y_true, y_pred) if yt == 0 and yp == 0)
-    fp = sum(1 for yt, yp in zip(y_true, y_pred) if yt == 0 and yp == 1)
-    fn = sum(1 for yt, yp in zip(y_true, y_pred) if yt == 1 and yp == 0)
-    return tp, tn, fp, fn
-
-
-def accuracy(y_true, y_pred):
-    tp, tn, fp, fn = confusion_matrix(y_true, y_pred)
-    total = tp + tn + fp + fn
-    return (tp + tn) / total if total > 0 else 0.0
-
-
-def precision(y_true, y_pred):
-    tp, tn, fp, fn = confusion_matrix(y_true, y_pred)
-    return tp / (tp + fp) if (tp + fp) > 0 else 0.0
-
-
-def recall(y_true, y_pred):
-    tp, tn, fp, fn = confusion_matrix(y_true, y_pred)
-    return tp / (tp + fn) if (tp + fn) > 0 else 0.0
-
-
-def f1_score(y_true, y_pred):
-    p = precision(y_true, y_pred)
-    r = recall(y_true, y_pred)
-    return 2 * p * r / (p + r) if (p + r) > 0 else 0.0
-
-
-def roc_curve(y_true, y_scores):
-    thresholds = sorted(set(y_scores), reverse=True)
-    tpr_list = []
-    fpr_list = []
-
-    total_positives = sum(y_true)
-    total_negatives = len(y_true) - total_positives
-
-    for threshold in thresholds:
-        y_pred = [1 if s >= threshold else 0 for s in y_scores]
-        tp = sum(1 for yt, yp in zip(y_true, y_pred) if yt == 1 and yp == 1)
-        fp = sum(1 for yt, yp in zip(y_true, y_pred) if yt == 0 and yp == 1)
-
-        tpr = tp / total_positives if total_positives > 0 else 0.0
-        fpr = fp / total_negatives if total_negatives > 0 else 0.0
-
-        tpr_list.append(tpr)
-        fpr_list.append(fpr)
-
-    return fpr_list, tpr_list, thresholds
-
-
 def auc_roc(y_true, y_scores):
-    fpr_list, tpr_list, _ = roc_curve(y_true, y_scores)
-
-    pairs = sorted(zip(fpr_list, tpr_list))
-    fpr_sorted = [p[0] for p in pairs]
-    tpr_sorted = [p[1] for p in pairs]
-
-    area = 0.0
-    for i in range(1, len(fpr_sorted)):
-        width = fpr_sorted[i] - fpr_sorted[i - 1]
-        height = (tpr_sorted[i] + tpr_sorted[i - 1]) / 2
-        area += width * height
-
-    return area
+    pos, neg = sum(y_true), len(y_true) - sum(y_true)
+    points = []
+    for t in sorted(set(y_scores), reverse=True):
+        tp = sum(1 for yt, s in zip(y_true, y_scores) if yt == 1 and s >= t)
+        fp = sum(1 for yt, s in zip(y_true, y_scores) if yt == 0 and s >= t)
+        points.append((fp / neg if neg else 0.0, tp / pos if pos else 0.0))
+    points.sort()
+    return sum(
+        (points[i][0] - points[i - 1][0]) * (points[i][1] + points[i - 1][1]) / 2
+        for i in range(1, len(points))
+    )
 ```
 
-### Step 4: Regression metrics
+### Step 3: Regression Metrics (`RMSE`, `MAE`, `R²`)
 
 ```python
-def mse(y_true, y_pred):
-    n = len(y_true)
-    return sum((yt - yp) ** 2 for yt, yp in zip(y_true, y_pred)) / n
-
+import math
 
 def rmse(y_true, y_pred):
-    return math.sqrt(mse(y_true, y_pred))
-
-
-def mae(y_true, y_pred):
-    n = len(y_true)
-    return sum(abs(yt - yp) for yt, yp in zip(y_true, y_pred)) / n
-
+    return math.sqrt(sum((yt - yp) ** 2 for yt, yp in zip(y_true, y_pred)) / len(y_true))
 
 def r_squared(y_true, y_pred):
     mean_y = sum(y_true) / len(y_true)
     ss_res = sum((yt - yp) ** 2 for yt, yp in zip(y_true, y_pred))
     ss_tot = sum((yt - mean_y) ** 2 for yt in y_true)
-    if ss_tot == 0:
-        return 0.0
-    return 1.0 - ss_res / ss_tot
+    return 1.0 - ss_res / ss_tot if ss_tot else 0.0
 ```
 
-### Step 5: Learning curves
+### Expected Output
 
-```python
-def learning_curve(X, y, model_fn, metric_fn, train_sizes=None, val_ratio=0.2, seed=42):
-    random.seed(seed)
-    n = len(X)
-    indices = list(range(n))
-    random.shuffle(indices)
+Run `python code/evaluation.py` (note that feature standardization is fit on `X_train` only, *after* splitting, to avoid leakage):
 
-    val_size = int(n * val_ratio)
-    val_idx = indices[:val_size]
-    pool_idx = indices[val_size:]
+```text
+=== Classification Metrics (60 test samples) ===
+  Accuracy: 0.8167 | Precision: 0.8889 | Recall: 0.7500 | F1: 0.8136 | AUC-ROC: 0.9408
 
-    X_val = [X[i] for i in val_idx]
-    y_val = [y[i] for i in val_idx]
+=== K-Fold vs Stratified K-Fold (K=5) ===
+  K-Fold mean:            0.8733 (+/- 0.0359)
+  Stratified K-Fold mean: 0.8762 (+/- 0.0610)
 
-    if train_sizes is None:
-        train_sizes = [int(len(pool_idx) * r) for r in [0.1, 0.2, 0.4, 0.6, 0.8, 1.0]]
+=== Imbalanced Data (4.3% positive) ===
+  Always-negative baseline: Accuracy 0.9567 | Precision 0.0000 | Recall 0.0000 | F1 0.0000
+  Trained logistic model:   Accuracy 0.9833 | Precision 0.7500 | Recall 1.0000 | F1 0.8571
 
-    train_scores = []
-    val_scores = []
-
-    for size in train_sizes:
-        subset = pool_idx[:size]
-        X_train = [X[i] for i in subset]
-        y_train = [y[i] for i in subset]
-
-        model = model_fn()
-        model.fit(X_train, y_train)
-
-        train_pred = [model.predict(x) for x in X_train]
-        val_pred = [model.predict(x) for x in X_val]
-
-        train_scores.append(metric_fn(y_train, train_pred))
-        val_scores.append(metric_fn(y_val, val_pred))
-
-    return train_sizes, train_scores, val_scores
+=== Regression Metrics (leak-free scaling) ===
+  Model:         RMSE 2.2074 | MAE 1.8824 | R-squared  0.9567
+  Mean baseline: MSE 112.6230             | R-squared -0.0013
 ```
 
-### Step 6: A simple classifier for testing, plus the full demo
-
-```python
-class SimpleLogistic:
-    def __init__(self, lr=0.1, epochs=100):
-        self.lr = lr
-        self.epochs = epochs
-        self.weights = None
-        self.bias = 0.0
-
-    def sigmoid(self, z):
-        z = max(-500, min(500, z))
-        return 1.0 / (1.0 + math.exp(-z))
-
-    def fit(self, X, y):
-        n_features = len(X[0])
-        self.weights = [0.0] * n_features
-        self.bias = 0.0
-
-        for _ in range(self.epochs):
-            for xi, yi in zip(X, y):
-                z = sum(w * x for w, x in zip(self.weights, xi)) + self.bias
-                pred = self.sigmoid(z)
-                error = yi - pred
-                for j in range(n_features):
-                    self.weights[j] += self.lr * error * xi[j]
-                self.bias += self.lr * error
-
-    def predict_proba(self, x):
-        z = sum(w * xi for w, xi in zip(self.weights, x)) + self.bias
-        return self.sigmoid(z)
-
-    def predict(self, x):
-        return 1 if self.predict_proba(x) >= 0.5 else 0
-
-
-class SimpleLinearRegression:
-    def __init__(self, lr=0.001, epochs=200):
-        self.lr = lr
-        self.epochs = epochs
-        self.weights = None
-        self.bias = 0.0
-
-    def fit(self, X, y):
-        n_features = len(X[0])
-        self.weights = [0.0] * n_features
-        self.bias = 0.0
-        n = len(X)
-
-        for _ in range(self.epochs):
-            for xi, yi in zip(X, y):
-                pred = sum(w * x for w, x in zip(self.weights, xi)) + self.bias
-                error = yi - pred
-                for j in range(n_features):
-                    self.weights[j] += self.lr * error * xi[j] / n
-                self.bias += self.lr * error / n
-
-    def predict(self, x):
-        return sum(w * xi for w, xi in zip(self.weights, x)) + self.bias
-
-
-def standardize(values):
-    n = len(values)
-    mean = sum(values) / n
-    var = sum((v - mean) ** 2 for v in values) / n
-    std = math.sqrt(var) if var > 0 else 1.0
-    return [(v - mean) / std for v in values], mean, std
-
-
-def make_classification_data(n=300, seed=42):
-    random.seed(seed)
-    X = []
-    y = []
-    for _ in range(n):
-        x1 = random.gauss(0, 1)
-        x2 = random.gauss(0, 1)
-        label = 1 if (x1 + x2 + random.gauss(0, 0.5)) > 0 else 0
-        X.append([x1, x2])
-        y.append(label)
-    return X, y
-
-
-def make_regression_data(n=200, seed=42):
-    random.seed(seed)
-    X = []
-    y = []
-    for _ in range(n):
-        x1 = random.uniform(0, 10)
-        x2 = random.uniform(0, 5)
-        target = 3 * x1 + 2 * x2 + random.gauss(0, 2)
-        X.append([x1, x2])
-        y.append(target)
-    return X, y
-
-
-def make_imbalanced_data(n=300, minority_ratio=0.05, seed=42):
-    random.seed(seed)
-    X = []
-    y = []
-    for _ in range(n):
-        if random.random() < minority_ratio:
-            x1 = random.gauss(3, 0.5)
-            x2 = random.gauss(3, 0.5)
-            label = 1
-        else:
-            x1 = random.gauss(0, 1)
-            x2 = random.gauss(0, 1)
-            label = 0
-        X.append([x1, x2])
-        y.append(label)
-    return X, y
-
-
-if __name__ == "__main__":
-    X_clf, y_clf = make_classification_data(300)
-
-    print("=== Train/Validation/Test Split ===")
-    X_train, y_train, X_val, y_val, X_test, y_test = train_val_test_split(X_clf, y_clf)
-    print(f"  Train: {len(X_train)}, Val: {len(X_val)}, Test: {len(X_test)}")
-    print(f"  Train class distribution: {sum(y_train)}/{len(y_train)} positive")
-    print(f"  Val class distribution: {sum(y_val)}/{len(y_val)} positive")
-
-    model = SimpleLogistic(lr=0.1, epochs=200)
-    model.fit(X_train, y_train)
-
-    print("\n=== Classification Metrics ===")
-    y_pred = [model.predict(x) for x in X_test]
-    tp, tn, fp, fn = confusion_matrix(y_test, y_pred)
-    print(f"  Confusion matrix: TP={tp}, TN={tn}, FP={fp}, FN={fn}")
-    print(f"  Accuracy:  {accuracy(y_test, y_pred):.4f}")
-    print(f"  Precision: {precision(y_test, y_pred):.4f}")
-    print(f"  Recall:    {recall(y_test, y_pred):.4f}")
-    print(f"  F1 Score:  {f1_score(y_test, y_pred):.4f}")
-
-    y_scores = [model.predict_proba(x) for x in X_test]
-    auc = auc_roc(y_test, y_scores)
-    print(f"  AUC-ROC:   {auc:.4f}")
-
-    print("\n=== K-Fold Cross-Validation (K=5) ===")
-    cv_scores = cross_validate(
-        X_clf, y_clf,
-        model_fn=lambda: SimpleLogistic(lr=0.1, epochs=200),
-        k=5,
-        metric_fn=accuracy,
-    )
-    mean_cv = sum(cv_scores) / len(cv_scores)
-    std_cv = math.sqrt(sum((s - mean_cv) ** 2 for s in cv_scores) / len(cv_scores))
-    print(f"  Fold scores: {[round(s, 4) for s in cv_scores]}")
-    print(f"  Mean: {mean_cv:.4f} (+/- {std_cv:.4f})")
-
-    print("\n=== Stratified K-Fold Cross-Validation (K=5) ===")
-    strat_scores = cross_validate(
-        X_clf, y_clf,
-        model_fn=lambda: SimpleLogistic(lr=0.1, epochs=200),
-        k=5,
-        metric_fn=accuracy,
-        stratified=True,
-    )
-    strat_mean = sum(strat_scores) / len(strat_scores)
-    strat_std = math.sqrt(sum((s - strat_mean) ** 2 for s in strat_scores) / len(strat_scores))
-    print(f"  Fold scores: {[round(s, 4) for s in strat_scores]}")
-    print(f"  Mean: {strat_mean:.4f} (+/- {strat_std:.4f})")
-
-    print("\n=== Imbalanced Data: Why Accuracy Lies ===")
-    X_imb, y_imb = make_imbalanced_data(300, minority_ratio=0.05)
-    positives = sum(y_imb)
-    print(f"  Class distribution: {positives} positive, {len(y_imb) - positives} negative ({positives/len(y_imb)*100:.1f}% positive)")
-
-    always_negative = [0] * len(y_imb)
-    print(f"  Always-negative baseline:")
-    print(f"    Accuracy:  {accuracy(y_imb, always_negative):.4f}")
-    print(f"    Precision: {precision(y_imb, always_negative):.4f}")
-    print(f"    Recall:    {recall(y_imb, always_negative):.4f}")
-    print(f"    F1 Score:  {f1_score(y_imb, always_negative):.4f}")
-
-    X_tr_i, y_tr_i, X_v_i, y_v_i, X_te_i, y_te_i = train_val_test_split(X_imb, y_imb)
-    model_imb = SimpleLogistic(lr=0.5, epochs=500)
-    model_imb.fit(X_tr_i, y_tr_i)
-    y_pred_imb = [model_imb.predict(x) for x in X_te_i]
-    print(f"\n  Trained model on imbalanced data:")
-    print(f"    Accuracy:  {accuracy(y_te_i, y_pred_imb):.4f}")
-    print(f"    Precision: {precision(y_te_i, y_pred_imb):.4f}")
-    print(f"    Recall:    {recall(y_te_i, y_pred_imb):.4f}")
-    print(f"    F1 Score:  {f1_score(y_te_i, y_pred_imb):.4f}")
-
-    print("\n=== Regression Metrics ===")
-    X_reg, y_reg = make_regression_data(200)
-
-    col0 = [x[0] for x in X_reg]
-    col1 = [x[1] for x in X_reg]
-    col0_s, m0, s0 = standardize(col0)
-    col1_s, m1, s1 = standardize(col1)
-    X_reg_scaled = [[col0_s[i], col1_s[i]] for i in range(len(X_reg))]
-
-    X_tr_r, y_tr_r, X_v_r, y_v_r, X_te_r, y_te_r = train_val_test_split(X_reg_scaled, y_reg)
-    reg_model = SimpleLinearRegression(lr=0.01, epochs=500)
-    reg_model.fit(X_tr_r, y_tr_r)
-    y_pred_r = [reg_model.predict(x) for x in X_te_r]
-
-    print(f"  MSE:       {mse(y_te_r, y_pred_r):.4f}")
-    print(f"  RMSE:      {rmse(y_te_r, y_pred_r):.4f}")
-    print(f"  MAE:       {mae(y_te_r, y_pred_r):.4f}")
-    print(f"  R-squared: {r_squared(y_te_r, y_pred_r):.4f}")
-
-    mean_baseline = [sum(y_tr_r) / len(y_tr_r)] * len(y_te_r)
-    print(f"\n  Mean baseline:")
-    print(f"    MSE:       {mse(y_te_r, mean_baseline):.4f}")
-    print(f"    R-squared: {r_squared(y_te_r, mean_baseline):.4f}")
-
-    print("\n=== Learning Curve ===")
-    sizes, train_sc, val_sc = learning_curve(
-        X_clf, y_clf,
-        model_fn=lambda: SimpleLogistic(lr=0.1, epochs=200),
-        metric_fn=accuracy,
-    )
-    print(f"  {'Size':>6} {'Train':>8} {'Val':>8}")
-    for s, tr, va in zip(sizes, train_sc, val_sc):
-        print(f"  {s:>6} {tr:>8.4f} {va:>8.4f}")
-
-    print("\n=== Statistical Model Comparison ===")
-    model_a_scores = cross_validate(
-        X_clf, y_clf,
-        model_fn=lambda: SimpleLogistic(lr=0.1, epochs=100),
-        k=5, metric_fn=accuracy,
-    )
-    model_b_scores = cross_validate(
-        X_clf, y_clf,
-        model_fn=lambda: SimpleLogistic(lr=0.1, epochs=500),
-        k=5, metric_fn=accuracy,
-    )
-    diffs = [a - b for a, b in zip(model_a_scores, model_b_scores)]
-    mean_diff = sum(diffs) / len(diffs)
-    std_diff = math.sqrt(sum((d - mean_diff) ** 2 for d in diffs) / len(diffs))
-    t_stat = mean_diff / (std_diff / math.sqrt(len(diffs))) if std_diff > 0 else 0.0
-    print(f"  Model A (100 epochs) mean: {sum(model_a_scores)/len(model_a_scores):.4f}")
-    print(f"  Model B (500 epochs) mean: {sum(model_b_scores)/len(model_b_scores):.4f}")
-    print(f"  Mean difference: {mean_diff:.4f}")
-    print(f"  Paired t-statistic: {t_stat:.4f}")
-    print(f"  (|t| > 2.78 for significance at p<0.05 with df=4)")
-```
+Notice the mean baseline achieves `R² = -0.0013` (slightly negative because the training mean differs slightly from the test mean), confirming how $R^2 < 0$ happens in practice.
 
 ## Use It
 
@@ -651,6 +241,8 @@ The from-scratch versions show exactly what cross-validation does (no magic, jus
 
 This lesson produces:
 - `outputs/skill-evaluation.md` - a skill covering evaluation strategy for classification and regression models
+- `code/evaluation.py` - from-scratch splitting, CV, ROC-AUC, regression metrics, and learning curves
+- `code/main.jl` - Julia port of the from-scratch evaluation harness
 
 ## Exercises
 
