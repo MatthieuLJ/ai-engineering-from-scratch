@@ -70,182 +70,23 @@ X_train_scaled = scaler.fit_transform(X_train)
 X_test_scaled = scaler.transform(X_test)
 ```
 
-With a pipeline, you do not need to think about this. The pipeline handles it automatically.
+With a pipeline, you do not need to think about this. Calling `pipe.fit(X_train, y_train)` calls `fit_transform` on every transformer and `fit` on the final model; calling `pipe.predict(X_test)` calls `transform` only, using the saved training statistics.
 
-### sklearn Pipeline
+### Handling Mixed Column Types
 
-sklearn's `Pipeline` chains transformers and an estimator. It exposes `.fit()`, `.predict()`, and `.score()` that apply all steps in order.
+Real tables mix numeric and categorical columns. A **column transformer** routes each column group through its own sub-pipeline (for example, median imputation + scaling for numbers, mode imputation + `OneHotEncoder(handle_unknown="ignore")` for categories) and concatenates the results before the estimator. Handling unknown categories gracefully is critical in production so unseen values produce a zero vector instead of crashing.
 
-```python
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
-from sklearn.linear_model import LogisticRegression
+### Beyond the Pipeline: Tracking, Versioning, and Reproducibility
 
-pipe = Pipeline([
-    ("scaler", StandardScaler()),
-    ("model", LogisticRegression()),
-])
+A single serialized pipeline prevents transform skew for one model. Production workflows layer three practices around it (covered in depth in Lessons 19–21 and Phase 17):
 
-pipe.fit(X_train, y_train)
-predictions = pipe.predict(X_test)
-```
+| Layer | What it tracks | Common tools |
+|-------|---------------|--------------|
+| **Experiment tracking** | Hyperparameters, metrics, and trained artifacts per run | MLflow, Weights & Biases |
+| **Model registry** | Model versions, staging/production promotion, and rollback | MLflow Registry |
+| **Data versioning** | Content hashes of large datasets pinned alongside git commits | DVC (with S3/GCS) |
 
-When you call `pipe.fit(X_train, y_train)`:
-1. Scaler calls `fit_transform` on X_train
-2. Model calls `fit` on the scaled X_train
-
-When you call `pipe.predict(X_test)`:
-1. Scaler calls `transform` (not fit_transform) on X_test
-2. Model calls `predict` on the scaled X_test
-
-The scaler never sees test data during fitting. This is the whole point.
-
-### ColumnTransformer: Different Pipelines for Different Columns
-
-Real datasets have numeric and categorical columns that need different preprocessing. `ColumnTransformer` handles this.
-
-```python
-from sklearn.compose import ColumnTransformer
-from sklearn.preprocessing import StandardScaler, OneHotEncoder
-from sklearn.impute import SimpleImputer
-
-numeric_pipe = Pipeline([
-    ("impute", SimpleImputer(strategy="median")),
-    ("scale", StandardScaler()),
-])
-
-categorical_pipe = Pipeline([
-    ("impute", SimpleImputer(strategy="most_frequent")),
-    ("encode", OneHotEncoder(handle_unknown="ignore")),
-])
-
-preprocessor = ColumnTransformer([
-    ("num", numeric_pipe, ["age", "income", "score"]),
-    ("cat", categorical_pipe, ["city", "gender", "plan"]),
-])
-
-full_pipeline = Pipeline([
-    ("preprocess", preprocessor),
-    ("model", GradientBoostingClassifier()),
-])
-```
-
-The `handle_unknown="ignore"` in OneHotEncoder is critical for production. When a new category appears (a city the model has never seen), it produces a zero vector instead of crashing.
-
-### Experiment Tracking
-
-A pipeline makes training reproducible, but you also need to track what happened across experiments: which hyperparameters were used, which dataset version, what the metrics were, which code was running.
-
-**MLflow** is the most common open-source solution:
-
-```python
-import mlflow
-
-with mlflow.start_run():
-    mlflow.log_param("max_depth", 5)
-    mlflow.log_param("n_estimators", 100)
-    mlflow.log_param("learning_rate", 0.1)
-
-    pipe.fit(X_train, y_train)
-    accuracy = pipe.score(X_test, y_test)
-
-    mlflow.log_metric("accuracy", accuracy)
-    mlflow.sklearn.log_model(pipe, "model")
-```
-
-Every run is recorded with parameters, metrics, artifacts, and the full model. You can compare runs, reproduce any experiment, and deploy any model version.
-
-**Weights & Biases (wandb)** provides the same functionality with a hosted dashboard:
-
-```python
-import wandb
-
-wandb.init(project="my-pipeline")
-wandb.config.update({"max_depth": 5, "n_estimators": 100})
-
-pipe.fit(X_train, y_train)
-accuracy = pipe.score(X_test, y_test)
-
-wandb.log({"accuracy": accuracy})
-```
-
-### Model Versioning
-
-After experiment tracking, you need to manage model versions. Which model is in production? Which is staging? Which was last week's?
-
-MLflow's Model Registry provides:
-- **Version tracking:** Every saved model gets a version number
-- **Stage transitions:** "Staging", "Production", "Archived"
-- **Approval workflow:** Models must be explicitly promoted to production
-- **Rollback:** Switch back to a previous version instantly
-
-### Data Versioning with DVC
-
-Code is versioned with git. Data should be versioned too, but git cannot handle large files. DVC (Data Version Control) solves this.
-
-```
-dvc init
-dvc add data/training.csv
-git add data/training.csv.dvc data/.gitignore
-git commit -m "Track training data"
-dvc push
-```
-
-DVC stores the actual data in remote storage (S3, GCS, Azure) and keeps a small `.dvc` file in git that records the hash. When you checkout a git commit, `dvc checkout` restores the exact data that was used.
-
-This means every git commit pins both the code and the data. Full reproducibility.
-
-### Reproducible Experiments
-
-A reproducible experiment requires four things:
-
-1. **Fixed random seeds:** Set seeds for numpy, random, and the framework (torch, sklearn)
-2. **Pinned dependencies:** requirements.txt or poetry.lock with exact versions
-3. **Versioned data:** DVC or similar
-4. **Config files:** All hyperparameters in a config, not hardcoded
-
-```python
-import numpy as np
-import random
-
-def set_seed(seed=42):
-    random.seed(seed)
-    np.random.seed(seed)
-    try:
-        import torch
-        torch.manual_seed(seed)
-        torch.cuda.manual_seed_all(seed)
-        torch.backends.cudnn.deterministic = True
-    except ImportError:
-        pass
-```
-
-### From Notebook to Production Pipeline
-
-```mermaid
-flowchart TD
-    A[Jupyter Notebook] --> B[Extract functions]
-    B --> C[Build Pipeline object]
-    C --> D[Add config file for hyperparameters]
-    D --> E[Add experiment tracking]
-    E --> F[Add data validation]
-    F --> G[Add tests]
-    G --> H[Package for deployment]
-
-    style A fill:#fdd,stroke:#333
-    style H fill:#dfd,stroke:#333
-```
-
-The typical progression:
-
-1. **Notebook exploration:** Quick experiments, visualizations, feature ideas
-2. **Extract functions:** Move preprocessing, feature engineering, evaluation into modules
-3. **Build Pipeline:** Chain transformations into a sklearn Pipeline or custom class
-4. **Config management:** Move all hyperparameters into a YAML/JSON config
-5. **Experiment tracking:** Add MLflow or wandb logging
-6. **Data validation:** Check schema, distributions, and missing value patterns before training
-7. **Tests:** Unit tests for transformers, integration tests for the full pipeline
-8. **Deployment:** Serialize the pipeline, wrap in an API (FastAPI, Flask), containerize
+For repeatable runs, pin four things: fixed random seeds, locked dependency versions (`uv.lock` / `requirements.txt`), versioned data, and external config files for hyperparameters.
 
 ### Common Pipeline Mistakes
 
@@ -310,13 +151,60 @@ class PipelineFromScratch:
         return model.predict(X_current)
 ```
 
-### Step 3: Cross-Validation with Pipeline
+### Step 3: Leak-Free Cross-Validation and Expected Output
 
-The code demonstrates how cross-validation with a pipeline prevents data leakage: the scaler is fit separately on each fold's training data.
+To see why leakage matters quantitatively, try selecting the top 5 features by correlation on pure random noise (`100` rows, `1000` noise features, random binary labels): selecting *before* CV inflates accuracy to ~`0.85`, while selecting *inside* each pipeline fold stays near the true `0.50` chance level.
 
-### Step 4: Full Production Pipeline with sklearn
+Run `python code/pipeline.py` to execute the from-scratch mixed-type pipeline, unknown-category check, and reproducibility test:
 
-A complete pipeline with `ColumnTransformer`, multiple preprocessing paths, and a model, trained with proper cross-validation and experiment logging.
+```text
+CROSS-VALIDATION WITH PIPELINE
+  5-fold CV scores: [0.720, 0.730, 0.740, 0.750, 0.680]  -> Mean: 0.724 +/- 0.024
+
+HANDLING UNKNOWN CATEGORIES
+  'new_york' encoded: [0. 0. 0. 1.]
+  'seattle' (unknown): [0. 0. 0. 0.]  (no crash)
+
+REPRODUCIBILITY CHECK
+  Run 1 (seed=42) == Run 2 (seed=42): True
+  Run 1 (seed=42) == Run 3 (seed=99): False
+```
+
+## Use It
+
+In scikit-learn, combine `ColumnTransformer`, `Pipeline`, `GridSearchCV`, and `joblib` serialization so training and serving run the exact same fitted artifact:
+
+```python
+import joblib
+from sklearn.compose import ColumnTransformer
+from sklearn.ensemble import GradientBoostingClassifier
+from sklearn.impute import SimpleImputer
+from sklearn.model_selection import GridSearchCV
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+preprocessor = ColumnTransformer([
+    ("num", Pipeline([("impute", SimpleImputer(strategy="median")), ("scale", StandardScaler())]), ["age", "income"]),
+    ("cat", Pipeline([("impute", SimpleImputer(strategy="most_frequent")), ("encode", OneHotEncoder(handle_unknown="ignore"))]), ["city", "plan"]),
+])
+
+full_pipeline = Pipeline([
+    ("preprocess", preprocessor),
+    ("model", GradientBoostingClassifier(random_state=42)),
+])
+
+# Tune preprocessing and model hyperparameters jointly without fold leakage
+search = GridSearchCV(full_pipeline, {
+    "preprocess__num__impute__strategy": ["mean", "median"],
+    "model__max_depth": [3, 5],
+}, cv=5)
+search.fit(X_train, y_train)
+
+# Serialize and verify identical predictions on reload
+joblib.dump(search.best_estimator_, "model_pipeline.joblib")
+loaded = joblib.load("model_pipeline.joblib")
+assert (loaded.predict(X_test) == search.best_estimator_.predict(X_test)).all()
+```
 
 ## Ship It
 
