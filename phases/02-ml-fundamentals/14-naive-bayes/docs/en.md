@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Language:** Python
-**Prerequisites:** Phase 2, Lessons 01-07 (classification, Bayes' theorem)
+**Prerequisites:** Phase 1 Lesson 7 (Bayes' Theorem), Phase 2 Lessons 03 & 08 (Logistic Regression, TF-IDF)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -22,38 +22,21 @@ Most classifiers choke here. Logistic regression needs enough samples to estimat
 
 Naive Bayes handles this. It makes a mathematically wrong assumption (that every feature is independent of every other feature given the class), and it still outperforms "smarter" models on text classification, especially with small training sets. It trains in a single pass through the data. It scales to millions of features. It produces probability estimates (though often poorly calibrated due to the independence assumption).
 
-Understanding why a wrong assumption leads to good predictions teaches you something fundamental about machine learning: the best model is not the most correct one, it is the one with the best bias-variance tradeoff for your data.
+Understanding why a wrong assumption leads to good predictions teaches you something fundamental about machine learning: the best model is not the most correct one, it is the one with the best bias-variance tradeoff for your data. In Phase 1 Lesson 7 you derived Bayes' theorem, Laplace smoothing, and a first Naive Bayes text classifier; here we vectorize it into a fast generative baseline, compare all three likelihood families, and contrast it with discriminative models like Logistic Regression.
 
 ## The Concept
 
-### Bayes' Theorem (Quick Review)
+### From Bayes' Theorem to Conditional Independence
 
-Bayes' theorem flips conditional probabilities:
+Recall from Phase 1 Lesson 7 that Bayes' theorem ranks classes by $P(\text{class} \mid x) \propto P(x \mid \text{class}) \, P(\text{class})$. Computing the exact joint likelihood $P(w_1, \ldots, w_n \mid \text{class})$ over a 10,000-word vocabulary would require estimating $2^{10{,}000}$ combinations.
 
-```math
-P(\text{class} \mid \text{features}) = \frac{P(\text{features} \mid \text{class}) \cdot P(\text{class})}{P(\text{features})}
-```
-
-We want `P(class | features)` -- the probability that a document belongs to a class given the words in it. We can compute this from:
-- `P(features | class)` -- the likelihood of seeing these words in documents of this class
-- `P(class)` -- the prior probability of the class (how common is spam in general?)
-- `P(features)` -- the evidence, same for all classes, so we can ignore it when comparing
-
-The class with the highest `P(class | features)` wins.
-
-### The Naive Independence Assumption
-
-Computing `P(features | class)` exactly requires estimating the joint probability of all features together. With a vocabulary of 10,000 words, you would need to estimate a distribution over $2^{10{,}000}$ possible combinations. Impossible.
-
-The naive assumption: every feature is conditionally independent given the class.
+The naive assumption treats every feature as conditionally independent given the class:
 
 ```math
-P(w_1, w_2, \ldots, w_n \mid \text{class}) = P(w_1 \mid \text{class}) \cdot P(w_2 \mid \text{class}) \cdots P(w_n \mid \text{class})
+P(w_1, w_2, \ldots, w_n \mid \text{class}) = \prod_{i=1}^{n} P(w_i \mid \text{class})
 ```
 
-Instead of one impossible joint distribution, you estimate $n$ simple per-feature distributions. Each one needs only a count.
-
-This assumption is obviously wrong. The words "machine" and "learning" are not independent in any document. But the classifier does not need correct probability estimates. It needs correct rankings -- which class has the highest probability. The independence assumption introduces systematic errors, but those errors affect all classes similarly, so the ranking stays correct.
+Instead of one impossible joint distribution, you estimate $n$ simple per-feature distributions by counting. Even when words like "machine" and "learning" co-occur strongly, classification only needs the **ranking** of classes to stay right, not exact probabilities.
 
 ### Why It Still Works
 
@@ -146,86 +129,43 @@ Unlike Multinomial, Bernoulli explicitly penalizes the absence of a word. If "fr
 | Gaussian | Continuous values | Tabular data with normal-ish features | Iris classification, sensor data |
 | Bernoulli | Binary (0/1) | Short text, binary feature vectors | SMS spam, presence/absence features |
 
-### Laplace Smoothing
+### Tuning Smoothing ($\alpha$) and Vectorized Log-Space Scoring
 
-What happens when a word appears in the test data but never appeared in the training data for a particular class?
+As you derived in Phase 1 Lesson 7, adding a pseudocount $\alpha$ (Laplace/Lidstone smoothing, equivalent to a uniform Dirichlet prior) prevents unseen test words from zeroing out the entire posterior, and summing log probabilities prevents floating-point underflow:
 
-Without smoothing: `P(word | class) = 0/N = 0`. One zero multiplied through the entire product makes `P(class | features) = 0`, regardless of all other evidence. A single unseen word destroys the entire prediction, no matter how much other evidence supports it.
+| $\alpha$ | Effect | When to use |
+|----------|--------|-------------|
+| `0.01–0.1` | Light smoothing, trusts counts | Large training set |
+| `1.0` | Standard Laplace smoothing | Default starting point |
+| `10.0` | Heavy smoothing, flatter likelihoods | Very small training set |
 
-Laplace smoothing adds a small count `alpha` (usually 1) to every feature count:
+In log space, Multinomial Naive Bayes prediction becomes a single matrix multiplication:
 
-```math
-P(\text{word}_i \mid \text{class}) = \frac{\text{count}(\text{word}_i, \text{class}) + \alpha}{\text{total\_words\_in\_class} + \alpha \cdot \text{vocab\_size}}
-```
-
-With $\alpha=1$, every word gets at least a tiny probability. The word "discombobulate" appearing in a test email no longer kills the spam probability. The smoothing has a Bayesian interpretation: it is equivalent to placing a uniform Dirichlet prior on the word distributions.
-
-Higher alpha means stronger smoothing (more uniform distributions). Lower alpha means the model trusts the data more. Alpha is a hyperparameter you tune.
-
-The effect of alpha:
-
-| Alpha | Effect | When to use |
-|-------|--------|-------------|
-| 0.001 | Almost no smoothing, trust the data | Very large training set, no unseen features expected |
-| 0.1 | Light smoothing | Large training set |
-| 1.0 | Standard Laplace smoothing | Default starting point |
-| 10.0 | Heavy smoothing, flattens distributions | Very small training set, many unseen features expected |
-
-### Log-Space Computation
-
-Multiplying hundreds of probabilities (each less than 1) causes floating-point underflow. The product becomes zero in floating point even though the true value is a very small positive number.
-
-The solution: work in log space. Instead of multiplying probabilities, add their logarithms:
-
-```math
-\log P(\text{class} \mid x_1, x_2, \ldots, x_n) = \log P(\text{class}) + \sum_i \log P(x_i \mid \text{class})
-```
-
-This turns the prediction into a dot product:
-
-```
+```python
 log_scores = X @ log_feature_probs.T + log_class_priors
-prediction = argmax(log_scores)
+prediction = np.argmax(log_scores, axis=1)
 ```
 
-Matrix multiplication. That is why Naive Bayes prediction is so fast -- it is the same operation as a single-layer linear model.
+Notice that `log_scores` has the exact linear form $W x + b$ with $W_{c,j} = \log P(w_j \mid c)$ and $b_c = \log P(c)$. Multinomial Naive Bayes and Logistic Regression (Lesson 3) learn the **same linear decision surface**, just by different means: NB estimates $(W, b)$ generatively by counting, while Logistic Regression fits $(W, b)$ discriminatively by minimizing cross-entropy.
 
 ### Naive Bayes vs Logistic Regression
 
-Both are linear classifiers for text. The difference is in what they model.
-
 | Aspect | Naive Bayes | Logistic Regression |
 |--------|------------|-------------------|
-| Type | Generative (models $P(X \mid Y){}$) | Discriminative (models $P(Y \mid X){}$) |
-| Training | Count frequencies | Optimize loss function |
-| Small data | Better (strong prior helps) | Worse (not enough to estimate weights) |
-| Large data | Worse (wrong assumption hurts) | Better (flexible boundary) |
-| Features | Assumes independence | Handles correlations |
-| Speed | Single pass, very fast | Iterative optimization |
-| Calibration | Poor probabilities | Better probabilities |
+| Type | Generative (models $P(X \mid Y)$) | Discriminative (models $P(Y \mid X)$) |
+| Training | Single-pass counting | Iterative optimization |
+| Small data | Better (strong prior helps) | Worse (high variance) |
+| Large data | Plateaus earlier | Better (learns feature correlations) |
+| Calibration | Poor (extreme 0/1 probabilities) | Well-calibrated |
 
-Rule of thumb: start with Naive Bayes. If you have enough data and NB plateaus, switch to logistic regression.
+Rule of thumb: start with Naive Bayes as a fast baseline. If you have enough data and NB plateaus, switch to logistic regression.
 
-### Classification Pipeline
+### When Naive Bayes Fails
 
-```mermaid
-flowchart LR
-    A[Raw Text] --> B[Tokenize]
-    B --> C[Build Vocabulary]
-    C --> D[Count Word Frequencies]
-    D --> E[Apply Smoothing]
-    E --> F[Compute Log Probabilities]
-    F --> G[Predict: argmax P class given words]
-
-    style A fill:#f9f,stroke:#333
-    style G fill:#9f9,stroke:#333
-```
-
-In practice, we work in log space to avoid floating-point underflow. Instead of multiplying many small probabilities, we add their logarithms:
-
-```math
-\log P(\text{class} \mid \text{features}) = \log P(\text{class}) + \sum_i \log P(\text{feature}_i \mid \text{class})
-```
+NB fails when the independence assumption flips the class **ranking**:
+1. **Strong feature interactions:** XOR-like patterns where the label depends on two features together, not either alone.
+2. **Opposing correlated features:** Duplicate or tightly correlated features get double-counted, distorting the score.
+3. **Large tabular datasets:** With ample data, discriminative models (Logistic Regression, GBDTs) learn correlated boundaries that beat NB.
 
 ```figure
 naive-bayes
@@ -319,6 +259,16 @@ Naive Bayes prediction is a matrix multiplication. For $n$ samples with $d$ feat
 - GaussianNB: $n \cdot k$ Gaussian PDF evaluations, each over $d$ features = $O(n \cdot d \cdot k)$
 
 Both are linear in every dimension. Compare this to KNN (which requires distance computation to all training points) or SVM with RBF kernel (which requires kernel evaluation against all support vectors). NB is faster by orders of magnitude at prediction time.
+
+Run `python code/naive_bayes.py` to compare both variants across text counts and continuous features:
+
+```text
+COMPARISON: MULTINOMIAL vs GAUSSIAN
+  Task 1 — Bag-of-words text (200 words):   MultinomialNB 1.0000 | GaussianNB 1.0000
+  Task 2 — Continuous features (Iris-like): MultinomialNB 0.6778 | GaussianNB 0.9889
+```
+
+Matching the likelihood family to the feature distribution matters: MultinomialNB drops to `67.8%` on continuous measurements where GaussianNB reaches `98.9%`.
 
 ## Use It
 
@@ -414,20 +364,8 @@ This fits a logistic regression on top of NB's raw scores using cross-validation
 ## Ship It
 
 This lesson produces:
-- `outputs/skill-naive-bayes-chooser.md` -- a decision skill for picking the right NB variant
-- `code/naive_bayes.py` -- MultinomialNB and GaussianNB from scratch, with sklearn comparison
-
-### When Naive Bayes Fails
-
-NB fails when the independence assumption causes incorrect rankings (not just incorrect probabilities). This happens when:
-
-1. **Strong feature interactions.** If the class depends on the combination of two features but not either alone (XOR-like patterns), NB will miss it entirely. Each feature alone provides no evidence, and NB cannot combine them nonlinearly.
-
-2. **Highly correlated features with opposing evidence.** If feature A says "spam" and feature B says "not-spam", but A and B are perfectly correlated (they always agree in reality), NB will see conflicting evidence where there is none.
-
-3. **Very large training sets.** With enough data, discriminative models like logistic regression learn the true decision boundary and outperform NB. The independence assumption that helped with small data now holds the model back.
-
-In practice, these failure modes are rare for text classification. Text features are numerous, individually weak, and the independence assumption's errors tend to cancel out. For tabular data with few strongly correlated features, consider logistic regression or tree-based models first.
+- `outputs/skill-naive-bayes-chooser.md` - a decision skill for picking the right NB variant
+- `code/naive_bayes.py` - MultinomialNB and GaussianNB from scratch, with sklearn comparison
 
 ## Exercises
 
@@ -445,15 +383,11 @@ In practice, these failure modes are rare for text classification. Text features
 
 | Term | What people say | What it actually means |
 |------|----------------|----------------------|
-| Naive Bayes | "Simple probabilistic classifier" | A classifier that applies Bayes' theorem with the assumption that features are conditionally independent given the class |
-| Conditional independence | "Features don't affect each other" | $P(A, B \mid C) = P(A \mid C) \cdot P(B \mid C)$ -- knowing $B$ tells you nothing new about $A$ once you know $C$ |
-| Laplace smoothing | "Add-one smoothing" | Adding a small count to every feature to prevent zero probabilities from dominating the prediction |
-| Prior | "What you believed before seeing data" | $P(\text{class})$ -- the probability of each class before observing any features |
-| Likelihood | "How well the data fits" | $P(\text{features} \mid \text{class})$ -- the probability of observing these features if the class is known |
-| Posterior | "What you believe after seeing data" | $P(\text{class} \mid \text{features})$ -- the updated probability of the class after observing the features |
-| Generative model | "Models how data is generated" | A model that learns $P(X \mid Y)$ and $P(Y)$, then uses Bayes' theorem to get $P(Y \mid X)$ |
-| Discriminative model | "Models the decision boundary" | A model that directly learns $P(Y \mid X)$ without modeling how $X$ is generated |
-| Log probability | "Avoid underflow" | Working with $\log P$ instead of $P$ to prevent the product of many small numbers from becoming zero in floating point |
+| Naive Bayes | "Simple probabilistic classifier" | A classifier that applies Bayes' theorem assuming features are conditionally independent given the class |
+| Conditional independence | "Features do not affect each other" | $P(A, B \mid C) = P(A \mid C) \cdot P(B \mid C)$: knowing $B$ adds no information about $A$ once $C$ is known |
+| Generative model | "Models how data is generated" | A model that learns $P(X \mid Y)$ and $P(Y)$, then applies Bayes' theorem to obtain $P(Y \mid X)$ |
+| Discriminative model | "Models the decision boundary" | A model that directly learns $P(Y \mid X)$ without modeling the input distribution $P(X)$ |
+| Probability calibration | "Fixing overconfident probabilities" | Mapping raw model scores (such as NB's extreme 0/1 outputs) to match true observed frequencies |
 
 ## Further Reading
 
