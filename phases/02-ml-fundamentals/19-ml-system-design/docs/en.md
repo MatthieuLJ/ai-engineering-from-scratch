@@ -109,7 +109,7 @@ Three numbers bound every serving design:
 - **Peak throughput.** Size the system for the busiest minute, not for the daily average. Peak QPS is often several times the average.
 - **Cost budget.** Express it as dollars per day or dollars per 1000 predictions, so that you can compare designs.
 
-Little's law connects the first two. The number of requests in progress equals throughput times latency. At 400 requests per second and 50 ms each, 20 requests are in progress at any moment.
+Little's law connects the first two. The number of requests in progress equals throughput times latency. A replica with 10 concurrent workers at 50 ms latency serves `10 / 0.05 = 200` QPS, which is the `replica_qps = 200.0` assumption used in `online_plan` below. At 400 peak QPS, you need 2 replicas.
 
 ### Batch inference versus online inference
 
@@ -345,13 +345,12 @@ print(f1_score(y_test, majority.predict(X_test)))
 
 `most_frequent` matches `majority_baseline`, and `stratified` matches `base_rate_baseline`. scikit-learn has no heuristic baseline, because the heuristic comes from your domain.
 
-**Batch serving.** A workflow scheduler such as Apache Airflow or Dagster runs the scoring job. The job writes scores to a warehouse table or to a key-value store such as Redis or DynamoDB.
-
-**Online serving.** Model servers such as KServe, BentoML, NVIDIA Triton, and TorchServe wrap a model behind an HTTP or gRPC endpoint. A plain web service with a loaded model also works for small models.
-
-**Rollouts.** Kubernetes tools such as Argo Rollouts split traffic for canary releases. Experiment platforms such as GrowthBook and Statsig assign users to A/B groups and compute the statistics.
-
-**Design review.** Breck et al. published the ML Test Score, a rubric of 28 tests and monitoring needs for production ML systems. Our checker is smaller. It asks the design questions that come before those tests.
+| Component | Production tools |
+|---|---|
+| Batch serving | Apache Airflow or Dagster for scheduling; warehouse tables, Redis, or DynamoDB for score storage |
+| Online serving | KServe, BentoML, NVIDIA Triton, TorchServe, or a plain HTTP service for small models |
+| Rollouts & A/B tests | Argo Rollouts for canary traffic splits; GrowthBook or Statsig for randomized experiments |
+| Design review | Breck et al.'s ML Test Score (28 production checks); our checker covers the design decisions before those tests |
 
 ## Ship It
 
