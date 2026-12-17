@@ -26,6 +26,8 @@ The goal is not to use all available information. It is to use the right informa
 
 ## The Concept
 
+In Lesson 8 you engineered numerical, categorical, and text features from raw data. Once you have candidate features, feature selection prunes noisy and redundant columns so models train faster and generalize better.
+
 ### Three Categories of Feature Selection
 
 Every feature selection method falls into one of three categories:
@@ -74,26 +76,15 @@ Limitation: a feature can have high variance and still be pure noise. Variance t
 
 ### Mutual Information
 
-Mutual information measures how much knowing the value of feature $X$ reduces uncertainty about target $Y$.
+Recall from Phase 1 Lesson 9 that mutual information measures how much knowing feature $X$ reduces uncertainty about target $Y$:
 
 ```math
 I(X; Y) = \sum_x \sum_y p(x, y) \cdot \log \frac{p(x, y)}{p(x) \cdot p(y)}
 ```
 
-If $X$ and $Y$ are independent, $p(x, y) = p(x) \cdot p(y)$, so the log term is zero and $I(X; Y) = 0$. The more $X$ tells you about $Y$, the higher the mutual information.
+If $X$ and $Y$ are independent, $p(x, y) = p(x) \cdot p(y)$, so $I(X; Y) = 0$. Unlike Pearson correlation, mutual information captures nonlinear dependencies. For example, on four points $x = [-2, -1, 1, 2]$ with $y = x^2 = [4, 1, 1, 4]$, linear correlation is exactly $r = 0$, yet knowing $x$ determines $y$ completely, giving $I(X; Y) = \ln 2 \approx 0.693$.
 
-Key advantage over correlation: mutual information captures nonlinear relationships. A feature might have zero correlation with the target but high mutual information because the relationship is quadratic or periodic.
-
-For continuous features, discretize into bins first (histogram-based estimation). The number of bins affects the estimate -- too few bins lose information, too many bins add noise. A common choice: $\sqrt{n}$ bins or Sturges' rule ($1 + \log_2 n$).
-
-```mermaid
-flowchart LR
-    A[Feature X] --> B[Discretize into Bins]
-    B --> C["Compute Joint Distribution p(x,y)"]
-    C --> D["Compute MI = sum p(x,y) * log(p(x,y) / p(x)p(y))"]
-    D --> E["Rank Features by MI Score"]
-    E --> F[Select Top K]
-```
+For continuous features, discretize into bins first (histogram-based estimation, e.g. $\sqrt{n}$ bins or Sturges' rule $1 + \log_2 n$).
 
 ### Recursive Feature Elimination (RFE)
 
@@ -128,7 +119,7 @@ L1 regularization adds the absolute value of weights to the loss function:
 
 The alpha parameter controls how aggressively features are pruned. Higher alpha means more weights go to exactly zero.
 
-Why exactly zero? The L1 penalty creates a diamond-shaped constraint region in weight space. The optimal solution tends to land at a corner of this diamond, where one or more weights are zero. L2 regularization (ridge) creates a circular constraint where weights shrink but rarely hit zero.
+Why exactly zero? As you saw in Phase 1 Lesson 14, the L1 diamond constraint has sharp corners on the axes where weights are zero, whereas L2's circular ball shrinks weights without zeroing them. Because $|w_i|$ is not differentiable at zero, we optimize L1 with **proximal gradient descent (soft-thresholding)**: after each gradient step, pull every weight toward zero by $\eta \alpha$ via $\text{sign}(w) \cdot \max(|w| - \eta \alpha, 0)$, snapping small weights to exact `0`.
 
 This is embedded feature selection: the model learns during training which features to ignore. Features with zero weight are effectively removed.
 
@@ -206,260 +197,86 @@ f3-feature-prune
 
 ## Build It
 
-### Step 1: Generate synthetic data with known feature structure
+The complete runnable benchmark (`500` samples, `20` features: `5` informative, `5` correlated copies, `10` pure noise) lives in `code/feature_selection.py`. Below are the four selection cores.
+
+### Step 1: Filter Methods (Variance Threshold & Mutual Information)
 
 ```python
 import numpy as np
 
-
-def make_feature_selection_data(n_samples=500, seed=42):
-    rng = np.random.RandomState(seed)
-
-    x1 = rng.randn(n_samples)
-    x2 = rng.randn(n_samples)
-    x3 = rng.randn(n_samples)
-    x4 = x1 + 0.1 * rng.randn(n_samples)
-    x5 = x2 + 0.1 * rng.randn(n_samples)
-
-    informative = np.column_stack([x1, x2, x3, x4, x5])
-
-    correlated = np.column_stack([
-        x1 * 0.9 + 0.1 * rng.randn(n_samples),
-        x2 * 0.8 + 0.2 * rng.randn(n_samples),
-        x3 * 0.7 + 0.3 * rng.randn(n_samples),
-        x1 * 0.5 + x2 * 0.5 + 0.1 * rng.randn(n_samples),
-        x2 * 0.6 + x3 * 0.4 + 0.1 * rng.randn(n_samples),
-    ])
-
-    noise = rng.randn(n_samples, 10) * 0.5
-
-    X = np.hstack([informative, correlated, noise])
-    y = (2 * x1 - 1.5 * x2 + x3 + 0.5 * rng.randn(n_samples) > 0).astype(int)
-
-    feature_names = (
-        [f"info_{i}" for i in range(5)]
-        + [f"corr_{i}" for i in range(5)]
-        + [f"noise_{i}" for i in range(10)]
-    )
-
-    return X, y, feature_names
-```
-
-We know the ground truth: features 0-4 are informative (plus 3 and 4 are correlated copies of 0 and 1), features 5-9 are correlated with informative features, features 10-19 are pure noise. A good selection method should rank 0-4 highest and 10-19 lowest.
-
-### Step 2: Variance threshold
-
-```python
 def variance_threshold(X, threshold=0.01):
     variances = np.var(X, axis=0)
-    mask = variances > threshold
-    return mask, variances
-```
-
-### Step 3: Mutual information (discrete)
-
-```python
-def discretize(x, n_bins=10):
-    min_val, max_val = x.min(), x.max()
-    if max_val == min_val:
-        return np.zeros_like(x, dtype=int)
-    bin_edges = np.linspace(min_val, max_val, n_bins + 1)
-    binned = np.digitize(x, bin_edges[1:-1])
-    return binned
-
+    return variances > threshold, variances
 
 def mutual_information(X, y, n_bins=10):
-    n_samples, n_features = X.shape
-    mi_scores = np.zeros(n_features)
-
+    n, d = X.shape
     y_vals, y_counts = np.unique(y, return_counts=True)
-    p_y = y_counts / n_samples
-
-    for f in range(n_features):
-        x_binned = discretize(X[:, f], n_bins)
-        x_vals, x_counts = np.unique(x_binned, return_counts=True)
-        p_x = dict(zip(x_vals, x_counts / n_samples))
-
-        mi = 0.0
+    p_y = y_counts / n
+    scores = np.zeros(d)
+    for f in range(d):
+        edges = np.linspace(X[:, f].min(), X[:, f].max(), n_bins + 1)
+        xb = np.digitize(X[:, f], edges[1:-1])
+        x_vals, x_counts = np.unique(xb, return_counts=True)
+        p_x = dict(zip(x_vals, x_counts / n))
         for xv in x_vals:
             for yi, yv in enumerate(y_vals):
-                joint_mask = (x_binned == xv) & (y == yv)
-                p_xy = np.sum(joint_mask) / n_samples
+                p_xy = np.mean((xb == xv) & (y == yv))
                 if p_xy > 0:
-                    mi += p_xy * np.log(p_xy / (p_x[xv] * p_y[yi]))
-        mi_scores[f] = mi
-
-    return mi_scores
+                    scores[f] += p_xy * np.log(p_xy / (p_x[xv] * p_y[yi]))
+    return scores
 ```
 
-### Step 4: Recursive Feature Elimination
+### Step 2: Wrapper Method (Recursive Feature Elimination)
+
+RFE repeatedly fits logistic regression (`simple_logistic_importance` in `code/feature_selection.py`) and drops the smallest `|w|` until `n_features_to_select` remain:
 
 ```python
-def simple_logistic_importance(X, y, lr=0.1, epochs=100):
-    n_samples, n_features = X.shape
-    w = np.zeros(n_features)
-    b = 0.0
-
-    for _ in range(epochs):
-        z = X @ w + b
-        pred = 1.0 / (1.0 + np.exp(-np.clip(z, -500, 500)))
-        error = pred - y
-        w -= lr * (X.T @ error) / n_samples
-        b -= lr * np.mean(error)
-
-    return w, b
-
-
-def rfe(X, y, n_features_to_select=5, lr=0.1, epochs=100):
-    n_total = X.shape[1]
-    remaining = list(range(n_total))
-    rankings = np.ones(n_total, dtype=int)
-    rank = n_total
-
+def rfe(X, y, n_features_to_select=5):
+    remaining = list(range(X.shape[1]))
+    rankings = np.ones(X.shape[1], dtype=int)
+    rank = X.shape[1]
     while len(remaining) > n_features_to_select:
-        X_subset = X[:, remaining]
-        w, _ = simple_logistic_importance(X_subset, y, lr, epochs)
-        importances = np.abs(w)
-
-        least_idx = np.argmin(importances)
-        original_idx = remaining[least_idx]
-        rankings[original_idx] = rank
+        w, _ = simple_logistic_importance(X[:, remaining], y)
+        least = int(np.argmin(np.abs(w)))
+        rankings[remaining.pop(least)] = rank
         rank -= 1
-        remaining.pop(least_idx)
-
-    for idx in remaining:
-        rankings[idx] = 1
-
-    selected_mask = rankings == 1
-    return selected_mask, rankings
+    return rankings == 1, rankings
 ```
 
-### Step 5: L1 feature selection
+### Step 3: Embedded Methods (L1 Soft-Thresholding & Tree Importance)
+
+L1 applies soft-thresholding after each gradient update; tree importance accumulates `best_gain * len(y)` at every split across a forest (using the decision-tree builder from Lesson 4 in `code/feature_selection.py`):
 
 ```python
-def soft_threshold(w, alpha):
-    return np.sign(w) * np.maximum(np.abs(w) - alpha, 0)
+def soft_threshold(w, thresh):
+    return np.sign(w) * np.maximum(np.abs(w) - thresh, 0.0)
 
+# Inside l1_feature_selection gradient loop:
+w -= lr * (X.T @ (pred - y)) / len(y)
+w = soft_threshold(w, lr * alpha)          # snaps weak weights to exact 0
 
-def l1_feature_selection(X, y, alpha=0.1, lr=0.01, epochs=500):
-    n_samples, n_features = X.shape
-    w = np.zeros(n_features)
-    b = 0.0
-
-    for _ in range(epochs):
-        z = X @ w + b
-        pred = 1.0 / (1.0 + np.exp(-np.clip(z, -500, 500)))
-        error = pred - y
-
-        gradient_w = (X.T @ error) / n_samples
-        gradient_b = np.mean(error)
-
-        w -= lr * gradient_w
-        w = soft_threshold(w, lr * alpha)
-        b -= lr * gradient_b
-
-    selected_mask = np.abs(w) > 1e-6
-    return selected_mask, w
+# Inside _build_tree_importance after choosing (best_feature, best_gain):
+importances[best_feature] += best_gain * len(y)
 ```
 
-### Step 6: Tree-based importance (simple decision tree)
+### Expected Output
 
-```python
-def gini_impurity(y):
-    if len(y) == 0:
-        return 0.0
-    classes, counts = np.unique(y, return_counts=True)
-    probs = counts / len(y)
-    return 1.0 - np.sum(probs ** 2)
+Run `python code/feature_selection.py` to compare all five methods on the 20-feature benchmark:
 
+```text
+METHOD AGREEMENT (out of 4 methods: MI, RFE, L1, Tree)
+  info_0, info_1, info_3, corr_0: 4/4 methods agreed
+  info_4: 3/4  |  info_2: 2/4
+  noise_0 .. noise_9: 0/4 methods selected ANY noise feature
 
-def best_split(X, y, feature_idx):
-    values = np.unique(X[:, feature_idx])
-    if len(values) <= 1:
-        return None, -1.0
-
-    best_threshold = None
-    best_gain = -1.0
-    parent_gini = gini_impurity(y)
-    n = len(y)
-
-    for i in range(len(values) - 1):
-        threshold = (values[i] + values[i + 1]) / 2.0
-        left_mask = X[:, feature_idx] <= threshold
-        right_mask = ~left_mask
-
-        n_left = np.sum(left_mask)
-        n_right = np.sum(right_mask)
-
-        if n_left == 0 or n_right == 0:
-            continue
-
-        gain = parent_gini - (n_left / n) * gini_impurity(y[left_mask]) - (n_right / n) * gini_impurity(y[right_mask])
-
-        if gain > best_gain:
-            best_gain = gain
-            best_threshold = threshold
-
-    return best_threshold, best_gain
-
-
-def tree_importance(X, y, n_trees=50, max_depth=5, seed=42):
-    rng = np.random.RandomState(seed)
-    n_samples, n_features = X.shape
-    importances = np.zeros(n_features)
-
-    for _ in range(n_trees):
-        sample_idx = rng.choice(n_samples, size=n_samples, replace=True)
-        feature_subset = rng.choice(n_features, size=max(1, int(np.sqrt(n_features))), replace=False)
-
-        X_boot = X[sample_idx]
-        y_boot = y[sample_idx]
-
-        tree_imp = _build_tree_importance(X_boot, y_boot, feature_subset, max_depth)
-        importances += tree_imp
-
-    total = importances.sum()
-    if total > 0:
-        importances /= total
-
-    return importances
-
-
-def _build_tree_importance(X, y, feature_subset, max_depth, depth=0):
-    n_features = X.shape[1]
-    importances = np.zeros(n_features)
-
-    if depth >= max_depth or len(np.unique(y)) <= 1 or len(y) < 4:
-        return importances
-
-    best_feature = None
-    best_threshold = None
-    best_gain = -1.0
-
-    for f in feature_subset:
-        threshold, gain = best_split(X, y, f)
-        if gain > best_gain:
-            best_gain = gain
-            best_feature = f
-            best_threshold = threshold
-
-    if best_feature is None or best_gain <= 0:
-        return importances
-
-    importances[best_feature] += best_gain * len(y)
-
-    left_mask = X[:, best_feature] <= best_threshold
-    right_mask = ~left_mask
-
-    importances += _build_tree_importance(X[left_mask], y[left_mask], feature_subset, max_depth, depth + 1)
-    importances += _build_tree_importance(X[right_mask], y[right_mask], feature_subset, max_depth, depth + 1)
-
-    return importances
+ACCURACY COMPARISON (held-out test set)
+  All 20 features:  0.9400
+  Info only (5):    0.9600
+  RFE top-5:        0.9600
+  L1 selected (8):  0.9800
 ```
 
-### Step 7: Run all methods and compare
-
-The code file runs all five methods on the same synthetic dataset and prints a comparison table showing which features each method selects.
+Dropping the 10 noise features lifts test accuracy from `94%` to `96–98%` while cutting model size by more than half.
 
 ## Use It
 
