@@ -21,5 +21,13 @@ explaining why the learned classifier beats that baseline.
 **Next action:** Change the class separation, predict how accuracy will move,
 run it again, then continue to [Linear Regression from Scratch](02-linear-regression/).
 
+## Phase 2 Roadmap
+
+| Arc | Lessons | Focus |
+|---|---|---|
+| **Core Algorithms** | `01`–`07` | ML framing, Linear & Logistic Regression, Decision Trees & Random Forests, SVMs, KNN, Unsupervised Clustering |
+| **Engineering & Generalization** | `08`–`13` | Feature Engineering, Model Evaluation & CV, Bias-Variance, Ensembles (Boosting/Stacking), Hyperparameter Tuning, ML Pipelines |
+| **Specializations & Production** | `14`–`21` | Naive Bayes, Time Series, Anomaly Detection, Imbalanced Data, Feature Selection, ML System Design, Drift Monitoring, Feature Stores |
+
 Browse the [full Phase 2 lesson list](../../README.md#phase-2) or the
 [cross-phase roadmap](../../ROADMAP.md).
