@@ -86,7 +86,15 @@ Entropy = -(0.6 * log2(0.6) + 0.4 * log2(0.4))
 \end{aligned}
 ```
 
-The greedy algorithm at each node: try every feature and every possible threshold. Pick the (feature, threshold) pair that maximizes information gain.
+The greedy algorithm at each node tries every feature and every midpoint threshold, then picks the pair with the highest information gain.
+
+Trace one candidate split on our 10-sample parent (`6 cats, 4 dogs`, Gini = `0.48`):
+- **Left child (6 samples):** `5 cats, 1 dog` -> $\text{Gini}_{\text{left}} = 1 - ((5/6)^2 + (1/6)^2) = 0.278$.
+- **Right child (4 samples):** `1 cat, 3 dogs` -> $\text{Gini}_{\text{right}} = 1 - ((1/4)^2 + (3/4)^2) = 0.375$.
+- **Weighted child Gini:** $(6/10)(0.278) + (4/10)(0.375) = 0.317$.
+- **Information gain:** $0.480 - 0.317 = 0.163$.
+
+If another split yields gain `0.360`, the tree picks that split instead and recurses on the two children.
 
 ### How splitting works
 
@@ -156,7 +164,9 @@ Two sources of randomness make the trees diverse:
 
 **Feature randomization:** At each split, only a random subset of features is considered. For classification, the default is $\sqrt{n_{\text{features}}}$. For regression, $n_{\text{features}}/3$. This prevents all trees from splitting on the same dominant feature.
 
-The key insight: averaging many decorrelated trees reduces variance without increasing bias. Each individual tree may be mediocre. The ensemble is strong.
+Why does averaging work? If $M$ independent estimators each have variance $\sigma^2$, their average has variance $\sigma^2 / M$ with the same bias. When trees share correlation $\rho$, the variance floor becomes $\rho \sigma^2 + \frac{1-\rho}{M}\sigma^2$, which is why feature randomization matters: decorrelating the trees lowers $\rho$.
+
+This lesson introduces bagging through Random Forests. Lesson 11 expands ensembles to boosting (AdaBoost, Gradient Boosting) and stacking.
 
 ### Feature importance
 
@@ -241,178 +251,82 @@ def information_gain(parent_labels, left_labels, right_labels, criterion="gini")
     return parent_impurity - child_impurity
 ```
 
-### Step 3: Build the DecisionTree class
+### Step 3: Recursive Splitting (`DecisionTree`)
 
-Recursive splitting, prediction, and feature importance tracking. `_build` is the heart of the tree: it stops when a node is pure or hits a pre-pruning limit, otherwise it takes the best split and recurses into both children.
+`_build` stops when a node is pure or hits a pre-pruning limit. Otherwise it finds the highest-gain split, records feature importance, and recurses on both children:
 
 ```python
-import random
-
 class DecisionTree:
-    def __init__(self, max_depth=None, min_samples_split=2,
-                 min_samples_leaf=1, criterion="gini",
-                 max_features=None):
-        self.max_depth = max_depth
-        self.min_samples_split = min_samples_split
-        self.min_samples_leaf = min_samples_leaf
-        self.criterion = criterion
-        self.max_features = max_features
-        self.tree = None
-        self.feature_importances_ = None
-
-    def fit(self, X, y):
-        self.n_features = len(X[0])
-        self.feature_importances_ = [0.0] * self.n_features
-        self.n_samples = len(X)
-        self.tree = self._build(X, y, depth=0)
-        total = sum(self.feature_importances_)
-        if total > 0:
-            self.feature_importances_ = [
-                fi / total for fi in self.feature_importances_
-            ]
-
-    def predict(self, X):
-        return [self._predict_one(x, self.tree) for x in X]
-
     def _build(self, X, y, depth):
         if len(set(y)) == 1:
             return {"leaf": True, "value": y[0]}
-
-        if self.max_depth is not None and depth >= self.max_depth:
-            return self._make_leaf(y)
-
-        if len(y) < self.min_samples_split:
+        if (self.max_depth is not None and depth >= self.max_depth) or len(y) < self.min_samples_split:
             return self._make_leaf(y)
 
         best_feature, best_threshold, best_gain = self._best_split(X, y)
-
         if best_feature is None or best_gain <= 0:
             return self._make_leaf(y)
 
-        left_X, left_y, right_X, right_y = self._split_data(
-            X, y, best_feature, best_threshold
-        )
-
+        left_X, left_y, right_X, right_y = self._split_data(X, y, best_feature, best_threshold)
         if len(left_y) < self.min_samples_leaf or len(right_y) < self.min_samples_leaf:
             return self._make_leaf(y)
 
-        weight = len(y) / self.n_samples
-        self.feature_importances_[best_feature] += weight * best_gain
-
+        self.feature_importances_[best_feature] += (len(y) / self.n_samples) * best_gain
         return {
-            "leaf": False,
-            "feature": best_feature,
-            "threshold": best_threshold,
+            "leaf": False, "feature": best_feature, "threshold": best_threshold,
             "left": self._build(left_X, left_y, depth + 1),
             "right": self._build(right_X, right_y, depth + 1),
         }
 
-    def _make_leaf(self, y):
-        counts = {}
-        for label in y:
-            counts[label] = counts.get(label, 0) + 1
-        return {"leaf": True, "value": max(counts, key=counts.get)}
-
     def _best_split(self, X, y):
-        best_feature = None
-        best_threshold = None
-        best_gain = -1.0
-
-        if self.max_features == "sqrt":
-            k = max(1, int(math.sqrt(self.n_features)))
-            feature_indices = random.sample(range(self.n_features), k)
-        elif isinstance(self.max_features, int):
-            if self.max_features < 1:
-                raise ValueError("max_features must be at least 1 when given as an integer")
-            k = min(self.max_features, self.n_features)
-            feature_indices = random.sample(range(self.n_features), k)
-        else:
-            feature_indices = list(range(self.n_features))
-
-        for feature_idx in feature_indices:
-            values = sorted(set(X[i][feature_idx] for i in range(len(X))))
-            if len(values) <= 1:
-                continue
-
+        best_feature, best_threshold, best_gain = None, None, -1.0
+        for feature_idx in self._candidate_features():
+            values = sorted(set(row[feature_idx] for row in X))
             for i in range(len(values) - 1):
                 threshold = (values[i] + values[i + 1]) / 2.0
                 left_y = [y[j] for j in range(len(X)) if X[j][feature_idx] <= threshold]
                 right_y = [y[j] for j in range(len(X)) if X[j][feature_idx] > threshold]
-
                 if len(left_y) < self.min_samples_leaf or len(right_y) < self.min_samples_leaf:
                     continue
-
                 gain = information_gain(y, left_y, right_y, self.criterion)
                 if gain > best_gain:
-                    best_gain = gain
-                    best_feature = feature_idx
-                    best_threshold = threshold
-
+                    best_gain, best_feature, best_threshold = gain, feature_idx, threshold
         return best_feature, best_threshold, best_gain
-
-    def _split_data(self, X, y, feature, threshold):
-        left_X, left_y, right_X, right_y = [], [], [], []
-        for i in range(len(X)):
-            if X[i][feature] <= threshold:
-                left_X.append(X[i])
-                left_y.append(y[i])
-            else:
-                right_X.append(X[i])
-                right_y.append(y[i])
-        return left_X, left_y, right_X, right_y
-
-    def _predict_one(self, x, node):
-        if node["leaf"]:
-            return node["value"]
-        if x[node["feature"]] <= node["threshold"]:
-            return self._predict_one(x, node["left"])
-        return self._predict_one(x, node["right"])
 ```
 
-### Step 4: Build the RandomForest class
+### Step 4: Bootstrap and Vote (`RandomForest`)
 
-Bootstrap sampling, feature randomization, and majority voting.
+Each tree fits on a bootstrap sample with `max_features="sqrt"`, and prediction takes the majority vote across trees:
 
 ```python
 class RandomForest:
-    def __init__(self, n_trees=100, max_depth=None,
-                 min_samples_split=2, max_features="sqrt",
-                 criterion="gini"):
-        self.n_trees = n_trees
-        self.max_depth = max_depth
-        self.min_samples_split = min_samples_split
-        self.max_features = max_features
-        self.criterion = criterion
-        self.trees = []
-
     def fit(self, X, y):
         n = len(X)
         for _ in range(self.n_trees):
-            indices = [random.randint(0, n - 1) for _ in range(n)]
-            X_boot = [X[i] for i in indices]
-            y_boot = [y[i] for i in indices]
-            tree = DecisionTree(
-                max_depth=self.max_depth,
-                min_samples_split=self.min_samples_split,
-                max_features=self.max_features,
-                criterion=self.criterion,
-            )
-            tree.fit(X_boot, y_boot)
+            idx = [random.randint(0, n - 1) for _ in range(n)]
+            tree = DecisionTree(max_depth=self.max_depth, max_features=self.max_features)
+            tree.fit([X[i] for i in idx], [y[i] for i in idx])
             self.trees.append(tree)
 
     def predict(self, X):
         all_preds = [tree.predict(X) for tree in self.trees]
-        predictions = []
-        for i in range(len(X)):
-            votes = {}
-            for preds in all_preds:
-                v = preds[i]
-                votes[v] = votes.get(v, 0) + 1
-            predictions.append(max(votes, key=votes.get))
-        return predictions
+        return [max(set(col), key=col.count) for col in zip(*all_preds)]
 ```
 
-See `code/trees.py` for the complete implementation with all helper methods. `code/trees.ts` is a TypeScript port with the same functions and demos. Run it with `npx tsx code/trees.ts`.
+Run `python code/trees.py` (or `npx tsx code/trees.ts` for the TypeScript port) to see the full implementation and diagnostics:
+
+```text
+DECISION TREE: CLASSIFICATION (3 classes, 160 train / 40 test)
+   Max Depth   Train Acc    Test Acc
+           1      0.5312      0.4750
+           3      0.8438      0.8250
+          10      1.0000      0.8500
+
+RANDOM FOREST FEATURE IMPORTANCE (y = 1 if f0 + f1 > 0; f2, f3 are noise)
+  important_2: 0.4807 | important_1: 0.4348 | noise_2: 0.0491 | noise_1: 0.0354
+```
+
+Depth 1 underfits, depth 3 captures most of the signal, and the forest separates the two real features from pure noise.
 
 ## Use It
 
