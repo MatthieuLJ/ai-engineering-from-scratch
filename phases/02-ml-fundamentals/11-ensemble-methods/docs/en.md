@@ -67,7 +67,7 @@ A bootstrap sample is drawn with replacement from the original data, same size a
 
 Bagging reduces variance without increasing bias much. Each individual tree overfits to its bootstrap sample, but the overfitting is different for each tree, so averaging cancels out the noise.
 
-**Random Forests** are bagging with an extra twist: at each split, only a random subset of features is considered. This forces even more diversity among trees. The typical number of candidate features is `sqrt(n_features)` for classification and `n_features / 3` for regression.
+In Lesson 4 you built Random Forests, which combine bagging with random feature subsampling at each split to further decorrelate the trees.
 
 ### Boosting (Sequential Error Correction)
 
@@ -113,6 +113,11 @@ The algorithm:
 
 Models with lower error get higher alpha. Misclassified samples get higher weights so the next model focuses on them.
 
+Trace one AdaBoost round on 4 equally weighted points ($w_i = 0.25$):
+- Suppose stump $h_1$ gets 3 right and 1 wrong, so $\text{err}_1 = 0.25$.
+- Model weight is $\alpha_1 = 0.5 \ln((1 - 0.25) / 0.25) = 0.5 \ln(3) \approx 0.549$.
+- After multiplying by $e^{\pm \alpha_1}$ and normalizing, the 1 misclassified point jumps from weight `0.25` to `0.50`, while the 3 correct points drop to `0.167` each. Round 2 is forced to focus on the mistake.
+
 ### Gradient Boosting
 
 Gradient boosting generalizes boosting to arbitrary loss functions. Instead of reweighting samples, it fits each new model to the residuals (negative gradient of the loss) of the current ensemble.
@@ -132,20 +137,17 @@ Gradient boosting generalizes boosting to arbitrary loss functions. Instead of r
 3. Final prediction: F_T(x)
 ```
 
-For squared error loss, the pseudo-residuals are just the actual residuals: $r_i = y_i - F_{t-1}(x_i)$. Each tree literally fits the errors of the previous ensemble.
+For squared error loss, the pseudo-residuals are just the actual residuals: $r_i = y_i - F_{t-1}(x_i)$. For three targets $y = [10, 20, 30]$, the initial constant prediction is $F_0 = 20$, leaving residuals $[-10, 0, +10]$. Tree 1 fits those residuals directly; with learning rate $\eta = 0.1$, predictions move to $[19, 20, 21]$ and residuals shrink to $[-9, 0, +9]$.
 
 The learning rate (shrinkage) controls how much each tree contributes. Smaller learning rates require more trees but generalize better. Typical values: 0.01 to 0.3.
 
 ### XGBoost: Why It Dominates Tabular Data
 
-XGBoost (eXtreme Gradient Boosting) is gradient boosting with engineering optimizations that make it fast, accurate, and resistant to overfitting:
+XGBoost and LightGBM extend gradient boosting with three core improvements:
 
-- **Regularized objective:** L1 and L2 penalties on leaf weights prevent individual trees from being too confident
-- **Second-order approximation:** Uses both first and second derivatives of the loss, giving better split decisions
-- **Sparsity-aware splits:** Handles missing values natively by learning the best direction for missing data at each split
-- **Column subsampling:** Like random forests, samples features at each split for diversity
-- **Weighted quantile sketch:** Efficiently finds split points for continuous features on distributed data
-- **Cache-aware block structure:** Memory layout optimized for CPU cache lines
+- **Regularized objective:** L1 and L2 penalties on leaf weights prevent trees from overfitting individual residuals.
+- **Second-order splits:** Uses both first and second derivatives of the loss for sharper split gains and leaf values.
+- **Native missing-value splits & column subsampling:** Learns the default branch for missing values and subsamples features for extra diversity.
 
 For tabular data, XGBoost (and its successor LightGBM) consistently outperforms neural networks. This is not changing anytime soon. If your data fits in a table with rows and columns, start with gradient boosting.
 
@@ -224,7 +226,29 @@ class DecisionStump:
         return pred
 ```
 
-### Step 2: AdaBoost from Scratch
+### Step 2: Bagging from Scratch
+
+Bagging trains `n_estimators` copies of a base learner on bootstrap resamples and averages their predictions:
+
+```python
+class BaggingScratch:
+    def __init__(self, base_fn, n_estimators=25, seed=42):
+        self.base_fn, self.n_estimators, self.rng = base_fn, n_estimators, np.random.RandomState(seed)
+        self.models = []
+
+    def fit(self, X, y):
+        n = len(X)
+        for _ in range(self.n_estimators):
+            idx = self.rng.randint(0, n, size=n)
+            model = self.base_fn()
+            model.fit(X[idx], y[idx])
+            self.models.append(model)
+
+    def predict(self, X):
+        return np.mean([m.predict(X) for m in self.models], axis=0)
+```
+
+### Step 3: AdaBoost from Scratch
 
 ```python
 class AdaBoostScratch:
@@ -258,7 +282,9 @@ class AdaBoostScratch:
         return np.sign(total)
 ```
 
-### Step 3: Gradient Boosting from Scratch
+### Step 4: Gradient Boosting from Scratch
+
+`SimpleRegressionTree` is defined in `code/ensembles.py` and fits each tree to the current residuals:
 
 ```python
 class GradientBoostingScratch:
@@ -288,11 +314,40 @@ class GradientBoostingScratch:
         return pred
 ```
 
-### Step 4: Compare against sklearn
+### Expected Output
 
-The code verifies that our from-scratch implementations produce similar accuracy to sklearn's `AdaBoostClassifier` and `GradientBoostingClassifier`, and compares all methods side by side.
+Run `python code/ensembles.py` to watch boosting turn weak learners into strong ones:
+
+```text
+ADABOOST FROM SCRATCH
+  n_estimators=  1  train_acc=0.828  test_acc=0.750
+  n_estimators= 10  train_acc=0.922  test_acc=0.787
+  n_estimators= 50  train_acc=0.981  test_acc=0.838  (+0.088 over a single stump)
+
+GRADIENT BOOSTING FROM SCRATCH
+  n_estimators=  1  train_mse=3.7395  test_mse=4.3711
+  n_estimators= 50  train_mse=0.1572  test_mse=0.4450
+  n_estimators=100  train_mse=0.0623  test_mse=0.3073
+```
 
 ## Use It
+
+In scikit-learn, you can compare bagging, histogram gradient boosting, and cross-validated stacking in a few lines:
+
+```python
+from sklearn.ensemble import RandomForestClassifier, HistGradientBoostingClassifier, StackingClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.neighbors import KNeighborsClassifier
+
+rf = RandomForestClassifier(n_estimators=200, random_state=42)
+hgb = HistGradientBoostingClassifier(max_iter=200, learning_rate=0.05, random_state=42)
+stack = StackingClassifier(
+    estimators=[("rf", rf), ("hgb", hgb), ("knn", KNeighborsClassifier(n_neighbors=7))],
+    final_estimator=LogisticRegression(),
+    cv=5,
+)
+stack.fit(X_train, y_train)
+```
 
 ### When to Use Each Method
 
@@ -324,7 +379,7 @@ This lesson produces `outputs/prompt-ensemble-selector.md` -- a prompt that help
 
 1. Modify the AdaBoost implementation to track training accuracy after each round. Plot accuracy vs. number of estimators. When does it converge?
 
-2. Implement a random forest from scratch by adding random feature subsampling to the regression tree. Train 100 trees with `max_features=sqrt(n_features)` and average predictions. Compare variance reduction to a single tree.
+2. Track out-of-bag (OOB) error inside `BaggingScratch`: for each sample, average predictions only from trees whose bootstrap sample excluded it, and compare OOB error to 5-fold cross-validation error.
 
 3. In the gradient boosting implementation, add early stopping: track validation loss after each round and stop when it has not improved for 10 consecutive rounds. How many trees does it actually need?
 
