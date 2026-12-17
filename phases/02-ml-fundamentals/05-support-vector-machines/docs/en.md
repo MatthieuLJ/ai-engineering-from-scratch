@@ -3,7 +3,7 @@
 > Find the widest street between two classes. That is the entire idea.
 
 **Type:** Build
-**Language:** Python
+**Languages:** Python, Julia
 **Prerequisites:** Phase 1 (Lessons 08 Optimization, 14 Norms and Distances, 18 Convex Optimization)
 **Time:** ~90 minutes
 
@@ -36,20 +36,7 @@ The distance from a point $x_i$ to the hyperplane is:
 \text{distance} = \frac{\lvert w^T x_i + b \rvert}{\lVert w \rVert}
 ```
 
-For a correctly classified point: $y_i (w^T x_i + b) > 0$. The margin is twice the distance from the hyperplane to the nearest point on either side.
-
-```mermaid
-graph LR
-    subgraph Margin
-        direction TB
-        A["w^T x + b = +1"] ~~~ B["w^T x + b = 0"] ~~~ C["w^T x + b = -1"]
-    end
-    D["+ class points"] --> A
-    E["- class points"] --> C
-    B --- F["Decision boundary"]
-```
-
-The optimization problem:
+For a correctly classified point: $y_i (w^T x_i + b) > 0$. Because scaling $(w, b)$ by any positive constant leaves the hyperplane $w^T x + b = 0$ unchanged, we fix the scale so the closest points on each side satisfy $\lvert w^T x_i + b \rvert = 1$. That puts each margin boundary at distance $1 / \lVert w \rVert$ from the hyperplane, giving a total margin width of $2 / \lVert w \rVert$:
 
 ```math
 \begin{aligned}
@@ -70,16 +57,6 @@ Equivalently (minimizing $\lVert w \rVert^2$ is easier to optimize):
 This is a convex quadratic program. It has a unique global solution. The data points that sit exactly on the margin boundaries (where $y_i (w^T x_i + b) = 1$) are the support vectors. They are the only points that determine the decision boundary. Move or remove any non-support-vector point, and the boundary does not change.
 
 ### Support vectors: the critical few
-
-```mermaid
-graph TD
-    subgraph Classification
-        SV1["Support Vector (+ class)<br>y(w'x+b) = 1"] --- DB["Decision Boundary<br>w'x+b = 0"]
-        DB --- SV2["Support Vector (- class)<br>y(w'x+b) = 1"]
-    end
-    O1["Other + points<br>(do not affect boundary)"] -.-> SV1
-    O2["Other - points<br>(do not affect boundary)"] -.-> SV2
-```
 
 Most training points are irrelevant. Only the support vectors matter. This is why SVMs are memory-efficient at prediction time: you only need to store the support vectors, not the entire training set.
 
@@ -147,7 +124,7 @@ Hinge loss produces sparse solutions (only support vectors have nonzero contribu
 
 ### Training a linear SVM with gradient descent
 
-You can train a linear SVM using gradient descent on the hinge loss plus L2 regularization, without solving the constrained QP:
+Dividing the soft-margin objective by $nC$ and setting $\lambda = 1/(nC)$ turns it into an unconstrained primal objective you can optimize directly with stochastic subgradient descent (updating on one sample $x_i$ at a time, as in `LinearSVM` below):
 
 ```math
 \begin{aligned}
@@ -187,6 +164,14 @@ The dual only involves dot products $x_i \cdot x_j$ between data points. This is
 
 The RBF kernel maps data into an infinite-dimensional space. Points that are close in input space have kernel value near 1. Points that are far apart have kernel value near 0. It can learn any smooth decision boundary.
 
+To see the kernel trick with real numbers, take two 2D vectors $x = (x_1, x_2)$ and $z = (z_1, z_2)$ under the quadratic kernel $K(x, z) = (x \cdot z)^2$:
+
+```math
+(x_1 z_1 + x_2 z_2)^2 = x_1^2 z_1^2 + 2 x_1 x_2 z_1 z_2 + x_2^2 z_2^2 = \phi(x) \cdot \phi(z)
+```
+
+where $\phi(x) = [x_1^2, \sqrt{2} x_1 x_2, x_2^2]$. For $x = (1, 2)$ and $z = (3, 4)$, computing $(1\cdot 3 + 2\cdot 4)^2 = 11^2 = 121$ in 2D gives the exact same result as mapping both vectors to 3D and taking their dot product.
+
 ```mermaid
 graph LR
     subgraph "Input Space (not separable)"
@@ -202,18 +187,7 @@ The kernel trick computes the dot product in the high-dimensional space without 
 
 ### SVM for regression (SVR)
 
-Support Vector Regression fits a tube of width $\epsilon$ around the data. Points inside the tube have zero loss. Points outside the tube are penalized linearly.
-
-```math
-\begin{aligned}
-\text{minimize} \quad & \frac{1}{2} \lVert w \rVert^2 + C \sum_i (\xi_i + \xi_i^*) \\
-\text{subject to} \quad & y_i - (w^T x_i + b) \le \epsilon + \xi_i \\
-& (w^T x_i + b) - y_i \le \epsilon + \xi_i^* \\
-& \xi_i, \xi_i^* \ge 0
-\end{aligned}
-```
-
-The $\epsilon$ parameter controls the tube width. Wider tube = fewer support vectors = smoother fit. Narrower tube = more support vectors = tighter fit.
+The same margin idea extends to regression: Support Vector Regression (SVR) fits a tube of width $\epsilon$ around the target values, assigning zero loss inside the tube and a linear penalty outside it. A wider $\epsilon$ gives a smoother fit with fewer support vectors.
 
 ### Why SVMs lost to deep learning (and when they still win)
 
@@ -318,14 +292,26 @@ def find_support_vectors(X, y, w, b, tol=1e-3):
     return support_vectors
 ```
 
-See `code/svm.py` for the complete implementation with all demos.
+Run `python code/svm.py` (or `julia code/main.jl`) to inspect the `C` tradeoff and circular-boundary experiment:
+
+```text
+C PARAMETER: REGULARIZATION TRADE-OFF (240 train / 60 test)
+         C    lambda   Train Acc    Test Acc    Margin     SVs
+     0.001   4.16667      0.9042      0.8667    6.2787      64
+     1.000   0.00417      0.8917      0.9000    1.4439      38
+   100.000   0.00004      0.8875      0.9000    1.3908      33
+
+LINEAR SVM vs NONLINEAR BOUNDARY (circular classes)
+  Raw 2D features:        test acc = 0.5500
+  Quadratic feature map:  test acc = 0.9000
+```
 
 ## Use It
 
 With scikit-learn:
 
 ```python
-from sklearn.svm import SVC, LinearSVC, SVR
+from sklearn.svm import SVC, LinearSVC
 from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import Pipeline
 
@@ -350,6 +336,13 @@ clf = Pipeline([
     ("svm", LinearSVC(C=1.0, max_iter=10000)),
 ])
 ```
+
+## Ship It
+
+This lesson produces:
+- `outputs/skill-svm-kernel-chooser.md` - a decision guide for choosing between linear, polynomial, and RBF kernels and tuning `C` and `gamma`
+- `code/svm.py` - from-scratch linear SVM, kernels, and margin diagnostics
+- `code/main.jl` - Julia port of the from-scratch implementation
 
 ## Exercises
 
