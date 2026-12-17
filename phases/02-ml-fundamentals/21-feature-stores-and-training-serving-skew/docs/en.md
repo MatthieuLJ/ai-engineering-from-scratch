@@ -22,7 +22,7 @@ A team builds a churn model. Each label says whether a user made no purchase in 
 
 On live traffic, the model does worse than an older and simpler version. The feature table held the newest value for each user, from weeks after the label days. A user whose last purchase was on day 115 showed 60 idle days in the day 175 snapshot, so the feature contained the answer. Meanwhile, another team wrote the serving features again in a different service. Their 30-day window included one extra day, and their default for a new user was -1 instead of 365.
 
-Both defects have the same cause. Training and serving computed "the same feature" in two different ways. This lesson builds the pieces of a feature store from scratch. You write a registry, a backfill, a point-in-time join, an online store with a TTL, and a skew check. The demo reproduces both defects with numbers.
+Both defects have the same cause. Training and serving computed "the same feature" in two different ways. Lesson 13 solved transform leakage for one model with a serialized `Pipeline`; this lesson solves time-indexed feature history across services and teams. You build a feature registry, a backfill, a point-in-time join, an online store with a TTL, and a skew check. The demo reproduces both defects with numbers.
 
 ## The Concept
 
@@ -113,7 +113,14 @@ Two rules keep it safe:
 
 A new feature has no history, but training needs its value at every old label time. A backfill runs the definition at each past date and writes one row per entity and date. Each run reads only the events with timestamps at or before its date.
 
-Backfills cost compute that grows with the number of entities times the number of dates. They also bring a subtle leak. A backfill that runs today writes rows with old event timestamps, but it can read data that arrived late or was corrected later. A strict point-in-time join also checks that the created timestamp is at or before the label time.
+Backfills cost compute that grows with the number of entities times the number of dates. They also bring a subtle leak. Suppose a payment on day 14 is refunded and corrected in the warehouse on day 25:
+
+| Row | `event_timestamp` | `created_timestamp` | `spend_30d` | Visible to label on day 16? |
+|---|---|---|---|---|
+| Original snapshot | Day 14 | Day 14 | `$120` | Yes |
+| Backfilled snapshot | Day 14 | Day 25 | `$20` | No (written after day 16) |
+
+A strict point-in-time join checks both `event_timestamp <= label_time` and `created_timestamp <= label_time` so late corrections cannot leak backward into training.
 
 ### Detecting skew
 
@@ -313,37 +320,7 @@ Feast is an open-source feature store. Each piece of the from-scratch code has a
 | `OnlineStore.read` | `store.get_online_features(features=[...], entity_rows=[...])` |
 | Created timestamp check | `created_timestamp_column` on the source and `filter_by_created_timestamp=True` |
 
-The definitions look like this. The code follows the Feast quickstart and is not needed to run this lesson.
-
-```python
-from datetime import timedelta
-
-from feast import Entity, FeatureView, Field, FileSource
-from feast.types import Float32, Int64
-
-user = Entity(name="user", join_keys=["user_id"])
-
-user_activity_source = FileSource(
-    name="user_activity_source",
-    path="data/user_activity.parquet",
-    timestamp_field="event_timestamp",
-    created_timestamp_column="created",
-)
-
-user_activity = FeatureView(
-    name="user_activity",
-    entities=[user],
-    ttl=timedelta(days=10),
-    schema=[
-        Field(name="purchases_30d", dtype=Int64),
-        Field(name="spend_30d", dtype=Float32),
-        Field(name="days_since_last_purchase", dtype=Int64),
-    ],
-    source=user_activity_source,
-)
-```
-
-Training and serving then read the same feature view:
+Once a `FeatureView` (`user_activity`) is registered with `feast apply`, training and serving read the same definition:
 
 ```python
 from feast import FeatureStore
