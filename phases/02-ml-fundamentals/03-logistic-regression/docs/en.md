@@ -74,43 +74,30 @@ The output $p$ is interpreted as $P(y=1 \mid x)$, the probability that the input
 
 ### Binary Cross-Entropy Loss
 
-You cannot use MSE for logistic regression. MSE with a sigmoid creates a non-convex cost surface with many local minima. Instead, use binary cross-entropy (log loss):
+You cannot use MSE for logistic regression because MSE composed with sigmoid is non-convex. Instead, use binary cross-entropy (log loss), which you derived from maximum likelihood and information theory in Phase 1 Lessons 6 and 9:
 
 ```math
-\text{Loss} = -\frac{1}{n} \sum \left( y \log(p) + (1-y) \log(1-p) \right)
+\text{Loss} = -\frac{1}{n} \sum_{i=1}^{n} \left( y_i \log(p_i) + (1-y_i) \log(1-p_i) \right)
 ```
 
-Why this works:
-- When $y=1$ and $p$ is close to 1: $\log(1) = 0$, so loss is near 0 (correct, low cost)
-- When $y=1$ and $p$ is close to 0: $\log(0)$ approaches negative infinity, so loss is huge (wrong, high cost)
-- When $y=0$ and $p$ is close to 0: $\log(1) = 0$, so loss is near 0 (correct, low cost)
-- When $y=0$ and $p$ is close to 1: $\log(0)$ approaches negative infinity, so loss is huge (wrong, high cost)
+Compare two predictions when the true label is $y = 1$:
+- Confident and right ($p = 0.90$): $-\log(0.90) \approx 0.105$ (small penalty).
+- Confident and wrong ($p = 0.01$): $-\log(0.01) \approx 4.605$ (over 40 times larger).
 
-This loss function is convex for logistic regression, so every local minimum is a global minimum and gradient descent cannot get stuck in a bad one. On perfectly separable data the loss keeps falling as the weights grow, so no finite minimum exists; L2 regularization fixes that and makes the minimum unique.
+This loss function is convex for logistic regression, so every local minimum is a global minimum. On perfectly separable data the loss keeps falling as weights grow, so adding L2 regularization guarantees a unique finite minimum.
 
 ### Gradient Descent for Logistic Regression
 
-The gradients for binary cross-entropy with sigmoid have a clean form:
+By the chain rule, $\frac{\partial L}{\partial p} = \frac{p - y}{p(1-p)}$ and $\frac{\partial p}{\partial z} = \sigma'(z) = p(1-p)$. The $p(1-p)$ terms cancel cleanly, leaving:
 
 ```math
 \begin{aligned}
-\frac{\partial L}{\partial w} &= \frac{1}{n} \sum (p - y) \, x \\
-\frac{\partial L}{\partial b} &= \frac{1}{n} \sum (p - y)
+\frac{\partial L}{\partial w} &= \frac{1}{n} \sum_{i=1}^{n} (p_i - y_i) \, x_i \\
+\frac{\partial L}{\partial b} &= \frac{1}{n} \sum_{i=1}^{n} (p_i - y_i)
 \end{aligned}
 ```
 
-These look identical to the linear regression gradients. The difference is that $p = \sigma(wx + b)$ instead of $p = wx + b$. The sigmoid introduces the nonlinearity, but the gradient update rule stays the same.
-
-```mermaid
-flowchart TD
-    A[Initialize w=0, b=0] --> B[Forward pass: z = wx+b, p = sigmoid z]
-    B --> C[Compute loss: binary cross-entropy]
-    C --> D["Compute gradients: dw = (1/n) * sum((p-y)*x)"]
-    D --> E[Update: w = w - lr*dw, b = b - lr*db]
-    E --> F{Converged?}
-    F -->|No| B
-    F -->|Yes| G[Model trained]
-```
+The update rule has the exact same shape as linear regression, except $p = \sigma(wx + b)$ instead of $wx + b$.
 
 ### The Decision Boundary
 
@@ -142,34 +129,20 @@ where $y_k$ is 1 for the true class and 0 for all others (one-hot encoding).
 
 ### Evaluation Metrics
 
-Accuracy alone is not enough. For a dataset with 95% negative and 5% positive, a model that always predicts negative gets 95% accuracy but is useless.
-
-**Confusion Matrix**:
+Accuracy alone misleads on imbalanced data. Suppose 100 emails contain 5 spam (`Pos`) and 95 ham (`Neg`), and a dummy model predicts `Neg` for every email:
 
 | | Predicted Positive | Predicted Negative |
 |---|---|---|
-| Actually Positive | True Positive (TP) | False Negative (FN) |
-| Actually Negative | False Positive (FP) | True Negative (TN) |
+| **Actually Positive (5)** | `TP = 0` | `FN = 5` |
+| **Actually Negative (95)** | `FP = 0` | `TN = 95` |
 
-**Precision**: Of all predicted positives, how many are actually positive?
-```math
-\text{Precision} = \frac{TP}{TP + FP}
-```
+Accuracy is `(0 + 95) / 100 = 95%`, yet the model catches zero spam. Three metrics expose the failure:
 
-**Recall** (Sensitivity): Of all actual positives, how many did we catch?
-```math
-\text{Recall} = \frac{TP}{TP + FN}
-```
+- **Precision** $= \frac{TP}{TP + FP}$: of predicted positives, how many are right? Prioritize when false positives are costly (spam filtering).
+- **Recall** $= \frac{TP}{TP + FN}$: of actual positives, how many did we find? Prioritize when false negatives are costly (cancer screening).
+- **F1 Score** $= 2 \cdot \frac{\text{Precision} \cdot \text{Recall}}{\text{Precision} + \text{Recall}}$: harmonic mean balancing both.
 
-**F1 Score**: Harmonic mean of precision and recall. Balances both metrics.
-```math
-F_1 = 2 \cdot \frac{\text{Precision} \cdot \text{Recall}}{\text{Precision} + \text{Recall}}
-```
-
-When to prioritize:
-- **Precision**: when false positives are costly (spam filter, you do not want to block legitimate email)
-- **Recall**: when false negatives are costly (cancer screening, you do not want to miss a tumor)
-- **F1**: when you need a single balanced metric
+Because logistic regression outputs probabilities, changing the decision threshold shifts the precision-recall tradeoff without retraining. Lesson 9 covers ROC-AUC, PR curves, and cross-validation in full.
 
 ```figure
 logistic-sigmoid
@@ -177,52 +150,24 @@ logistic-sigmoid
 
 ## Build It
 
-### Step 1: Sigmoid function and data generation
+The complete runnable implementations live in `code/logistic_regression.py` (with ports in `code/main.jl` and `code/main.rs`). Below are the core pieces: binary logistic regression, numerically stable softmax, and threshold tuning.
+
+### Step 1: Sigmoid and Binary Logistic Regression
+
+Clamp `z` before `math.exp(-z)` to avoid overflow, then update weights with `(p - y) * x`:
 
 ```python
-import random
 import math
 
 def sigmoid(z):
     z = max(-500, min(500, z))
     return 1.0 / (1.0 + math.exp(-z))
 
-
-random.seed(42)
-N = 200
-X = []
-y = []
-
-for _ in range(N // 2):
-    X.append([random.gauss(2, 1), random.gauss(2, 1)])
-    y.append(0)
-
-for _ in range(N // 2):
-    X.append([random.gauss(5, 1), random.gauss(5, 1)])
-    y.append(1)
-
-combined = list(zip(X, y))
-random.shuffle(combined)
-X, y = zip(*combined)
-X = list(X)
-y = list(y)
-
-print(f"Generated {N} samples (2 classes, 2 features)")
-print(f"Class 0 center: (2, 2), Class 1 center: (5, 5)")
-print(f"First 5 samples:")
-for i in range(5):
-    print(f"  Features: [{X[i][0]:.2f}, {X[i][1]:.2f}], Label: {y[i]}")
-```
-
-### Step 2: Logistic regression from scratch
-
-```python
 class LogisticRegression:
-    def __init__(self, n_features, learning_rate=0.01):
+    def __init__(self, n_features, learning_rate=0.1):
         self.weights = [0.0] * n_features
         self.bias = 0.0
         self.lr = learning_rate
-        self.loss_history = []
 
     def predict_proba(self, x):
         z = sum(w * xi for w, xi in zip(self.weights, x)) + self.bias
@@ -231,234 +176,60 @@ class LogisticRegression:
     def predict(self, x, threshold=0.5):
         return 1 if self.predict_proba(x) >= threshold else 0
 
-    def compute_loss(self, X, y):
-        n = len(y)
-        total = 0.0
-        for i in range(n):
-            p = self.predict_proba(X[i])
-            p = max(1e-15, min(1 - 1e-15, p))
-            total += y[i] * math.log(p) + (1 - y[i]) * math.log(1 - p)
-        return -total / n
-
-    def fit(self, X, y, epochs=1000, print_every=200):
-        n = len(y)
-        n_features = len(X[0])
-        for epoch in range(epochs):
-            dw = [0.0] * n_features
-            db = 0.0
-            for i in range(n):
-                p = self.predict_proba(X[i])
-                error = p - y[i]
-                for j in range(n_features):
-                    dw[j] += error * X[i][j]
-                db += error
-            for j in range(n_features):
-                self.weights[j] -= self.lr * (dw[j] / n)
+    def fit(self, X, y, epochs=1000):
+        n, d = len(y), len(X[0])
+        for _ in range(epochs):
+            dw, db = [0.0] * d, 0.0
+            for xi, yi in zip(X, y):
+                err = self.predict_proba(xi) - yi
+                for j in range(d):
+                    dw[j] += err * xi[j]
+                db += err
+            self.weights = [w - self.lr * g / n for w, g in zip(self.weights, dw)]
             self.bias -= self.lr * (db / n)
-            loss = self.compute_loss(X, y)
-            self.loss_history.append(loss)
-            if epoch % print_every == 0:
-                print(f"  Epoch {epoch:4d} | Loss: {loss:.4f} | w: [{self.weights[0]:.3f}, {self.weights[1]:.3f}] | b: {self.bias:.3f}")
         return self
-
-    def accuracy(self, X, y):
-        correct = sum(1 for i in range(len(y)) if self.predict(X[i]) == y[i])
-        return correct / len(y)
-
-
-split = int(0.8 * N)
-X_train, X_test = X[:split], X[split:]
-y_train, y_test = y[:split], y[split:]
-
-print("\n=== Training Logistic Regression ===")
-model = LogisticRegression(n_features=2, learning_rate=0.1)
-model.fit(X_train, y_train, epochs=1000, print_every=200)
-
-print(f"\nTrain accuracy: {model.accuracy(X_train, y_train):.4f}")
-print(f"Test accuracy:  {model.accuracy(X_test, y_test):.4f}")
-print(f"Weights: [{model.weights[0]:.4f}, {model.weights[1]:.4f}]")
-print(f"Bias: {model.bias:.4f}")
 ```
 
-### Step 3: Confusion matrix and metrics from scratch
+### Step 2: Numerically Stable Softmax (Multi-Class)
+
+Subtracting `max(scores)` before exponentiating prevents floating-point overflow without changing the output probabilities (Phase 1 Lesson 13):
 
 ```python
-class ClassificationMetrics:
-    def __init__(self, y_true, y_pred):
-        self.tp = sum(1 for t, p in zip(y_true, y_pred) if t == 1 and p == 1)
-        self.tn = sum(1 for t, p in zip(y_true, y_pred) if t == 0 and p == 0)
-        self.fp = sum(1 for t, p in zip(y_true, y_pred) if t == 0 and p == 1)
-        self.fn = sum(1 for t, p in zip(y_true, y_pred) if t == 1 and p == 0)
-
-    def accuracy(self):
-        total = self.tp + self.tn + self.fp + self.fn
-        return (self.tp + self.tn) / total if total > 0 else 0
-
-    def precision(self):
-        denom = self.tp + self.fp
-        return self.tp / denom if denom > 0 else 0
-
-    def recall(self):
-        denom = self.tp + self.fn
-        return self.tp / denom if denom > 0 else 0
-
-    def f1(self):
-        p = self.precision()
-        r = self.recall()
-        return 2 * p * r / (p + r) if (p + r) > 0 else 0
-
-    def print_confusion_matrix(self):
-        print(f"\n  Confusion Matrix:")
-        print(f"                  Predicted")
-        print(f"                  Pos   Neg")
-        print(f"  Actual Pos     {self.tp:4d}  {self.fn:4d}")
-        print(f"  Actual Neg     {self.fp:4d}  {self.tn:4d}")
-
-    def print_report(self):
-        self.print_confusion_matrix()
-        print(f"\n  Accuracy:  {self.accuracy():.4f}")
-        print(f"  Precision: {self.precision():.4f}")
-        print(f"  Recall:    {self.recall():.4f}")
-        print(f"  F1 Score:  {self.f1():.4f}")
-
-
-y_pred_test = [model.predict(x) for x in X_test]
-print("\n=== Classification Report (Test Set) ===")
-metrics = ClassificationMetrics(y_test, y_pred_test)
-metrics.print_report()
+def softmax(scores):
+    max_score = max(scores)
+    exps = [math.exp(s - max_score) for s in scores]
+    total = sum(exps)
+    return [e / total for e in exps]
 ```
 
-### Step 4: Decision boundary analysis
+In `SoftmaxRegression.fit`, each class $k$ uses the same gradient shape `error = probs[k] - (1.0 if y[i] == k else 0.0)` and updates its own weight vector.
 
-```python
-print("\n=== Decision Boundary ===")
-w1, w2 = model.weights
-b = model.bias
-print(f"Decision boundary: {w1:.4f}*x1 + {w2:.4f}*x2 + {b:.4f} = 0")
-if abs(w2) > 1e-10:
-    print(f"Solved for x2:     x2 = {-w1/w2:.4f}*x1 + {-b/w2:.4f}")
+### Step 3: Expected Output and Threshold Tradeoff
 
-print("\nSample predictions near the boundary:")
-test_points = [
-    [3.0, 3.0],
-    [3.5, 3.5],
-    [4.0, 4.0],
-    [2.5, 2.5],
-    [5.0, 5.0],
-]
-for point in test_points:
-    prob = model.predict_proba(point)
-    pred = model.predict(point)
-    print(f"  [{point[0]}, {point[1]}] -> prob={prob:.4f}, class={pred}")
+Run `python code/logistic_regression.py` to train both models and sweep decision thresholds on the held-out test set:
+
+```text
+=== Training Logistic Regression (2 classes: centers (2,2) and (5,5)) ===
+Train accuracy: 0.9875 | Test accuracy: 1.0000
+Decision boundary: 0.9886*x1 + 0.7629*x2 - 5.9623 = 0
+
+Sample predictions near the boundary:
+  [3.0, 3.0] -> prob=0.3301, class=0
+  [3.5, 3.5] -> prob=0.5419, class=1
+  [4.0, 4.0] -> prob=0.7396, class=1
+
+=== Multi-class Softmax Regression (3 classes) ===
+Train accuracy: 0.9917 | Test accuracy: 1.0000
+
+=== Threshold Tuning ===
+ Threshold   Accuracy  Precision     Recall         F1
+----------------------------------------------------
+       0.3     0.9500     0.9130     1.0000     0.9545
+       0.5     1.0000     1.0000     1.0000     1.0000
+       0.7     0.9500     1.0000     0.9048     0.9500
 ```
 
-### Step 5: Multi-class with softmax
-
-```python
-class SoftmaxRegression:
-    def __init__(self, n_features, n_classes, learning_rate=0.01):
-        self.n_features = n_features
-        self.n_classes = n_classes
-        self.lr = learning_rate
-        self.weights = [[0.0] * n_features for _ in range(n_classes)]
-        self.biases = [0.0] * n_classes
-
-    def softmax(self, scores):
-        max_score = max(scores)
-        exp_scores = [math.exp(s - max_score) for s in scores]
-        total = sum(exp_scores)
-        return [e / total for e in exp_scores]
-
-    def predict_proba(self, x):
-        scores = [
-            sum(self.weights[k][j] * x[j] for j in range(self.n_features)) + self.biases[k]
-            for k in range(self.n_classes)
-        ]
-        return self.softmax(scores)
-
-    def predict(self, x):
-        probs = self.predict_proba(x)
-        return probs.index(max(probs))
-
-    def fit(self, X, y, epochs=1000, print_every=200):
-        n = len(y)
-        for epoch in range(epochs):
-            grad_w = [[0.0] * self.n_features for _ in range(self.n_classes)]
-            grad_b = [0.0] * self.n_classes
-            total_loss = 0.0
-            for i in range(n):
-                probs = self.predict_proba(X[i])
-                for k in range(self.n_classes):
-                    target = 1.0 if y[i] == k else 0.0
-                    error = probs[k] - target
-                    for j in range(self.n_features):
-                        grad_w[k][j] += error * X[i][j]
-                    grad_b[k] += error
-                true_prob = max(probs[y[i]], 1e-15)
-                total_loss -= math.log(true_prob)
-            for k in range(self.n_classes):
-                for j in range(self.n_features):
-                    self.weights[k][j] -= self.lr * (grad_w[k][j] / n)
-                self.biases[k] -= self.lr * (grad_b[k] / n)
-            if epoch % print_every == 0:
-                print(f"  Epoch {epoch:4d} | Loss: {total_loss / n:.4f}")
-        return self
-
-    def accuracy(self, X, y):
-        correct = sum(1 for i in range(len(y)) if self.predict(X[i]) == y[i])
-        return correct / len(y)
-
-
-random.seed(42)
-X_3class = []
-y_3class = []
-
-centers = [(1, 1), (5, 1), (3, 5)]
-for label, (cx, cy) in enumerate(centers):
-    for _ in range(50):
-        X_3class.append([random.gauss(cx, 0.8), random.gauss(cy, 0.8)])
-        y_3class.append(label)
-
-combined = list(zip(X_3class, y_3class))
-random.shuffle(combined)
-X_3class, y_3class = zip(*combined)
-X_3class = list(X_3class)
-y_3class = list(y_3class)
-
-split_3 = int(0.8 * len(X_3class))
-X_train_3 = X_3class[:split_3]
-y_train_3 = y_3class[:split_3]
-X_test_3 = X_3class[split_3:]
-y_test_3 = y_3class[split_3:]
-
-print("\n=== Multi-class Softmax Regression (3 classes) ===")
-softmax_model = SoftmaxRegression(n_features=2, n_classes=3, learning_rate=0.1)
-softmax_model.fit(X_train_3, y_train_3, epochs=1000, print_every=200)
-print(f"\nTrain accuracy: {softmax_model.accuracy(X_train_3, y_train_3):.4f}")
-print(f"Test accuracy:  {softmax_model.accuracy(X_test_3, y_test_3):.4f}")
-
-print("\nSample predictions:")
-for i in range(5):
-    probs = softmax_model.predict_proba(X_test_3[i])
-    pred = softmax_model.predict(X_test_3[i])
-    print(f"  True: {y_test_3[i]}, Predicted: {pred}, Probs: [{', '.join(f'{p:.3f}' for p in probs)}]")
-```
-
-### Step 6: Threshold tuning
-
-```python
-print("\n=== Threshold Tuning ===")
-print("Default threshold: 0.5. Adjusting the threshold trades precision for recall.\n")
-
-thresholds = [0.3, 0.4, 0.5, 0.6, 0.7]
-print(f"{'Threshold':>10} {'Accuracy':>10} {'Precision':>10} {'Recall':>10} {'F1':>10}")
-print("-" * 52)
-
-for t in thresholds:
-    y_pred_t = [1 if model.predict_proba(x) >= t else 0 for x in X_test]
-    m = ClassificationMetrics(y_test, y_pred_t)
-    print(f"{t:>10.1f} {m.accuracy():>10.4f} {m.precision():>10.4f} {m.recall():>10.4f} {m.f1():>10.4f}")
-```
+Lowering the threshold to `0.3` keeps recall at `1.000` at the cost of extra false positives (`precision = 0.913`); raising it to `0.7` keeps precision at `1.000` while missing some positives (`recall = 0.905`).
 
 ## Use It
 
@@ -502,8 +273,10 @@ Your from-scratch implementation produces the same decision boundary and metrics
 ## Ship It
 
 This lesson produces:
-- `code/logistic_regression.py` - logistic regression from scratch with metrics
-- `code/main.rs` - the same code in Rust, stdlib only. Run it with `rustc --edition 2021 code/main.rs && ./main`.
+- `outputs/skill-classification-baseline.md` - a decision guide for setting up classification baselines and threshold tuning
+- `code/logistic_regression.py` - binary and softmax regression from scratch with metrics
+- `code/main.jl` - Julia port of the from-scratch implementation
+- `code/main.rs` - Rust port, stdlib only (`rustc --edition 2021 code/main.rs && ./main`)
 
 ## Exercises
 
