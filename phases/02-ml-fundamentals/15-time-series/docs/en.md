@@ -109,9 +109,13 @@ The original series had a quadratic trend. First differencing turned it into a l
 
 ### Autocorrelation
 
-Autocorrelation measures how much a value at time $t$ correlates with the value at time $t-k$ ($k$ steps in the past). The autocorrelation function (ACF) plots this correlation for each lag $k$.
+Autocorrelation measures how much a value at time $t$ correlates with the value $k$ steps earlier:
 
-**ACF tells you:**
+```math
+\text{ACF}(k) = \frac{\frac{1}{n-k}\sum_{t=1}^{n-k}(y_t - \bar{y})(y_{t+k} - \bar{y})}{\text{Var}(y)}
+```
+
+For example, in daily sales with a weekly cycle, $\text{ACF}(7)$ and $\text{ACF}(14)$ spike strongly positive because Mondays resemble prior Mondays. The autocorrelation function (ACF) tells you:
 - How far back the series remembers. If ACF drops to zero after lag 5, values more than 5 steps ago are irrelevant.
 - Whether seasonality exists. If ACF spikes at lag 12 (monthly data), there is yearly seasonality.
 - How many lag features to create. Use lags up to where ACF becomes negligible.
@@ -132,13 +136,12 @@ Take the series [10, 12, 14, 13, 15] and create lag-1 and lag-2 features:
 
 Now you have a standard regression problem. Any ML model (linear regression, random forest, gradient boosting) can predict the target from the lags.
 
-Additional features you can engineer:
-- **Rolling statistics:** mean, std, min, max over the last k values
+Additional features you can engineer (always computed strictly from $t-1$ and earlier):
+- **Rolling statistics:** mean, std, min, and max over the last 7 or 14 steps capture local trend and volatility that raw lags miss
 - **Calendar features:** day of week, month, is_holiday, is_weekend
 - **Differenced values:** change from previous step
 - **Expanding statistics:** cumulative mean, cumulative sum
-- **Ratio features:** current value / rolling mean (how far from recent average)
-- **Interaction features:** lag_1 * day_of_week (weekday effects on momentum)
+- **Ratio & interaction features:** current value / rolling mean, or `lag_1 * day_of_week`
 
 **How many lags?** Use the autocorrelation function. If ACF is significant up to lag 10, use at least 10 lags. If there is weekly seasonality, include lag 7 (and possibly 14). More lags give the model more history but also more features to fit, increasing the risk of overfitting.
 
@@ -233,6 +236,8 @@ For most practical problems, start with recursive for short horizons (1-5 steps)
 | Ignoring scale changes | Revenue doubles but patterns stay | Model percentage change instead of absolute |
 | Too many lag features | "More history is better" | Use ACF to determine relevant lags |
 | Not differencing | "The model will figure it out" | Tree models handle trends; linear models need stationarity |
+
+Two extra practitioner rules pay off on almost every real series: always hold out **at least one full seasonal cycle** in your test set so you evaluate across every season, and **log-transform** (`np.log1p`) positive right-skewed series to stabilize growing variance and turn multiplicative seasonality into additive seasonality.
 
 ```figure
 f3-series-decompose
@@ -330,6 +335,26 @@ def autocorrelation(series, max_lag=20):
     return acf
 ```
 
+### Expected Output
+
+Run `python code/time_series.py` to see stationarity differencing, weekly ACF spikes, and the optimistic bias of random splitting:
+
+```text
+STATIONARITY CHECK
+  Original (trend + seasonality): Stationary = False
+  After 1st differencing:         Stationary = True
+
+AUTOCORRELATION (differenced series, 95% threshold +/-0.103)
+  Lag  7: ACF = +0.6765  (weekly seasonality spike)
+  Lag 14: ACF = +0.6720  (two-week spike)
+
+RANDOM SPLIT vs WALK-FORWARD (AR(10))
+  Random 80/20 split MSE:  5.9230
+  Walk-forward mean MSE:   9.4137   (random split understates error by 37%)
+```
+
+Notice how a random 80/20 split reports an MSE (`5.92`) that is 37% lower than the honest walk-forward MSE (`9.41`) because it leaks neighboring future points into training.
+
 ## Use It
 
 With sklearn, you use lag features directly with any regressor:
@@ -382,50 +407,19 @@ scores = cross_val_score(model, X, y, cv=TimeSeriesSplit(n_splits=5))
 print(f"Mean score: {scores.mean():.4f} +/- {scores.std():.4f}")
 ```
 
-### Evaluation Metrics
+### Time-Series Metrics and Baselines
 
-Time series forecasting uses regression metrics, but with time-aware context:
+In addition to MAE and RMSE from Lesson 9, forecasting relies on **MAPE** ($\text{mean}(\lvert (y - \hat{y})/y \rvert) \times 100$, undefined when $y = 0$) and two mandatory baselines:
+- **Persistence (naive):** predict $\hat{y}_t = y_{t-1}$.
+- **Seasonal naive:** predict $\hat{y}_t = y_{t-s}$ (same day last week or same month last year).
 
-- **MAE (Mean Absolute Error):** Average of $\lvert y_{\text{true}} - y_{\text{pred}} \rvert$. Easy to interpret in original units. "On average, predictions are off by 3.2 degrees."
-- **RMSE (Root Mean Squared Error):** Square root of mean squared error. Penalizes large errors more than MAE. Use when big errors are worse than many small errors.
-- **MAPE (Mean Absolute Percentage Error):** Average of |error / true_value| * 100. Scale-independent, useful for comparing across different series. But undefined when true values are zero.
-- **Naive baseline comparison:** Always compare against simple baselines. The seasonal naive baseline predicts the value from one period ago (yesterday, last week). If your model cannot beat naive, something is wrong.
-
-### Rolling Features
-
-The code demonstrates adding rolling statistics (mean, std, min, max over windows of 7 and 14 days) to lag features. These give the model information about recent trends and volatility that lag features alone do not capture.
-
-For example, if the rolling mean is rising, it suggests an upward trend. If the rolling std is increasing, it suggests growing volatility. These are the kinds of patterns that tree-based models can learn from but linear models cannot.
+If an ML model cannot beat the seasonal naive baseline under walk-forward validation, check for target misalignment or non-stationarity before tuning hyperparameters.
 
 ## Ship It
 
 This lesson produces:
-- `outputs/prompt-time-series-advisor.md` -- a prompt for framing time series problems
-- `code/time_series.py` -- lag features, walk-forward validation, AR model, stationarity checks
-
-### Baselines You Must Beat
-
-Before building any model, establish baselines:
-
-1. **Last value (persistence).** Predict that tomorrow will be the same as today. For many series, this is surprisingly hard to beat.
-2. **Seasonal naive.** Predict that today will be the same as the same day last week (or last year). If your model cannot beat this, it has not learned any useful pattern beyond seasonality.
-3. **Moving average.** Predict the average of the last k values. Smooths noise but cannot capture sudden changes.
-
-If your fancy ML model loses to the seasonal naive baseline, you have a bug. Most commonly: future leakage in features, wrong evaluation method, or the series is truly random and unpredictable.
-
-### Practical Tips
-
-1. **Start with plotting.** Before any modeling, plot the raw series. Look for trends, seasonality, outliers, structural breaks (sudden changes in behavior). A 30-second visual inspection often tells you more than an hour of automated analysis.
-
-2. **Difference first, model second.** If the series has a clear trend, difference it before creating lag features. Tree-based models can handle trends, but linear models without an explicit trend term cannot. Stop once the series is stationary: each extra round of differencing adds noise and throws away level information.
-
-3. **Hold out at least one full seasonal cycle.** If you have weekly seasonality, your test set needs at least one full week. If monthly, at least one full month. Otherwise you cannot evaluate whether the model captured the seasonal pattern.
-
-4. **Monitor in production.** Time series models degrade over time as the world changes. Track prediction errors on a rolling basis. When errors start increasing, retrain the model on recent data.
-
-5. **Beware of regime changes.** A model trained on pre-pandemic data will not predict post-pandemic behavior. Include indicators of known regime changes as features, or use a sliding window that forgets old data.
-
-6. **Log-transform skewed series.** Revenue, prices, and counts are often right-skewed. Taking the log stabilizes variance and makes multiplicative patterns additive, which linear models can handle. Forecast in log space, then exponentiate to get back to original units.
+- `outputs/prompt-time-series-advisor.md` - a prompt for framing time series problems, choosing splits, and auditing temporal leakage
+- `code/time_series.py` - lag features, walk-forward validation, AR model, stationarity checks, and ACF analysis
 
 ## Exercises
 
