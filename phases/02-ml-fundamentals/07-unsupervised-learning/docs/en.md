@@ -22,6 +22,8 @@ Unsupervised learning finds patterns without being told what to look for. It gro
 
 The catch: without labels, you cannot directly measure "right" or "wrong." You need different tools to evaluate whether the structure your algorithm found is meaningful.
 
+Lesson 1 split unsupervised learning into two halves: dimensionality reduction and clustering. You already built PCA, t-SNE, and UMAP in Phase 1 Lesson 10; this lesson builds the clustering half, which often runs after PCA to avoid the curse of dimensionality from Lesson 6.
+
 ## The Concept
 
 ### Clustering: Grouping Similar Things Together
@@ -54,13 +56,18 @@ Lloyd's algorithm:
 
 The objective function (inertia) measures the total squared distance from each point to its assigned centroid. K-Means minimizes this, but only finds a local minimum. Different initializations can give different results.
 
+Trace one iteration on four 1D points `[1, 2, 8, 10]` with $K = 2$ and initial centroids `c_0 = 1, c_1 = 2`:
+- **Assign:** `1` goes to `c_0`; `2, 8, 10` are closer to `c_1` (`{1}` and `{2, 8, 10}`).
+- **Update:** new centroids are `c_0 = 1.0` and `c_1 = (2 + 8 + 10) / 3 = 6.67`.
+- **Next pass:** `1, 2` are closer to `1.0` and `8, 10` are closer to `6.67`, moving centroids to `1.5` and `9.0` (converged).
+
 ### Choosing K
 
 Two standard methods:
 
 **Elbow method:** Run K-Means for $K = 1, 2, 3, \ldots, n$. Plot inertia vs K. Look for the "elbow" where adding more clusters stops reducing inertia significantly.
 
-**Silhouette score:** For each point, measure how similar it is to its own cluster ($a$) versus the nearest other cluster ($b$). The silhouette coefficient is $(b - a) / \max(a, b)$, ranging from -1 (wrong cluster) to +1 (well-clustered). Average across all points for a global score.
+**Silhouette score:** For each point, measure mean distance to its own cluster ($a$) versus the nearest other cluster ($b$). The score is $(b - a) / \max(a, b)$, ranging from `-1` (wrong cluster) to `+1` (well-clustered). For point `1` in our converged clusters `{1, 2}` and `{8, 10}`, $a = 1.0$ (distance to `2`) and $b = (7 + 9)/2 = 8.0$, giving $(8 - 1)/8 = 0.875$.
 
 ### DBSCAN: Density-Based Clustering
 
@@ -97,14 +104,18 @@ The "closeness" between clusters can be measured as:
 
 ### Gaussian Mixture Models (GMM)
 
-K-Means gives hard assignments: each point belongs to exactly one cluster. GMM gives soft assignments: each point has a probability of belonging to each cluster.
+K-Means gives hard assignments: each point belongs to exactly one cluster. GMM gives soft assignments: each point has a probability (responsibility) of belonging to each of $K$ Gaussian components with mixing weights $\pi_j$, means $\mu_j$, and covariances $\Sigma_j$.
 
-GMM assumes the data is generated from a mixture of K Gaussian distributions, each with its own mean and covariance. The Expectation-Maximization (EM) algorithm alternates between:
+The Expectation-Maximization (EM) algorithm alternates between two steps:
 
-- **E-step**: compute the probability that each point belongs to each Gaussian
-- **M-step**: update the mean, covariance, and mixing weight of each Gaussian to maximize the likelihood of the data
+```math
+\begin{aligned}
+\text{E-step:} \quad & \gamma_{ij} = \frac{\pi_j \, \mathcal{N}(x_i \mid \mu_j, \Sigma_j)}{\sum_{m=1}^{K} \pi_m \, \mathcal{N}(x_i \mid \mu_m, \Sigma_m)} \\[6pt]
+\text{M-step:} \quad & N_j = \sum_{i=1}^{n} \gamma_{ij}, \quad \pi_j = \frac{N_j}{n}, \quad \mu_j = \frac{1}{N_j} \sum_{i=1}^{n} \gamma_{ij} x_i
+\end{aligned}
+```
 
-GMM can model elliptical clusters (not just spherical like K-Means) and naturally handles overlapping clusters.
+With full covariance matrices $\Sigma_j$ (as in `GaussianMixture(covariance_type="full")`), GMM models elliptical and overlapping clusters. For clarity, our from-scratch implementation below uses a single scalar (isotropic) variance per cluster.
 
 ### When to Use Which
 
@@ -115,12 +126,9 @@ GMM can model elliptical clusters (not just spherical like K-Means) and naturall
 | Hierarchical | Small datasets, need dendrogram, unknown K | Large datasets ($O(n^2)$ memory) |
 | GMM | Overlapping clusters, soft assignments needed | Very large datasets, too many dimensions |
 
-### Anomaly Detection with Clustering
+### Anomaly Detection Preview
 
-Clustering naturally supports anomaly detection:
-- **K-Means**: points far from any centroid are anomalies
-- **DBSCAN**: noise points are anomalies by definition
-- **GMM**: points with low probability under all Gaussians are anomalies
+Clustering also provides a quick anomaly signal: points far from every K-Means centroid, labeled `-1` (noise) by DBSCAN, or assigned near-zero probability by a GMM are outlier candidates. Lesson 16 covers dedicated anomaly detection methods (Isolation Forest, LOF, Z-score, IQR) in full.
 
 ```figure
 kmeans-step
@@ -128,331 +136,104 @@ kmeans-step
 
 ## Build It
 
-### Step 1: K-Means from scratch
+The complete runnable implementations (including data generators, silhouette scoring, and Ward hierarchical clustering) live in `code/clustering.py` and the TypeScript port `code/clustering.ts` (`npx tsx code/clustering.ts`). Below are the three core loops.
+
+### Step 1: K-Means assign-and-update loop
 
 ```python
-import math
-import random
-
-
-def euclidean_distance(a, b):
-    return math.sqrt(sum((ai - bi) ** 2 for ai, bi in zip(a, b)))
-
-
 def kmeans(data, k, max_iterations=100, seed=42):
     random.seed(seed)
-    n_features = len(data[0])
-
     centroids = random.sample(data, k)
-
-    for iteration in range(max_iterations):
+    for _ in range(max_iterations):
         clusters = [[] for _ in range(k)]
         assignments = []
-
         for point in data:
-            distances = [euclidean_distance(point, c) for c in centroids]
-            nearest = distances.index(min(distances))
+            nearest = min(range(k), key=lambda c: euclidean_distance(point, centroids[c]))
             clusters[nearest].append(point)
             assignments.append(nearest)
-
-        new_centroids = []
-        for cluster in clusters:
-            if len(cluster) == 0:
-                new_centroids.append(random.choice(data))
-                continue
-            centroid = [
-                sum(point[j] for point in cluster) / len(cluster)
-                for j in range(n_features)
-            ]
-            new_centroids.append(centroid)
-
-        if all(
-            euclidean_distance(old, new) < 1e-6
-            for old, new in zip(centroids, new_centroids)
-        ):
-            print(f"  Converged at iteration {iteration + 1}")
+        new_centroids = [
+            [sum(p[j] for p in cl) / len(cl) for j in range(len(data[0]))]
+            if cl else random.choice(data)
+            for cl in clusters
+        ]
+        if all(euclidean_distance(a, b) < 1e-6 for a, b in zip(centroids, new_centroids)):
             break
-
         centroids = new_centroids
-
     return assignments, centroids
 ```
 
-### Step 2: Elbow method and silhouette score
+### Step 2: DBSCAN density expansion
 
-```python
-def compute_inertia(data, assignments, centroids):
-    total = 0.0
-    for point, cluster_id in zip(data, assignments):
-        total += euclidean_distance(point, centroids[cluster_id]) ** 2
-    return total
-
-
-def silhouette_score(data, assignments):
-    n = len(data)
-    if n < 2:
-        return 0.0
-
-    clusters = {}
-    for i, c in enumerate(assignments):
-        clusters.setdefault(c, []).append(i)
-
-    if len(clusters) < 2:
-        return 0.0
-
-    scores = []
-    for i in range(n):
-        own_cluster = assignments[i]
-        own_members = [j for j in clusters[own_cluster] if j != i]
-
-        if len(own_members) == 0:
-            scores.append(0.0)
-            continue
-
-        a = sum(euclidean_distance(data[i], data[j]) for j in own_members) / len(own_members)
-
-        b = float("inf")
-        for cluster_id, members in clusters.items():
-            if cluster_id == own_cluster:
-                continue
-            avg_dist = sum(euclidean_distance(data[i], data[j]) for j in members) / len(members)
-            b = min(b, avg_dist)
-
-        if max(a, b) == 0:
-            scores.append(0.0)
-        else:
-            scores.append((b - a) / max(a, b))
-
-    return sum(scores) / len(scores)
-
-
-def find_best_k(data, max_k=10):
-    print("Elbow method:")
-    inertias = []
-    for k in range(1, max_k + 1):
-        assignments, centroids = kmeans(data, k)
-        inertia = compute_inertia(data, assignments, centroids)
-        inertias.append(inertia)
-        print(f"  K={k}: inertia={inertia:.2f}")
-
-    print("\nSilhouette scores:")
-    for k in range(2, max_k + 1):
-        assignments, centroids = kmeans(data, k)
-        score = silhouette_score(data, assignments)
-        print(f"  K={k}: silhouette={score:.4f}")
-
-    return inertias
-```
-
-### Step 3: DBSCAN from scratch
+When a point has at least `min_samples` neighbors within `eps`, it becomes a core point and expands the cluster via breadth-first search:
 
 ```python
 def dbscan(data, eps, min_samples):
-    n = len(data)
-    labels = [-1] * n
-    cluster_id = 0
-
-    def region_query(point_idx):
-        neighbors = []
-        for i in range(n):
-            if euclidean_distance(data[point_idx], data[i]) <= eps:
-                neighbors.append(i)
-        return neighbors
-
-    visited = [False] * n
-
+    n, labels, visited, cluster_id = len(data), [-1] * len(data), [False] * len(data), 0
     for i in range(n):
         if visited[i]:
             continue
         visited[i] = True
-
-        neighbors = region_query(i)
-
+        neighbors = [j for j in range(n) if euclidean_distance(data[i], data[j]) <= eps]
         if len(neighbors) < min_samples:
-            labels[i] = -1
             continue
-
         labels[i] = cluster_id
-        seed_set = list(neighbors)
-        seed_set.remove(i)
-
-        j = 0
-        while j < len(seed_set):
-            q = seed_set[j]
-
+        queue = [j for j in neighbors if j != i]
+        for q in queue:
             if not visited[q]:
                 visited[q] = True
-                q_neighbors = region_query(q)
-                if len(q_neighbors) >= min_samples:
-                    for nb in q_neighbors:
-                        if nb not in seed_set:
-                            seed_set.append(nb)
-
+                q_nbs = [j for j in range(n) if euclidean_distance(data[q], data[j]) <= eps]
+                if len(q_nbs) >= min_samples:
+                    queue.extend(nb for nb in q_nbs if nb not in queue)
             if labels[q] == -1:
                 labels[q] = cluster_id
-
-            j += 1
-
         cluster_id += 1
-
     return labels
 ```
 
-### Step 4: Gaussian Mixture Model (EM algorithm)
+### Step 3: GMM E-step and M-step (isotropic variance)
+
+Each EM iteration computes responsibilities $\gamma_{ij}$ from the weighted Gaussian PDFs, then updates mixing weights, means, and scalar variances:
 
 ```python
-def gmm(data, k, max_iterations=100, seed=42):
-    random.seed(seed)
-    n = len(data)
-    d = len(data[0])
+# E-step: responsibilities[i][j] = P(cluster j | x_i)
+responsibilities = []
+for x in data:
+    probs = [weights[j] * gaussian_pdf(x, means[j], variances[j]) for j in range(k)]
+    total = sum(probs) or 1e-300
+    responsibilities.append([p / total for p in probs])
 
-    indices = random.sample(range(n), k)
-    means = [list(data[i]) for i in indices]
-    variances = [1.0] * k
-    weights = [1.0 / k] * k
-
-    def gaussian_pdf(x, mean, variance):
-        d = len(x)
-        coeff = 1.0 / ((2 * math.pi * variance) ** (d / 2))
-        exponent = -sum((xi - mi) ** 2 for xi, mi in zip(x, mean)) / (2 * variance)
-        return coeff * math.exp(max(exponent, -500))
-
-    for iteration in range(max_iterations):
-        responsibilities = []
-        for i in range(n):
-            probs = []
-            for j in range(k):
-                probs.append(weights[j] * gaussian_pdf(data[i], means[j], variances[j]))
-            total = sum(probs)
-            if total == 0:
-                total = 1e-300
-            responsibilities.append([p / total for p in probs])
-
-        old_means = [list(m) for m in means]
-
-        for j in range(k):
-            r_sum = sum(responsibilities[i][j] for i in range(n))
-            if r_sum < 1e-10:
-                continue
-
-            weights[j] = r_sum / n
-
-            for dim in range(d):
-                means[j][dim] = sum(
-                    responsibilities[i][j] * data[i][dim] for i in range(n)
-                ) / r_sum
-
-            variances[j] = sum(
-                responsibilities[i][j]
-                * sum((data[i][dim] - means[j][dim]) ** 2 for dim in range(d))
-                for i in range(n)
-            ) / (r_sum * d)
-            variances[j] = max(variances[j], 1e-6)
-
-        shift = sum(
-            euclidean_distance(old_means[j], means[j]) for j in range(k)
-        )
-        if shift < 1e-6:
-            print(f"  GMM converged at iteration {iteration + 1}")
-            break
-
-    assignments = []
-    for i in range(n):
-        assignments.append(responsibilities[i].index(max(responsibilities[i])))
-
-    return assignments, means, weights, responsibilities
-```
-
-### Step 5: Generate test data and run everything
-
-```python
-def make_blobs(centers, n_per_cluster=50, spread=0.5, seed=42):
-    random.seed(seed)
-    data = []
-    true_labels = []
-    for label, (cx, cy) in enumerate(centers):
-        for _ in range(n_per_cluster):
-            x = cx + random.gauss(0, spread)
-            y = cy + random.gauss(0, spread)
-            data.append([x, y])
-            true_labels.append(label)
-    return data, true_labels
-
-
-def make_moons(n_samples=200, noise=0.1, seed=42):
-    random.seed(seed)
-    data = []
-    labels = []
-    n_half = n_samples // 2
-    for i in range(n_half):
-        angle = math.pi * i / n_half
-        x = math.cos(angle) + random.gauss(0, noise)
-        y = math.sin(angle) + random.gauss(0, noise)
-        data.append([x, y])
-        labels.append(0)
-    for i in range(n_half):
-        angle = math.pi * i / n_half
-        x = 1 - math.cos(angle) + random.gauss(0, noise)
-        y = 1 - math.sin(angle) - 0.5 + random.gauss(0, noise)
-        data.append([x, y])
-        labels.append(1)
-    return data, labels
-
-
-if __name__ == "__main__":
-    centers = [[2, 2], [8, 3], [5, 8]]
-    data, true_labels = make_blobs(centers, n_per_cluster=50, spread=0.8)
-
-    print("=== K-Means on 3 blobs ===")
-    assignments, centroids = kmeans(data, k=3)
-    print(f"  Centroids: {[[round(c, 2) for c in cent] for cent in centroids]}")
-    sil = silhouette_score(data, assignments)
-    print(f"  Silhouette score: {sil:.4f}")
-
-    print("\n=== Elbow Method ===")
-    find_best_k(data, max_k=6)
-
-    print("\n=== DBSCAN on 3 blobs ===")
-    db_labels = dbscan(data, eps=1.5, min_samples=5)
-    n_clusters = len(set(db_labels) - {-1})
-    n_noise = db_labels.count(-1)
-    print(f"  Found {n_clusters} clusters, {n_noise} noise points")
-
-    print("\n=== GMM on 3 blobs ===")
-    gmm_assignments, gmm_means, gmm_weights, _ = gmm(data, k=3)
-    print(f"  Means: {[[round(m, 2) for m in mean] for mean in gmm_means]}")
-    print(f"  Weights: {[round(w, 3) for w in gmm_weights]}")
-    gmm_sil = silhouette_score(data, gmm_assignments)
-    print(f"  Silhouette score: {gmm_sil:.4f}")
-
-    print("\n=== DBSCAN on moons (non-spherical clusters) ===")
-    moon_data, moon_labels = make_moons(n_samples=200, noise=0.1)
-    moon_db = dbscan(moon_data, eps=0.3, min_samples=5)
-    n_moon_clusters = len(set(moon_db) - {-1})
-    n_moon_noise = moon_db.count(-1)
-    print(f"  Found {n_moon_clusters} clusters, {n_moon_noise} noise points")
-
-    print("\n=== K-Means on moons (will fail to separate) ===")
-    moon_km, moon_centroids = kmeans(moon_data, k=2)
-    moon_sil = silhouette_score(moon_data, moon_km)
-    print(f"  Silhouette score: {moon_sil:.4f}")
-    print("  K-Means splits moons poorly because they are not spherical")
-
-    print("\n=== Anomaly detection with DBSCAN ===")
-    anomaly_data = list(data)
-    anomaly_data.append([20.0, 20.0])
-    anomaly_data.append([-5.0, -5.0])
-    anomaly_data.append([15.0, 0.0])
-    anomaly_labels = dbscan(anomaly_data, eps=1.5, min_samples=5)
-    anomalies = [
-        anomaly_data[i]
-        for i in range(len(anomaly_labels))
-        if anomaly_labels[i] == -1
+# M-step: weighted average for each component j
+for j in range(k):
+    r_sum = sum(responsibilities[i][j] for i in range(n))
+    weights[j] = r_sum / n
+    means[j] = [
+        sum(responsibilities[i][j] * data[i][dim] for i in range(n)) / r_sum
+        for dim in range(d)
     ]
-    print(f"  Detected {len(anomalies)} anomalies")
-    for a in anomalies[-3:]:
-        print(f"    Point {[round(v, 2) for v in a]}")
+    variances[j] = max(1e-6, sum(
+        responsibilities[i][j] * sum((data[i][dim] - means[j][dim]) ** 2 for dim in range(d))
+        for i in range(n)
+    ) / (r_sum * d))
 ```
+
+### Expected Output
+
+Run `python code/clustering.py` on 3 Gaussian blobs centered at `(2, 2)`, `(8, 3)`, and `(5, 8)`:
+
+```text
+=== Elbow & Silhouette ===
+  K=1: inertia=2127.55
+  K=2: inertia=1031.04 | silhouette=0.5479
+  K=3: inertia= 190.22 | silhouette=0.7541   <-- clear elbow & peak silhouette
+  K=4: inertia= 158.49 | silhouette=0.6137
+
+=== K-Means vs DBSCAN vs GMM (3 blobs) ===
+  K-Means: converged iter 4 | centroids [[5.0, 8.05], [2.12, 1.98], [8.11, 3.16]] | sil=0.7541
+  DBSCAN:  found 3 clusters, 0 noise points (and flagged all 3 injected outliers)
+  GMM:     converged iter 9 | weights [0.333, 0.333, 0.333] | sil=0.7541
+```
+
+Both inertia (sharp bend at $K=3$) and silhouette score (peaking at `0.7541`) identify the true cluster count without seeing a single label.
 
 ## Use It
 
@@ -473,7 +254,10 @@ The from-scratch versions show you exactly what these libraries compute. K-Means
 
 ## Ship It
 
-This lesson produces working implementations of K-Means, DBSCAN, and GMM from scratch. The clustering code can be reused as a foundation for more advanced unsupervised methods.
+This lesson produces:
+- `outputs/skill-clustering-guide.md` - a decision guide for selecting and evaluating clustering methods
+- `code/clustering.py` - from-scratch K-Means, DBSCAN, GMM, and Ward hierarchical clustering
+- `code/clustering.ts` - TypeScript port (`npx tsx code/clustering.ts`)
 
 ## Exercises
 
