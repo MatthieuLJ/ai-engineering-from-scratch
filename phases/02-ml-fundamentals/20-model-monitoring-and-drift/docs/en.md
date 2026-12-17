@@ -91,7 +91,13 @@ PSI comes from credit scoring. Cut the reference values into bins, usually ten b
 \text{PSI} = \sum_{\text{bins}} (\text{current\_share} - \text{reference\_share}) \cdot \ln\left(\frac{\text{current\_share}}{\text{reference\_share}}\right)
 ```
 
-A bin with a share of zero makes the log infinite, so clip every share to a small value such as 0.0001. PSI is symmetric. It equals the KL divergence from current to reference plus the KL divergence from reference to current.
+A bin with a share of zero makes the log infinite, so clip every share to a small value such as 0.0001. PSI is symmetric: it equals the KL divergence (Phase 1 Lesson 9) from current to reference plus the KL divergence from reference to current.
+
+Trace a 3-bin example where reference shares `[0.5, 0.3, 0.2]` shift to `[0.3, 0.3, 0.4]`:
+- Bin 1: `(0.3 - 0.5) * ln(0.3 / 0.5) = (-0.2)(-0.511) = 0.102`
+- Bin 2: `(0.3 - 0.3) * ln(1.0) = 0.000`
+- Bin 3: `(0.4 - 0.2) * ln(0.4 / 0.2) = (0.2)(0.693) = 0.139`
+- Total: `PSI = 0.102 + 0.000 + 0.139 = 0.241` (borderline significant shift).
 
 Practitioners read PSI with fixed bands: below 0.1 is stable, 0.1 to 0.25 is a moderate shift, and above 0.25 is a significant shift. Treat these bands as a convention, not a test. PSI grows with the number of bins and shrinks with sample size. In the demo, windows of 500 events with no drift score between 0.01 and 0.04.
 
@@ -105,7 +111,7 @@ D = \max_x \left\lvert F_{\text{reference}}(x) - F_{\text{current}}(x) \right\rv
 
 `D` is 0 for identical samples and 1 for samples that do not overlap. It needs no bins. The p-value comes from the Kolmogorov distribution with the effective sample size `n * m / (n + m)`.
 
-With large samples, the p-value goes to zero for a gap that nobody cares about. A shift of 0.02 standard deviations is "significant" with a million events per window. Use `D` itself as an effect size, and alert only when both `D` and the p-value pass their thresholds.
+With large samples, the p-value (Phase 1 Lesson 15) goes to zero for a gap that nobody cares about. A shift of 0.02 standard deviations is "significant" with a million events per window. Use `D` itself as an effect size, and alert only when both `D` and the p-value pass their thresholds.
 
 ### Chi-square test for categorical features
 
@@ -298,9 +304,7 @@ chi2 = stats.chi2_contingency(table)
 print(chi2.statistic, chi2.pvalue, chi2.dof)
 ```
 
-We checked `ks_statistic` and `chi_square_test` against scipy 1.18.1 on random samples. The KS statistic, the chi-square statistic, and the chi-square p-value matched to floating-point precision. Over 200 random pairs of samples, the KS p-values differed from scipy's by up to 18 percent of scipy's value. The largest gaps were at very small p-values.
-
-The gap comes from the method. Our code uses the limiting Kolmogorov distribution. By default, `ks_2samp` uses an exact method when both samples have at most 10,000 values. Its asymptotic mode uses a finite-sample distribution with the rounded effective sample size. With two categories, `chi2_contingency` applies Yates' continuity correction by default, so the statistics differ there.
+Two implementation notes when comparing against scipy: `ks_2samp` defaults to an exact method for small samples (our code uses the asymptotic Kolmogorov distribution), and `chi2_contingency` applies Yates' continuity correction by default on 2-by-2 tables.
 
 **Monitoring libraries.** Several open-source libraries package these tests with reports and dashboards:
 
