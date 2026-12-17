@@ -11,7 +11,7 @@
 
 - Derive the bias-variance decomposition of expected prediction error and explain the role of irreducible noise
 - Diagnose whether a model suffers from high bias or high variance using training and test error patterns
-- Explain how regularization techniques (L1, L2, dropout, early stopping) trade bias for variance
+- Explain how regularization techniques (L1, L2, complexity limits, early stopping) trade bias for variance
 - Implement experiments that visualize the bias-variance tradeoff across models of increasing complexity
 
 ## The Problem
@@ -24,54 +24,30 @@ You cannot minimize both at the same time for a fixed model capacity. Push bias 
 
 ## The Concept
 
-### Bias: Systematic Error
+### Bias and Variance
 
-Bias measures how far off your model's average prediction is from the true value. If you trained the same model on many different training sets drawn from the same distribution and averaged the predictions, bias is the gap between that average and the truth.
+- **Bias (systematic error):** How far your model's average prediction sits from the true value across different training sets. High bias means the model is too rigid (a straight line fit to a parabola), causing underfitting.
+- **Variance (sensitivity to data):** How much predictions swing when trained on different subsets of data. High variance means the model chases training noise (a degree-20 polynomial on 15 points), causing overfitting.
 
-High bias means the model is too rigid to capture the real pattern. A straight line fit to a parabola will always miss the curve, no matter how much data you give it. This is underfitting.
+### Deriving the Decomposition
 
-```
-High bias (underfitting):
-  Model always predicts roughly the same wrong thing.
-  Training error: HIGH
-  Test error: HIGH
-  Gap between them: SMALL
-```
-
-### Variance: Sensitivity to Training Data
-
-Variance measures how much your predictions change when you train on different subsets of data. If small changes in the training set cause large changes in the model, variance is high.
-
-High variance means the model is fitting noise in the training data, not the underlying signal. A degree-20 polynomial will thread through every training point but oscillate wildly between them. This is overfitting.
-
-```
-High variance (overfitting):
-  Model fits training data perfectly but fails on new data.
-  Training error: LOW
-  Test error: HIGH
-  Gap between them: LARGE
-```
-
-### The Decomposition
-
-For any point $x$, the expected prediction error under squared loss decomposes exactly:
+Let $y = f(x) + \varepsilon$ where $\mathbb{E}[\varepsilon] = 0$, $\text{Var}(\varepsilon) = \sigma^2$, and $\mu = \mathbb{E}[\hat{f}(x)]$. Add and subtract $f(x)$ and $\mu$ inside $(y - \hat{f}(x))^2$:
 
 ```math
 \begin{aligned}
-& \text{Expected Error} = \text{Bias}^2 + \text{Variance} + \text{Irreducible Noise} \\[6pt]
-& \text{where:} \\
-& \quad \text{Bias}^2 = (\mathbb{E}[\hat{f}(x)] - f(x))^2 \\
-& \quad \text{Variance} = \mathbb{E}[(\hat{f}(x) - \mathbb{E}[\hat{f}(x)])^2] \\
-& \quad \text{Noise} = \mathbb{E}[(y - f(x))^2] \quad (\sigma^2)
+\mathbb{E}[(y - \hat{f}(x))^2]
+&= \mathbb{E}[(\varepsilon + (f(x) - \mu) + (\mu - \hat{f}(x)))^2] \\
+&= \underbrace{(f(x) - \mu)^2}_{\text{Bias}^2} + \underbrace{\mathbb{E}[(\hat{f}(x) - \mu)^2]}_{\text{Variance}} + \underbrace{\sigma^2}_{\text{Irreducible Noise}}
 \end{aligned}
 ```
 
-- $f(x)$ is the true function
-- $\hat{f}(x)$ is your model's prediction
-- $\mathbb{E}[\ldots]$ is the expectation over different training sets
-- $y$ is the observed label (true function plus noise)
+All cross-terms vanish because $\mathbb{E}[\varepsilon] = 0$, $\mathbb{E}[\hat{f}(x) - \mu] = 0$, and $\varepsilon$ is independent of the training set.
 
-The noise term is irreducible. No model can do better than $\sigma^2$ on noisy data. Your job is to find the right balance between $\text{bias}^2$ and variance.
+Trace one point with true value $f(x) = 3.0$ across three training-set fits:
+- **Model A (high bias):** predicts `[2.1, 1.9, 2.0]` -> mean `2.0`, $\text{Bias}^2 = (2.0 - 3.0)^2 = 1.00$, $\text{Variance} = 0.007$.
+- **Model B (high variance):** predicts `[1.0, 5.0, 3.0]` -> mean `3.0`, $\text{Bias}^2 = 0.00$, $\text{Variance} = 2.67$.
+
+No model can beat the irreducible noise floor $\sigma^2$. Your goal is to minimize $\text{Bias}^2 + \text{Variance}$.
 
 ### Model Complexity vs Error
 
@@ -95,165 +71,39 @@ The classic U-shaped curve:
 
 ### Regularization as Bias-Variance Control
 
-Regularization deliberately increases bias to reduce variance. It constrains the model so it cannot chase noise.
+Regularization deliberately increases bias to reduce variance by constraining the model so it cannot chase noise:
 
-- **L2 (Ridge):** Shrinks all weights toward zero. Keeps all features but reduces their influence.
-- **L1 (Lasso):** Pushes some weights exactly to zero. Performs feature selection.
-- **Dropout:** Randomly disables neurons during training. Forces redundant representations.
-- **Early stopping:** Stops training before the model fully fits the training data.
+- **L2 (Ridge):** Shrinks all weights toward zero.
+- **L1 (Lasso):** Pushes irrelevant weights to exact zero.
+- **Complexity limits:** Cap tree depth, polynomial degree, or leaf size.
+- **Early stopping:** Stop iterative training when validation error stops improving.
 
-The regularization strength (lambda, dropout rate, number of epochs) directly controls where you sit on the bias-variance curve. More regularization means more bias, less variance.
+> **Preview for Phase 3 (Double Descent):** In classical ML ($p \ll n$), error follows a U-curve and spikes near the interpolation threshold ($p \approx n$). In heavily overparameterized neural networks ($p \gg n$), test error can drop a second time past that peak because gradient descent favors smoother interpolating solutions.
 
-### Double Descent: The Modern Perspective
+### Diagnosing with Learning and Validation Curves
 
-Classical theory says: after the sweet spot, more complexity always hurts. But research since 2019 has shown something unexpected. If you keep increasing model capacity far past the interpolation threshold (where the model has enough parameters to perfectly fit training data), test error can decrease again.
-
-```mermaid
-graph LR
-    A[Underfit Zone] --> B[Classical Sweet Spot]
-    B --> C[Interpolation Threshold]
-    C --> D[Double Descent - Error Drops Again]
-
-    style A fill:#fdd,stroke:#333
-    style B fill:#dfd,stroke:#333
-    style C fill:#fdd,stroke:#333
-    style D fill:#dfd,stroke:#333
-```
-
-This "double descent" phenomenon explains why massively overparameterized neural networks (with far more parameters than training examples) still generalize well. The classical bias-variance tradeoff is not wrong, but it is incomplete for the modern regime.
-
-Key observations about double descent:
-- It happens in linear models, decision trees, and neural networks
-- More data can actually hurt in the interpolation region (sample-wise double descent)
-- More training epochs can cause it too (epoch-wise double descent)
-- Regularization smooths out the peak but does not eliminate it
-
-Why does this happen? At the interpolation threshold, the model has just enough capacity to fit all training points. It is forced into a very specific solution that threads through every point, and small perturbations in the data cause large changes in the fit. This is where variance peaks. Past the threshold, the model has many possible solutions that fit the data perfectly. The learning algorithm (e.g., gradient descent with implicit regularization) tends to pick the simplest one among them. This implicit bias toward simple solutions is why overparameterized models generalize.
-
-| Regime | Parameters vs Samples | Behavior |
-|--------|----------------------|----------|
-| Underparameterized | $p \ll n$ | Classical tradeoff applies |
-| Interpolation threshold | $p \sim n$ | Variance peaks, test error spikes |
-| Overparameterized | $p \gg n$ | Implicit regularization kicks in, test error drops |
-
-For practical purposes: if you are using neural networks or large tree ensembles, do not stop at the interpolation threshold. Either stay well below it (with explicit regularization) or go well past it. The worst place to be is right at the threshold.
-
-### Diagnosing Your Model
+Two curves turn this theory into concrete decisions:
+- **Learning curve (vary training size, fix model):** tells you whether more data will help.
+- **Validation curve (vary complexity or regularization, fix data):** tells you whether a simpler or richer model will help.
 
 ```mermaid
 flowchart TD
-    A[Compare train error vs test error] --> B{Large gap?}
-    B -->|Yes| C[High variance - overfitting]
-    B -->|No| D{Both errors high?}
-    D -->|Yes| E[High bias - underfitting]
-    D -->|No| F[Good fit]
-
-    C --> G[More data / Regularize / Simpler model]
-    E --> H[More features / Complex model / Less regularization]
-    F --> I[Deploy]
+    A[Model underperforming] --> B[Plot learning curve]
+    B --> C{Train-val gap?}
+    C -->|Small gap, both errors high| D["High bias: more data will NOT help"]
+    C -->|Large gap, val still falling| E["High variance: collect more data"]
+    C -->|Large gap, val flat| F["High variance: regularize or simplify"]
+    D --> G["Plot validation curve -> add features / complexity"]
 ```
 
-| Symptom | Diagnosis | Fix |
-|---------|-----------|-----|
-| High train error, high test error | Bias | More features, complex model, less regularization |
-| Low train error, high test error | Variance | More data, regularization, simpler model, dropout |
-| Low train error, low test error | Good fit | Ship it |
-| Train error decreasing, test error increasing | Overfitting in progress | Early stopping |
+| Pattern | Train Error | Val Error | Gap | Diagnosis | Action |
+|---------|-------------|-----------|-----|-----------|--------|
+| High bias (flat) | High | High | Small | Underfitting | Add features, richer model, less regularization |
+| High variance (shrinking) | Low | Falling with $N$ | Large | Data-limited overfitting | Collect more data |
+| High variance (flat) | Low | High and flat | Large | Capacity-limited overfitting | Increase L1/L2, limit depth, select features, or bag |
+| Good fit | Low | Low | Small | Generalizes well | Run final test evaluation |
 
-### Practical Strategies
-
-**When bias is the problem:**
-- Add polynomial or interaction features
-- Use a more flexible model (tree ensemble instead of linear)
-- Reduce regularization strength
-- Train longer (if not yet converged)
-
-**When variance is the problem:**
-- Get more training data
-- Use bagging (random forests)
-- Increase regularization (higher lambda, more dropout)
-- Feature selection (remove noisy features)
-- Use cross-validation to detect it early
-
-### Ensemble Methods and Variance Reduction
-
-Ensemble methods are the most practical tool for fighting variance.
-
-**Bagging (Bootstrap Aggregating)** trains multiple models on different bootstrap samples of the training data, then averages their predictions. Each individual model has high variance, but the average has much lower variance. Random forests are bagging applied to decision trees.
-
-Why it works mathematically: if you average $N$ independent predictions, each with variance $\sigma^2$, the variance of the average is $\sigma^2 / N$. The models are not truly independent (they all see similar data), so the reduction is less than $1/N$, but it is still substantial.
-
-**Boosting** reduces bias by building models sequentially, where each new model focuses on the errors of the ensemble so far. Gradient boosting and AdaBoost are the main examples. Boosting can overfit if you add too many models, so you need early stopping or regularization.
-
-| Method | Primary Effect | Bias Change | Variance Change |
-|--------|---------------|-------------|-----------------|
-| Bagging | Reduces variance | No change | Decreases |
-| Boosting | Reduces bias | Decreases | Can increase |
-| Stacking | Reduces both | Depends on meta-learner | Depends on base models |
-| Dropout | Implicit bagging | Slight increase | Decreases |
-
-**Practical rule:** if your base model has high variance (deep trees, high-degree polynomials), use bagging. If your base model has high bias (shallow stumps, simple linear models), use boosting.
-
-### Learning Curves
-
-Learning curves plot training and validation error as a function of training set size. They are the most practical diagnostic tool you have. Unlike a single train/test comparison, learning curves show you the trajectory of your model and tell you whether more data will help.
-
-```mermaid
-flowchart TD
-    subgraph HB["High Bias Learning Curve"]
-        direction LR
-        HB1["Small N: both errors high"]
-        HB2["Large N: both errors converge to HIGH error"]
-        HB1 --> HB2
-    end
-
-    subgraph HV["High Variance Learning Curve"]
-        direction LR
-        HV1["Small N: train low, test high (big gap)"]
-        HV2["Large N: gap shrinks but slowly"]
-        HV1 --> HV2
-    end
-
-    subgraph GF["Good Fit Learning Curve"]
-        direction LR
-        GF1["Small N: some gap"]
-        GF2["Large N: both converge to LOW error"]
-        GF1 --> GF2
-    end
-```
-
-How to read them:
-
-| Scenario | Training Error | Validation Error | Gap | What It Means | What to Do |
-|----------|---------------|-----------------|-----|---------------|------------|
-| High bias | High | High | Small | Model cannot capture the pattern | More features, complex model, less regularization |
-| High variance | Low | High | Large | Model memorizes training data | More data, regularization, simpler model |
-| Good fit | Moderate | Moderate | Small | Model generalizes well | Ship it |
-| High variance, improving | Low | Decreasing with more data | Shrinking | Variance problem that data can fix | Collect more data |
-| High bias, flat | High | High and flat | Small and flat | More data will NOT help | Change model architecture |
-
-The critical insight: if both curves have plateaued and the gap is small but both errors are high, more data is useless. You need a better model. If the gap is large and still shrinking, more data will help.
-
-### How to Generate Learning Curves
-
-There are two approaches:
-
-**Approach 1: Vary training set size, fixed model.** Hold the model and hyperparameters constant. Train on increasingly large subsets of the training data. Measure training error and validation error at each size. This is the standard learning curve.
-
-**Approach 2: Vary model complexity, fixed data.** Hold the data constant. Sweep a complexity parameter (polynomial degree, tree depth, number of layers). Measure training error and validation error at each complexity. This is a validation curve and shows the bias-variance tradeoff directly.
-
-Both approaches complement each other. The first tells you if more data will help. The second tells you if a different model will help. Run both before making decisions about your next step.
-
-```mermaid
-flowchart TD
-    A[Model underperforming] --> B[Generate learning curve]
-    B --> C{Gap between train and val?}
-    C -->|Large gap, val still decreasing| D[More data will help]
-    C -->|Small gap, both high| E[More data will NOT help]
-    C -->|Large gap, val flat| F[Regularize or simplify]
-    E --> G[Generate validation curve]
-    G --> H[Try more complex model]
-```
+Ensembles also target bias and variance directly: bagging reduces variance on complex models, while boosting reduces bias on simple models. Lesson 11 builds both from scratch.
 
 ```figure
 bias-variance
@@ -356,9 +206,23 @@ def demo_regularization_sweep():
         print(f"alpha={alpha:.3f}  bias={r['bias_sq']:.4f}  var={r['variance']:.4f}")
 ```
 
-At low alpha, the degree-15 polynomial is nearly unconstrained. Variance dominates because the model chases noise in each bootstrap sample. At high alpha, the penalty is so strong that the model effectively becomes a near-constant function. Bias dominates. The optimal alpha sits between these extremes.
+At low alpha, the degree-15 polynomial is nearly unconstrained. Variance dominates because the model chases noise in each bootstrap sample. At high alpha, the penalty is so strong that the model effectively becomes a near-constant function. Bias dominates.
 
-This is the same U-curve from varying polynomial degree, but controlled by a continuous knob instead of a discrete one. In practice, regularization is the preferred way to control the tradeoff because it allows fine-grained control without changing the feature set.
+Run `python code/bias_variance.py` to verify the exact decomposition ($\text{Bias}^2 + \text{Var} + \sigma^2 = \text{Total}$):
+
+```text
+BIAS-VARIANCE DECOMPOSITION (sin(1.5x) + 0.5x, noise_std=0.5 -> noise=0.25)
+Degree      Bias^2    Variance       Noise       Total
+     1      0.4310      0.0434      0.2500      0.7244   <-- high bias
+     5      0.0012      0.0495      0.2500      0.3007   <-- optimal
+    10      0.0005      0.8690      0.2500      1.1196   <-- high variance
+
+REGULARIZATION EFFECT (fixed degree=10, sweeping Ridge lambda)
+Lambda      Bias^2    Variance       Total
+ 0.000      0.0156      2.3985      2.6642
+ 1.000      0.0308      0.6095      0.8903   <-- best tradeoff
+100.00      0.5432      0.4507      1.2438
+```
 
 ## Use It
 
@@ -373,17 +237,13 @@ from sklearn.preprocessing import PolynomialFeatures
 from sklearn.linear_model import Ridge
 
 degrees = list(range(1, 16))
-train_scores_all = []
-val_scores_all = []
-
-for d in degrees:
-    pipe = make_pipeline(PolynomialFeatures(d), Ridge(alpha=0.01))
-    train_scores, val_scores = validation_curve(
-        pipe, X, y, param_name="polynomialfeatures__degree",
-        param_range=[d], cv=5, scoring="neg_mean_squared_error"
-    )
-    train_scores_all.append(-train_scores.mean())
-    val_scores_all.append(-val_scores.mean())
+pipe = make_pipeline(PolynomialFeatures(), Ridge(alpha=0.01))
+train_scores, val_scores = validation_curve(
+    pipe, X, y, param_name="polynomialfeatures__degree",
+    param_range=degrees, cv=5, scoring="neg_mean_squared_error",
+)
+train_mse = -train_scores.mean(axis=1)
+val_mse = -val_scores.mean(axis=1)
 ```
 
 This gives you the bias-variance tradeoff curve directly. Where the validation score is worst relative to train score, variance dominates. Where both are bad, bias dominates.
