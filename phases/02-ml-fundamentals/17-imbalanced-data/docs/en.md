@@ -26,54 +26,21 @@ Accuracy fails because it treats all correct predictions equally. Correctly labe
 
 ## The Concept
 
-### Why Accuracy Fails
+### Metrics for Imbalanced Data
 
-Consider a dataset with 1000 samples: 990 negative, 10 positive. A model that always predicts negative:
+You already built precision, recall, F1, and AUC-ROC in Lessons 3 and 9. On a 1,000-sample dataset with 990 negatives and 10 positives, predicting all negative yields **99.0% accuracy** while precision, recall, and F1 are all `0`.
 
-|  | Predicted Positive | Predicted Negative |
-|--|---|---|
-| Actually Positive | 0 (TP) | 10 (FN) |
-| Actually Negative | 0 (FP) | 990 (TN) |
+Even AUC-ROC can hide false-alarm problems when negatives dominate: catching all 10 positives with 40 false positives gives `TPR = 10/10 = 1.00` and `FPR = 40/990 = 0.04` (which looks great on a ROC curve), even though **80% of alerts are false alarms** (`Precision = 10/50 = 0.20`). Three metrics stay honest under heavy skew:
+
+- **F-beta Score** $= \frac{(1 + \beta^2) \cdot P \cdot R}{\beta^2 \cdot P + R}$: $\beta > 1$ weights recall higher (e.g., $F_2$ for fraud/disease); $\beta < 1$ weights precision higher.
+- **AUPRC (Area Under the Precision-Recall Curve):** Ignores true negatives, so a random classifier scores equal to the positive rate (`0.01` for 1% fraud, not `0.50`).
+- **Matthews Correlation Coefficient (MCC):**
 
 ```math
-\text{Accuracy} = (0 + 990) / 1000 = 99.0\%
+\text{MCC} = \frac{\text{TP}\cdot\text{TN} - \text{FP}\cdot\text{FN}}{\sqrt{(\text{TP}+\text{FP})(\text{TP}+\text{FN})(\text{TN}+\text{FP})(\text{TN}+\text{FN})}}
 ```
 
-The model catches zero fraud. Zero disease. Zero defects. But accuracy says 99%. This is why accuracy is dangerous for imbalanced problems.
-
-### Better Metrics
-
-**Precision** = $\text{TP} / (\text{TP} + \text{FP})$. Of everything flagged as positive, how many actually are? High precision means few false alarms.
-
-**Recall** = $\text{TP} / (\text{TP} + \text{FN})$. Of everything actually positive, how many did we catch? High recall means few missed positives.
-
-**F1 Score** = $2 \cdot \text{precision} \cdot \text{recall} / (\text{precision} + \text{recall})$. The harmonic mean. Penalizes extreme imbalance between precision and recall more than the arithmetic mean would.
-
-**F-beta Score** = $(1 + \beta^2) \cdot \text{precision} \cdot \text{recall} / (\beta^2 \cdot \text{precision} + \text{recall})$. When $\beta > 1$, recall matters more. When $\beta < 1$, precision matters more. F2 is common in fraud detection (missing fraud is worse than a false alarm).
-
-**AUPRC** (Area Under Precision-Recall Curve). Like AUC-ROC but more informative for imbalanced data. A random classifier has AUPRC equal to the positive class rate (not 0.5 like ROC). This makes improvements easier to see.
-
-**Matthews Correlation Coefficient** = $(\text{TP} \cdot \text{TN} - \text{FP} \cdot \text{FN}) / \sqrt{(\text{TP}+\text{FP})(\text{TP}+\text{FN})(\text{TN}+\text{FP})(\text{TN}+\text{FN})}$. Ranges from -1 to +1. Only gives a high score when the model does well on both classes. Balanced even when classes are very different sizes.
-
-For the "always predict negative" model above: $\text{precision} = 0/0$ (undefined, often set to 0), $\text{recall} = 0/10 = 0$, $\text{F1} = 0$, $\text{MCC} = 0$. These metrics correctly identify the model as worthless.
-
-### The Imbalanced Data Pipeline
-
-```mermaid
-flowchart TD
-    A[Imbalanced Dataset] --> B{Imbalance Ratio?}
-    B -->|Mild: 80/20| C[Class Weights]
-    B -->|Moderate: 95/5| D[SMOTE + Threshold Tuning]
-    B -->|Severe: 99/1| E[SMOTE + Class Weights + Threshold]
-    C --> F[Train Model]
-    D --> F
-    E --> F
-    F --> G[Evaluate with F1 / AUPRC / MCC]
-    G --> H{Good Enough?}
-    H -->|No| I[Try Different Strategy]
-    H -->|Yes| J[Deploy with Monitoring]
-    I --> B
-```
+MCC ranges from `-1` to `+1` and only scores high when the model performs well on *both* classes (the always-negative model gets `MCC = 0`).
 
 ### SMOTE: Synthetic Minority Oversampling Technique
 
@@ -219,255 +186,80 @@ class-imbalance
 
 ## Build It
 
-### Step 1: Generate an imbalanced dataset
+The complete runnable harness (including data generation, random over/undersampling, logistic regression, and MCC evaluation) lives in `code/imbalanced.py`. Below are the three core techniques specific to imbalanced data.
+
+### Step 1: SMOTE from Scratch
+
+For each synthetic point, pick a minority sample, find its $k$ nearest minority neighbors, and interpolate linearly along the segment to a random neighbor:
 
 ```python
 import numpy as np
-
-
-def make_imbalanced_data(n_majority=950, n_minority=50, seed=42):
-    rng = np.random.RandomState(seed)
-
-    X_maj = rng.randn(n_majority, 2) * 1.0 + np.array([0.0, 0.0])
-    X_min = rng.randn(n_minority, 2) * 0.8 + np.array([2.5, 2.5])
-
-    X = np.vstack([X_maj, X_min])
-    y = np.concatenate([np.zeros(n_majority), np.ones(n_minority)])
-
-    shuffle_idx = rng.permutation(len(y))
-    return X[shuffle_idx], y[shuffle_idx]
-```
-
-### Step 2: SMOTE from scratch
-
-```python
-def euclidean_distance(a, b):
-    return np.sqrt(np.sum((a - b) ** 2))
-
-
-def find_k_neighbors(X, idx, k):
-    distances = []
-    for i in range(len(X)):
-        if i == idx:
-            continue
-        d = euclidean_distance(X[idx], X[i])
-        distances.append((i, d))
-    distances.sort(key=lambda x: x[1])
-    return [d[0] for d in distances[:k]]
-
 
 def smote(X_minority, k=5, n_synthetic=100, seed=42):
     rng = np.random.RandomState(seed)
     n_samples = len(X_minority)
     k = min(k, n_samples - 1)
     synthetic = []
-
     for _ in range(n_synthetic):
         idx = rng.randint(0, n_samples)
-        neighbors = find_k_neighbors(X_minority, idx, k)
-        neighbor_idx = neighbors[rng.randint(0, len(neighbors))]
+        dists = np.linalg.norm(X_minority - X_minority[idx], axis=1)
+        dists[idx] = np.inf
+        neighbor_idx = np.argsort(dists)[rng.randint(0, k)]
         t = rng.random()
-        new_point = X_minority[idx] + t * (X_minority[neighbor_idx] - X_minority[idx])
-        synthetic.append(new_point)
-
+        synthetic.append(X_minority[idx] + t * (X_minority[neighbor_idx] - X_minority[idx]))
     return np.array(synthetic)
 ```
 
-### Step 3: Random oversampling and undersampling
+### Step 2: Inverse-Frequency Class Weights
+
+Assign each sample weight $w_c = n / (K \cdot n_c)$, then multiply the per-sample gradient error by `weights` inside logistic regression:
 
 ```python
-def random_oversample(X, y, seed=42):
-    rng = np.random.RandomState(seed)
-    classes, counts = np.unique(y, return_counts=True)
-    max_count = counts.max()
-
-    X_resampled = list(X)
-    y_resampled = list(y)
-
-    for cls, count in zip(classes, counts):
-        if count < max_count:
-            cls_indices = np.where(y == cls)[0]
-            n_needed = max_count - count
-            chosen = rng.choice(cls_indices, size=n_needed, replace=True)
-            X_resampled.extend(X[chosen])
-            y_resampled.extend(y[chosen])
-
-    X_out = np.array(X_resampled)
-    y_out = np.array(y_resampled)
-    shuffle = rng.permutation(len(y_out))
-    return X_out[shuffle], y_out[shuffle]
-
-
-def random_undersample(X, y, seed=42):
-    rng = np.random.RandomState(seed)
-    classes, counts = np.unique(y, return_counts=True)
-    min_count = counts.min()
-
-    X_resampled = []
-    y_resampled = []
-
-    for cls in classes:
-        cls_indices = np.where(y == cls)[0]
-        chosen = rng.choice(cls_indices, size=min_count, replace=False)
-        X_resampled.extend(X[chosen])
-        y_resampled.extend(y[chosen])
-
-    X_out = np.array(X_resampled)
-    y_out = np.array(y_resampled)
-    shuffle = rng.permutation(len(y_out))
-    return X_out[shuffle], y_out[shuffle]
-```
-
-### Step 4: Logistic regression with class weights
-
-```python
-def sigmoid(z):
-    return 1.0 / (1.0 + np.exp(-np.clip(z, -500, 500)))
-
-
-def logistic_regression_weighted(X, y, weights, lr=0.01, epochs=200):
-    n_samples, n_features = X.shape
-    w = np.zeros(n_features)
-    b = 0.0
-
-    for _ in range(epochs):
-        z = X @ w + b
-        pred = sigmoid(z)
-        error = pred - y
-        weighted_error = error * weights
-
-        gradient_w = (X.T @ weighted_error) / n_samples
-        gradient_b = np.mean(weighted_error)
-
-        w -= lr * gradient_w
-        b -= lr * gradient_b
-
-    return w, b
-
-
 def compute_class_weights(y):
     classes, counts = np.unique(y, return_counts=True)
-    n_samples = len(y)
-    n_classes = len(classes)
-    weight_map = {}
-    for cls, count in zip(classes, counts):
-        weight_map[cls] = n_samples / (n_classes * count)
+    weight_map = {c: len(y) / (len(classes) * cnt) for c, cnt in zip(classes, counts)}
     return np.array([weight_map[yi] for yi in y])
+
+# Inside logistic_regression_weighted (only one line changes vs Lesson 03):
+weighted_error = (sigmoid(X @ w + b) - y) * weights
+gradient_w = (X.T @ weighted_error) / len(y)
 ```
 
-### Step 5: Threshold tuning
+### Step 3: Validation-Set Threshold Tuning
+
+Always tune the decision threshold on a **validation slice** of the training data (never on the test set) to optimize F1, recall, or expected cost:
 
 ```python
-def find_optimal_threshold(y_true, y_probs, metric="f1"):
-    best_threshold = 0.5
-    best_score = -1.0
-
-    for threshold in np.arange(0.05, 0.96, 0.01):
-        y_pred = (y_probs >= threshold).astype(int)
-        tp = np.sum((y_pred == 1) & (y_true == 1))
-        fp = np.sum((y_pred == 1) & (y_true == 0))
-        fn = np.sum((y_pred == 0) & (y_true == 1))
-
-        if metric == "f1":
-            precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
-            recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
-            score = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0.0
-        elif metric == "recall":
-            score = tp / (tp + fn) if (tp + fn) > 0 else 0.0
-        elif metric == "precision":
-            score = tp / (tp + fp) if (tp + fp) > 0 else 0.0
-
-        if score > best_score:
-            best_score = score
-            best_threshold = threshold
-
-    return best_threshold, best_score
+def find_optimal_threshold(y_true, y_probs):
+    best_t, best_f1 = 0.5, -1.0
+    for t in np.arange(0.05, 0.96, 0.01):
+        pred = (y_probs >= t).astype(int)
+        tp = np.sum((pred == 1) & (y_true == 1))
+        fp = np.sum((pred == 1) & (y_true == 0))
+        fn = np.sum((pred == 0) & (y_true == 1))
+        f1 = 2 * tp / (2 * tp + fp + fn) if (2 * tp + fp + fn) > 0 else 0.0
+        if f1 > best_f1:
+            best_t, best_f1 = t, f1
+    return best_t, best_f1
 ```
 
-### Step 6: Evaluation functions
+### Expected Output
 
-```python
-def confusion_matrix_values(y_true, y_pred):
-    tp = np.sum((y_pred == 1) & (y_true == 1))
-    tn = np.sum((y_pred == 0) & (y_true == 0))
-    fp = np.sum((y_pred == 1) & (y_true == 0))
-    fn = np.sum((y_pred == 0) & (y_true == 1))
-    return tp, tn, fp, fn
+Run `python code/imbalanced.py` on a 95/5 dataset (`1,000` samples, `50` positive; `200` test samples with `14` positives):
 
-
-def compute_metrics(y_true, y_pred):
-    tp, tn, fp, fn = confusion_matrix_values(y_true, y_pred)
-    accuracy = (tp + tn) / (tp + tn + fp + fn)
-    precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
-    recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
-    f1 = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0.0
-
-    denom = np.sqrt(float((tp + fp) * (tp + fn) * (tn + fp) * (tn + fn)))
-    mcc = (tp * tn - fp * fn) / denom if denom > 0 else 0.0
-
-    return {
-        "accuracy": accuracy,
-        "precision": precision,
-        "recall": recall,
-        "f1": f1,
-        "mcc": mcc,
-    }
+```text
+  Approach              Acc   Prec    Rec     F1    MCC
+  ------------------ ------ ------ ------ ------ ------
+  Always majority     0.930  0.000  0.000  0.000  0.000
+  No treatment        0.975  1.000  0.643  0.783  0.791
+  Oversampling        0.960  0.636  1.000  0.778  0.780
+  Undersampling       0.965  0.667  1.000  0.800  0.801
+  SMOTE               0.965  0.667  1.000  0.800  0.801
+  Class weights       0.960  0.636  1.000  0.778  0.780
+  CW + threshold      0.990  0.929  0.929  0.929  0.923
 ```
 
-### Step 7: Compare all approaches
-
-```python
-X, y = make_imbalanced_data(950, 50, seed=42)
-split = int(0.8 * len(y))
-X_train, X_test = X[:split], X[split:]
-y_train, y_test = y[:split], y[split:]
-
-# Baseline: no treatment
-w_base, b_base = logistic_regression_weighted(
-    X_train, y_train, np.ones(len(y_train)), lr=0.1, epochs=300
-)
-probs_base = sigmoid(X_test @ w_base + b_base)
-preds_base = (probs_base >= 0.5).astype(int)
-
-# Oversampled
-X_over, y_over = random_oversample(X_train, y_train)
-w_over, b_over = logistic_regression_weighted(
-    X_over, y_over, np.ones(len(y_over)), lr=0.1, epochs=300
-)
-preds_over = (sigmoid(X_test @ w_over + b_over) >= 0.5).astype(int)
-
-# SMOTE
-minority_mask = y_train == 1
-X_minority = X_train[minority_mask]
-synthetic = smote(X_minority, k=5, n_synthetic=len(y_train) - 2 * int(minority_mask.sum()))
-X_smote = np.vstack([X_train, synthetic])
-y_smote = np.concatenate([y_train, np.ones(len(synthetic))])
-w_sm, b_sm = logistic_regression_weighted(
-    X_smote, y_smote, np.ones(len(y_smote)), lr=0.1, epochs=300
-)
-preds_smote = (sigmoid(X_test @ w_sm + b_sm) >= 0.5).astype(int)
-
-# Class weights
-sample_weights = compute_class_weights(y_train)
-w_cw, b_cw = logistic_regression_weighted(
-    X_train, y_train, sample_weights, lr=0.1, epochs=300
-)
-probs_cw = sigmoid(X_test @ w_cw + b_cw)
-preds_cw = (probs_cw >= 0.5).astype(int)
-
-# Threshold tuning (tune on a validation slice of the training set, not the test set)
-val_split = int(0.75 * len(y_train))
-X_tr, X_val = X_train[:val_split], X_train[val_split:]
-y_tr, y_val = y_train[:val_split], y_train[val_split:]
-w_val, b_val = logistic_regression_weighted(
-    X_tr, y_tr, compute_class_weights(y_tr), lr=0.1, epochs=300
-)
-probs_val = sigmoid(X_val @ w_val + b_val)
-best_thresh, best_f1 = find_optimal_threshold(y_val, probs_val, metric="f1")
-preds_thresh = (probs_cw >= best_thresh).astype(int)
-```
-
-The code file runs all of this in a single script and prints results.
+Without treatment, logistic regression misses 36% of positives (`recall = 0.643`). Resampling or class weights recover 100% recall at the cost of extra false alarms (`precision ≈ 0.64–0.67`), and pairing class weights with validation-tuned thresholding pushes both F1 (`0.929`) and MCC (`0.923`) to the top.
 
 ## Use It
 
