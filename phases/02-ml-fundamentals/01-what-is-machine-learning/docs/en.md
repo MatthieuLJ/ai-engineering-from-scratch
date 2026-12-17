@@ -20,7 +20,7 @@ You want to build a spam filter. The traditional approach: sit down and write hu
 
 Machine learning flips this. Instead of writing rules, you give the computer thousands of labeled emails ("spam" or "not spam") and let it figure out the rules on its own. The computer finds patterns you never would have thought of. When spammers change tactics, you retrain on new data instead of rewriting code.
 
-This shift from "programming rules" to "learning from data" is the core of machine learning. Every recommendation engine, voice assistant, self-driving car, and language model works this way.
+This shift from "programming rules" to "learning from data" is the core of machine learning. You already saw a first example in Phase 1 Lesson 7 when you built a Naive Bayes text classifier. Phase 2 turns that idea into a full toolbox of classical models, evaluation methods, and production practices.
 
 ## The Concept
 
@@ -85,21 +85,10 @@ Most of what you will build in practice uses supervised learning. Unsupervised l
 
 ### Beyond the Big Three
 
-The three categories above are clean, but real-world ML often blurs the lines.
+Real projects often blend these three categories:
 
-**Semi-supervised learning** uses a small set of labeled data and a large set of unlabeled data. You might have 100 labeled medical images and 100,000 unlabeled ones. Techniques include:
-
-- **Label propagation:** Build a graph connecting similar data points. Labels spread from labeled nodes to unlabeled neighbors through the graph.
-- **Pseudo-labeling:** Train a model on the labeled data, use it to predict labels for unlabeled data, then retrain on everything. The model bootstraps its own training set.
-- **Consistency regularization:** The model should give the same prediction for an input and a slightly perturbed version of that input. This works even without labels.
-
-**Self-supervised learning** creates supervision from the data itself. No human labels needed at all. The model creates its own prediction task from the structure of the data.
-
-- **Masked language modeling (BERT):** Hide 15% of words in a sentence, train the model to predict the missing words. The "labels" come from the original text.
-- **Contrastive learning (SimCLR):** Take an image, create two augmented versions. Train the model to recognize they came from the same image while distinguishing them from augmented versions of other images.
-- **Next-token prediction (GPT):** Predict the next word given all previous words. Every text document becomes a training example.
-
-These are not separate categories from the big three. They are strategies that combine supervised and unsupervised ideas. Self-supervised learning is technically supervised (the model predicts something), but the labels are generated automatically, not by humans.
+- **Semi-supervised learning:** You have a small labeled set (for example, 100 labeled medical scans) and a large unlabeled set (100,000 scans). The model uses the unlabeled data to refine class boundaries.
+- **Self-supervised learning:** The algorithm creates labels automatically from the input itself, such as predicting hidden parts of text or matching two views of the same image. You will build these models in Phases 5 and 7.
 
 ### Classification vs Regression
 
@@ -150,9 +139,9 @@ flowchart LR
 
 **Monitor**: Track performance over time. Data distributions change (data drift), and models degrade. When performance drops, retrain.
 
-### Training, Validation, and Test Splits
+### Generalization: Splits, Overfitting, and Underfitting
 
-This is the most important concept beginners get wrong. You must evaluate your model on data it has never seen during training. Otherwise you are measuring memorization, not learning.
+You must evaluate every model on data it has never seen during training. Otherwise you measure memorization, not learning.
 
 ```mermaid
 flowchart LR
@@ -170,81 +159,21 @@ flowchart LR
 
 | Split | Purpose | When used | Typical size |
 |-------|---------|-----------|-------------|
-| Training | Model learns from this data | During training | 60-80% |
-| Validation | Tune hyperparameters, compare models | After each training run | 10-20% |
+| Training | Model learns parameters from this data | During training | 60-80% |
+| Validation | Tune hyperparameters and compare models | After each training run | 10-20% |
 | Test | Final unbiased performance estimate | Once, at the very end | 10-20% |
 
-The test set is sacred. You look at it exactly once. If you keep adjusting your model based on test performance, you are effectively training on the test set and your reported numbers are meaningless.
+Treat the test set as sealed until the end. If you tune a model using test results, you are training on the test set and your final score is invalid.
 
-For small datasets, use k-fold cross-validation: split data into $k$ parts, train on $k-1$ parts, validate on the remaining part, rotate, and average results.
+Comparing training error against validation error reveals two opposite failure modes:
 
-### Overfitting vs Underfitting
+| Failure Mode | Training Error | Validation Error | Cause | Main Fixes |
+|--------------|----------------|------------------|-------|------------|
+| **Underfitting** (high bias) | High | High | Model is too simple for the pattern | Use a richer model, add features, reduce regularization |
+| **Overfitting** (high variance) | Low | High | Model memorizes training noise | Add more data, simplify the model, add regularization, stop early |
+| **Good fit** | Low | Low | Captures real signal and generalizes | Ready for final test evaluation |
 
-```mermaid
-flowchart LR
-    subgraph UF["Underfitting"]
-        U1["Model too simple"]
-        U2["High bias"]
-        U3["Misses patterns"]
-    end
-
-    subgraph GF["Good Fit"]
-        G1["Right complexity"]
-        G2["Balanced"]
-        G3["Generalizes well"]
-    end
-
-    subgraph OF["Overfitting"]
-        O1["Model too complex"]
-        O2["High variance"]
-        O3["Memorizes noise"]
-    end
-
-    UF -->|Increase complexity| GF
-    GF -->|Too much complexity| OF
-```
-
-**Underfitting**: The model is too simple to capture the patterns in the data. A straight line trying to fit a curved relationship. Training error is high. Test error is high.
-
-**Overfitting**: The model is too complex and memorizes the training data, including its noise. A wiggly curve that passes through every training point but fails on new data. Training error is low. Test error is high.
-
-**Good fit**: The model captures real patterns without memorizing noise. Training error and test error are both reasonably low.
-
-Signs of overfitting:
-- Training accuracy is much higher than validation accuracy
-- The model performs well on training data but poorly on new data
-- Adding more training data improves performance (the model was memorizing, not learning)
-
-Fixes for overfitting:
-- Get more training data
-- Reduce model complexity (fewer parameters, simpler architecture)
-- Regularization (add a penalty for large weights)
-- Dropout (randomly zero out neurons during training)
-- Early stopping (stop training when validation error starts increasing)
-
-Fixes for underfitting:
-- Use a more complex model
-- Add more features
-- Reduce regularization
-- Train longer
-
-### The Bias-Variance Tradeoff
-
-This is the mathematical framework behind overfitting and underfitting.
-
-**Bias**: Error from wrong assumptions in the model. A linear model has high bias when the true relationship is nonlinear. High bias leads to underfitting.
-
-**Variance**: Error from sensitivity to small fluctuations in the training data. A model with high variance gives very different predictions when trained on different subsets of data. High variance leads to overfitting.
-
-| Model complexity | Bias | Variance | Result |
-|-----------------|------|----------|--------|
-| Too low (linear model for curved data) | High | Low | Underfitting |
-| Just right | Medium | Medium | Good generalization |
-| Too high (degree-20 polynomial for 10 points) | Low | High | Overfitting |
-
-$\text{Total error} = \text{Bias}^2 + \text{Variance} + \text{Irreducible noise}$
-
-You cannot reduce irreducible noise (it is randomness in the data itself). You want to find the sweet spot where $\text{bias}^2 + \text{variance}$ is minimized.
+Lessons 9 and 10 cover cross-validation, evaluation metrics, learning curves, and the full bias-variance decomposition in detail.
 
 ### No Free Lunch Theorem
 
@@ -270,24 +199,6 @@ ML is powerful but not always the right tool. Before reaching for a model, ask w
 - **You cannot explain the decision and explainability is required.** Regulated industries (lending, insurance, criminal justice) sometimes require that every decision be fully explainable. Some ML models are interpretable (linear regression, small decision trees). Most are not.
 - **The problem changes faster than you can retrain.** If the rules change daily and retraining takes a week, the model is always stale.
 
-Use this decision flowchart:
-
-```mermaid
-flowchart TD
-    A["Do you have data?"] -->|No| B["Collect data first or use rules"]
-    A -->|Yes| C["Can you write the rules explicitly?"]
-    C -->|"Yes, and they are simple"| D["Use rules. Skip ML."]
-    C -->|"No, or they are too complex"| E["Is the cost of errors acceptable?"]
-    E -->|"No, need guaranteed correctness"| F["Use deterministic methods"]
-    E -->|Yes| G["Do you need explainability?"]
-    G -->|"Yes, strictly"| H["Use interpretable models only"]
-    G -->|"No, or partially"| I["Use ML"]
-    I --> J["Do you have enough labeled data?"]
-    J -->|Yes| K["Supervised learning"]
-    J -->|"Some labels"| L["Semi-supervised learning"]
-    J -->|"No labels"| M["Unsupervised or self-supervised"]
-```
-
 ```figure
 f3-learning-boundary
 ```
@@ -299,6 +210,11 @@ The code in `code/ml_intro.py` implements a nearest centroid classifier from scr
 ### Step 1: Nearest Centroid Classifier from Scratch
 
 The nearest centroid classifier computes the center (mean) of each class in the training data. To predict, it assigns each new point to the class whose center is closest.
+
+Trace a 4-point example by hand first:
+- Class 0 points `(2, 2)` and `(0, 0)` have centroid `c_0 = (1.0, 1.0)`.
+- Class 1 points `(-2, -1)` and `(0, -1)` have centroid `c_1 = (-1.0, -1.0)`.
+- For a new point `x = (0.5, 0.2)`, the distance to `c_0` is $\sqrt{0.5^2 + 0.8^2} \approx 0.94$, and to `c_1` is $\sqrt{1.5^2 + 1.2^2} \approx 1.92$. The classifier predicts Class 0.
 
 ```python
 class NearestCentroid:
@@ -339,7 +255,21 @@ baseline_preds = rng.choice([0, 1], size=len(y_test))
 baseline_acc = np.mean(baseline_preds == y_test)
 ```
 
-The centroid classifier should get around 90%+ accuracy on this clean dataset. Random baseline gets around 50%.
+Run `python code/ml_intro.py` to see the classifier against random and majority baselines:
+
+```text
+Centroids:
+  Class 0: [1.037, 1.009]
+  Class 1: [-0.977, -1.105]
+
+Method                     Train Acc   Test Acc
+--------------------------------------------------
+Nearest Centroid               0.919      0.967
+Random Baseline                   --      0.467
+Majority Baseline                 --      0.433
+```
+
+The centroid classifier reaches 96.7% test accuracy while random and majority guessing stay near 45%.
 
 ### Why This Matters
 
