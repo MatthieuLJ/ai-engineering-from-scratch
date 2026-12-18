@@ -3,7 +3,7 @@
 > Without nonlinearity, your 100-layer network is a fancy matrix multiply. Activations are the gates that let neural networks think in curves.
 
 **Type:** Build
-**Languages:** Python
+**Languages:** Python, TypeScript, Julia
 **Prerequisites:** Lesson 03.03 (Backpropagation)
 **Time:** ~75 minutes
 
@@ -60,29 +60,7 @@ Now the substitution breaks. $W_2 g(W_1 x + b_1) + b_2$ cannot be reduced to a s
 
 ### Sigmoid
 
-The original activation function for neural networks.
-
-```math
-\text{sigmoid}(x) = \frac{1}{1 + e^{-x}}
-```
-
-Output range: (0, 1). Smooth, differentiable, maps any real number to a probability-like value.
-
-The derivative:
-
-```math
-\text{sigmoid}'(x) = \text{sigmoid}(x) \cdot (1 - \text{sigmoid}(x))
-```
-
-The maximum value of this derivative is 0.25, occurring at $x = 0$. In backpropagation, gradients multiply through layers. Ten layers of sigmoid means the gradient gets multiplied by at most 0.25 ten times:
-
-```math
-0.25^{10} = 0.000000953674
-```
-
-Less than one millionth of the original signal. This is the vanishing gradient problem. Gradients in early layers become so small that weights barely update. The network appears to learn -- loss decreases in later layers -- but the first layers are frozen. Deep sigmoid networks simply do not train.
-
-Additional problem: sigmoid outputs are always positive (0 to 1), which means gradients on weights are always the same sign. This causes zig-zagging during gradient descent.
+As you saw in Lesson 03, $\sigma(x) = 1 / (1 + e^{-x})$ maps values to $(0, 1)$ with derivative $\sigma'(x) = \sigma(x)(1 - \sigma(x)) \le 0.25$. Multiplying by at most `0.25` across 10 layers shrinks gradients below $0.25^{10} \approx 10^{-6}$, freezing early layers. Sigmoid outputs are also strictly positive, which forces weight gradients in a layer to share the same sign and zig-zag during SGD. Keep sigmoid for binary output probabilities, not deep hidden layers.
 
 ### Tanh
 
@@ -148,58 +126,27 @@ GELU is smooth everywhere, allows small negative values (unlike ReLU which hard-
 
 ### Swish / SiLU
 
-Self-gated activation discovered by Ramachandran et al. in 2017 through automated search.
+Discovered by Ramachandran et al. (2017) through automated search:
 
 ```math
 \text{swish}(x) = x \cdot \text{sigmoid}(x)
 ```
 
-Swish is formally $x \cdot \text{sigmoid}(x)$. Google discovered it through automated search over activation function space -- a neural network designing parts of neural networks.
-
-Like GELU, it is smooth, non-monotonic, and allows small negative values. The difference is subtle: Swish uses sigmoid for gating while GELU uses the Gaussian CDF. In practice, performance is nearly identical. Swish is used in EfficientNet and some vision models. GELU dominates in language models.
+Like GELU, it is smooth, non-monotonic, and allows small negative values, using sigmoid for gating instead of the Gaussian CDF. Performance is nearly identical to GELU; Swish is common in vision models (EfficientNet) while GELU dominates in transformers.
 
 ### Softmax: The Output Activation
 
-Not used in hidden layers. Softmax converts a vector of raw scores (logits) into a probability distribution.
+Softmax converts raw logits into a probability distribution summing to 1 (covered with the max-shift numerical stability trick in Phase 1 Lessons 6 & 13 and Phase 2 Lesson 3). Scaling logits by a **temperature** $T$ (`softmax(x / T)`) controls sharpness: $T < 1$ concentrates mass on the top logit, while $T > 1$ flattens the distribution.
 
-```math
-\text{softmax}(x_i) = \frac{e^{x_i}}{\sum_j e^{x_j}}
-```
+### Summary Comparison
 
-Every output is between 0 and 1. All outputs sum to 1. This makes it the standard final activation for multi-class classification. The largest logit gets the highest probability, but unlike argmax, softmax is differentiable and preserves information about relative confidence.
-
-### Comparison of Shapes
-
-```mermaid
-graph LR
-    subgraph "Activation Functions"
-        S["Sigmoid<br/>Range: (0,1)<br/>Saturates both ends"]
-        T["Tanh<br/>Range: (-1,1)<br/>Zero-centered"]
-        R["ReLU<br/>Range: [0,inf)<br/>Dead neurons"]
-        G["GELU<br/>Range: ~(-0.17,inf)<br/>Smooth gating"]
-    end
-    S -->|"Vanishing gradient"| Problem["Deep networks<br/>don't train"]
-    T -->|"Less severe but<br/>still vanishes"| Problem
-    R -->|"Gradient = 1<br/>for x > 0"| Solution["Deep networks<br/>train fast"]
-    G -->|"Smooth gradient<br/>everywhere"| Solution
-```
-
-### Gradient Flow Comparison
-
-```mermaid
-graph TD
-    Input["Input Signal"] --> L1["Layer 1"]
-    L1 --> L5["Layer 5"]
-    L5 --> L10["Layer 10"]
-    L10 --> Output["Output"]
-
-    subgraph "Gradient at Layer 1"
-        SigGrad["Sigmoid: ~0.000001"]
-        TanhGrad["Tanh: ~0.001"]
-        ReluGrad["ReLU: ~1.0"]
-        GeluGrad["GELU: ~0.8"]
-    end
-```
+| Activation | Range | Max Derivative | Main Failure Mode | Default Use |
+|---|---|---|---|---|
+| **Sigmoid** | `(0, 1)` | `0.25` | Severe vanishing gradients | Binary output layer |
+| **Tanh** | `(-1, 1)` | `1.0` | Saturates at extremes | RNN/LSTM gates |
+| **ReLU** | `[0, ∞)` | `1.0` | Dead neurons (`x <= 0`) | CNNs & MLPs |
+| **Leaky ReLU** | `(-∞, ∞)` | `1.0` | Extra slope hyperparameter `α` | ReLU drop-in if neurons die |
+| **GELU / Swish** | `~(-0.17, ∞)` | `~1.1` | Slightly more compute | Transformers / modern vision |
 
 ### Which Activation When
 
@@ -225,6 +172,8 @@ softmax-temperature
 ```
 
 ## Build It
+
+The complete runnable benchmark lives in `code/main.py`, with ports in `code/main.ts` (`npx tsx code/main.ts`) and `code/main.jl`.
 
 ### Step 1: Implement All Activation Functions with Derivatives
 
@@ -282,188 +231,64 @@ def softmax(xs):
     return [e / total for e in exps]
 ```
 
-### Step 2: Visualize Where Gradients Die
+### Step 2: Vanishing Gradient Experiment (Backward Multiplier)
 
-Compute the gradient at 100 evenly-spaced points from -5 to 5. Print a text histogram showing where each activation's gradient is near-zero.
-
-```python
-def gradient_scan(name, derivative_fn, start=-5, end=5, n=100):
-    step = (end - start) / n
-    near_zero = 0
-    healthy = 0
-    for i in range(n):
-        x = start + i * step
-        g = derivative_fn(x)
-        if abs(g) < 0.01:
-            near_zero += 1
-        else:
-            healthy += 1
-    pct_dead = near_zero / n * 100
-    print(f"{name:15s}: {healthy:3d} healthy, {near_zero:3d} near-zero ({pct_dead:.0f}% dead zone)")
-
-gradient_scan("Sigmoid", sigmoid_derivative)
-gradient_scan("Tanh", tanh_derivative)
-gradient_scan("ReLU", relu_derivative)
-gradient_scan("Leaky ReLU", leaky_relu_derivative)
-gradient_scan("GELU", gelu_derivative)
-gradient_scan("Swish", swish_derivative)
-```
-
-### Step 3: Vanishing Gradient Experiment
-
-Forward-pass a signal through N layers using sigmoid vs ReLU. Measure how the activation magnitude changes.
+Multiply local backward derivatives `abs(deriv_fn(z))` across 10 layers (averaged over 200 random passes) to measure how much gradient survives back to Layer 1:
 
 ```python
 import random
 
-def vanishing_gradient_experiment(activation_fn, name, n_layers=10, n_inputs=5):
+def vanishing_gradient_experiment(deriv_fn, name, n_layers=10, n_trials=200):
     random.seed(42)
-    values = [random.gauss(0, 1) for _ in range(n_inputs)]
-
-    print(f"\n{name} through {n_layers} layers:")
-    for layer in range(n_layers):
-        weights = [random.gauss(0, 1) for _ in range(n_inputs)]
-        z = sum(w * v for w, v in zip(weights, values))
-        activated = activation_fn(z)
-        magnitude = abs(activated)
-        bar = "#" * int(magnitude * 20)
-        print(f"  Layer {layer+1:2d}: magnitude = {magnitude:.6f} {bar}")
-        values = [activated] * n_inputs
-
-vanishing_gradient_experiment(sigmoid, "Sigmoid")
-vanishing_gradient_experiment(relu, "ReLU")
-vanishing_gradient_experiment(gelu, "GELU")
+    grad_by_layer = [0.0] * n_layers
+    for _ in range(n_trials):
+        grad = 1.0
+        for layer in range(n_layers):
+            grad *= abs(deriv_fn(random.gauss(0.5, 1.0)))
+            grad_by_layer[layer] += grad
+    return [g / n_trials for g in grad_by_layer]
 ```
 
-### Step 4: Dead Neuron Detector
+### Step 3: Dead Neuron Detector
 
-Create a ReLU network, pass random inputs through it, count how many neurons never fire.
+With negative bias shifts (`gauss(-2.5, 2.0)` simulating a large learning-rate update), `dead_neuron_detector()` in `code/main.py` counts how many of 20 ReLU neurons never fire across 1,000 samples.
+
+### Step 4: Training Comparison — Sigmoid vs ReLU vs GELU
+
+`ActivationNetwork` in `code/main.py` trains the exact same 2-8-1 circle classifier for 200 epochs, swapping only `(act_fn, act_d_fn)` in the hidden layer:
 
 ```python
-def dead_neuron_detector(n_inputs=5, hidden_size=20, n_samples=1000):
-    random.seed(0)
-    weights = [[random.gauss(0, 1) for _ in range(n_inputs)] for _ in range(hidden_size)]
-    biases = [random.gauss(0, 1) for _ in range(hidden_size)]
-
-    fire_counts = [0] * hidden_size
-
-    for _ in range(n_samples):
-        inputs = [random.gauss(0, 1) for _ in range(n_inputs)]
-        for neuron_idx in range(hidden_size):
-            z = sum(w * x for w, x in zip(weights[neuron_idx], inputs)) + biases[neuron_idx]
-            if relu(z) > 0:
-                fire_counts[neuron_idx] += 1
-
-    dead = sum(1 for c in fire_counts if c == 0)
-    rarely_fire = sum(1 for c in fire_counts if 0 < c < n_samples * 0.05)
-    healthy = hidden_size - dead - rarely_fire
-
-    print(f"\nDead Neuron Report ({hidden_size} neurons, {n_samples} samples):")
-    print(f"  Dead (never fired):     {dead}")
-    print(f"  Barely alive (<5%):     {rarely_fire}")
-    print(f"  Healthy:                {healthy}")
-    print(f"  Dead neuron rate:       {dead/hidden_size*100:.1f}%")
-
-    for i, c in enumerate(fire_counts):
-        status = "DEAD" if c == 0 else "WEAK" if c < n_samples * 0.05 else "OK"
-        bar = "#" * (c * 40 // n_samples)
-        print(f"  Neuron {i:2d}: {c:4d}/{n_samples} fires [{status:4s}] {bar}")
-
-dead_neuron_detector()
+# Inside ActivationNetwork.backward (see code/main.py for the full class):
+d_out = (self.out - target) * self.out * (1 - self.out)
+for i in range(self.hidden_size):
+    d_h = d_out * self.w2[i] * self.act_d(self.z1[i])
+    self.w2[i] -= self.lr * d_out * self.h[i]
+    for j in range(2):
+        self.w1[i][j] -= self.lr * d_h * self.x[j]
+    self.b1[i] -= self.lr * d_h
 ```
 
-### Step 5: Training Comparison -- Sigmoid vs ReLU vs GELU
+### Expected Output
 
-Train the same two-layer network on the circle dataset (points inside a circle = class 1, outside = class 0) with three different activations. Compare convergence speed.
+Run `python3 code/main.py` to verify all three experiments:
 
-```python
-def make_circle_data(n=200, seed=42):
-    random.seed(seed)
-    data = []
-    for _ in range(n):
-        x = random.uniform(-2, 2)
-        y = random.uniform(-2, 2)
-        label = 1.0 if x * x + y * y < 1.5 else 0.0
-        data.append(([x, y], label))
-    return data
+```text
+STEP 3: Backward Gradient Surviving to Depth 10 (mean over 200 trials)
+  Sigmoid: 0.000000  (vanished by depth 8)
+  Tanh:    0.003951
+  ReLU:    0.025000
+  GELU:    0.037274
 
+STEP 4: Dead Neuron Report (20 ReLU neurons, 1000 samples)
+  Dead (0 fires): 2 (10.0%) | Barely alive (<5%): 2 | Healthy: 16
 
-class ActivationNetwork:
-    def __init__(self, activation_fn, activation_deriv, hidden_size=8, lr=0.1):
-        random.seed(0)
-        self.act = activation_fn
-        self.act_d = activation_deriv
-        self.lr = lr
-        self.hidden_size = hidden_size
-
-        self.w1 = [[random.gauss(0, 0.5) for _ in range(2)] for _ in range(hidden_size)]
-        self.b1 = [0.0] * hidden_size
-        self.w2 = [random.gauss(0, 0.5) for _ in range(hidden_size)]
-        self.b2 = 0.0
-
-    def forward(self, x):
-        self.x = x
-        self.z1 = []
-        self.h = []
-        for i in range(self.hidden_size):
-            z = self.w1[i][0] * x[0] + self.w1[i][1] * x[1] + self.b1[i]
-            self.z1.append(z)
-            self.h.append(self.act(z))
-
-        self.z2 = sum(self.w2[i] * self.h[i] for i in range(self.hidden_size)) + self.b2
-        self.out = sigmoid(self.z2)
-        return self.out
-
-    def backward(self, target):
-        error = self.out - target
-        d_out = error * self.out * (1 - self.out)
-
-        for i in range(self.hidden_size):
-            d_h = d_out * self.w2[i] * self.act_d(self.z1[i])
-            self.w2[i] -= self.lr * d_out * self.h[i]
-            for j in range(2):
-                self.w1[i][j] -= self.lr * d_h * self.x[j]
-            self.b1[i] -= self.lr * d_h
-        self.b2 -= self.lr * d_out
-
-    def train(self, data, epochs=200):
-        losses = []
-        for epoch in range(epochs):
-            total_loss = 0
-            correct = 0
-            for x, y in data:
-                pred = self.forward(x)
-                self.backward(y)
-                total_loss += (pred - y) ** 2
-                if (pred >= 0.5) == (y >= 0.5):
-                    correct += 1
-            avg_loss = total_loss / len(data)
-            accuracy = correct / len(data) * 100
-            losses.append(avg_loss)
-            if epoch % 50 == 0 or epoch == epochs - 1:
-                print(f"    Epoch {epoch:3d}: loss={avg_loss:.4f}, accuracy={accuracy:.1f}%")
-        return losses
-
-
-data = make_circle_data()
-
-configs = [
-    ("Sigmoid", sigmoid, sigmoid_derivative),
-    ("ReLU", relu, relu_derivative),
-    ("GELU", gelu, gelu_derivative),
-]
-
-results = {}
-for name, act_fn, act_d_fn in configs:
-    print(f"\n=== Training with {name} ===")
-    net = ActivationNetwork(act_fn, act_d_fn, hidden_size=8, lr=0.1)
-    losses = net.train(data, epochs=200)
-    results[name] = losses
-
-print("\n=== Final Loss Comparison ===")
-for name, losses in results.items():
-    print(f"  {name:10s}: start={losses[0]:.4f} -> end={losses[-1]:.4f} (improvement: {(1 - losses[-1]/losses[0])*100:.1f}%)")
+STEP 5: Circle Dataset (200 epochs, lr=0.1)
+  Sigmoid: loss 0.2222 -> 0.0319 (97.5% acc)
+  ReLU:    loss 0.2232 -> 0.0102 (99.5% acc)
+  GELU:    loss 0.2225 -> 0.0056 (99.5% acc)
 ```
+
+GELU reaches `0.0056` loss (nearly 6x lower than Sigmoid and ~2x lower than ReLU) while preserving the strongest backward gradient through depth 10.
 
 ## Use It
 
@@ -500,7 +325,8 @@ RNNs and LSTMs use tanh for hidden state and sigmoid for gates, but if you're bu
 ## Ship It
 
 This lesson produces:
-- `outputs/prompt-activation-selector.md` -- a reusable prompt that helps you pick the right activation function for any architecture
+- `outputs/prompt-activation-selector.md` - a reusable prompt that helps you pick the right activation function for any architecture
+- `code/main.py` (and ports `code/main.ts`, `code/main.jl`) - activation functions, vanishing-gradient & dead-neuron diagnostics, and circle comparison
 
 ## Exercises
 

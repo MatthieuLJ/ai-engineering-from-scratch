@@ -78,25 +78,27 @@ def gradient_scan(name, derivative_fn, start=-5, end=5, n=100):
     print(f"{name:15s}: {healthy:3d} healthy, {near_zero:3d} near-zero ({pct_dead:.0f}% dead zone)")
 
 
-def vanishing_gradient_experiment(activation_fn, name, n_layers=10, n_inputs=5):
+def vanishing_gradient_experiment(deriv_fn, name, n_layers=10, n_trials=200):
     random.seed(42)
-    values = [random.gauss(0, 1) for _ in range(n_inputs)]
+    grad_by_layer = [0.0] * n_layers
+    for _ in range(n_trials):
+        grad = 1.0
+        for layer in range(n_layers):
+            z = random.gauss(0.5, 1.0)
+            grad *= abs(deriv_fn(z))
+            grad_by_layer[layer] += grad
 
-    print(f"\n{name} through {n_layers} layers:")
+    print(f"\n{name} backward gradient through {n_layers} layers (mean over {n_trials} trials):")
     for layer in range(n_layers):
-        weights = [random.gauss(0, 1) for _ in range(n_inputs)]
-        z = sum(w * v for w, v in zip(weights, values))
-        activated = activation_fn(z)
-        magnitude = abs(activated)
-        bar = "#" * int(magnitude * 20)
-        print(f"  Layer {layer+1:2d}: magnitude = {magnitude:.6f} {bar}")
-        values = [activated] * n_inputs
+        avg = grad_by_layer[layer] / n_trials
+        bar = "#" * min(30, int(avg * 30))
+        print(f"  Depth {layer+1:2d}: grad = {avg:.6f} {bar}")
 
 
 def dead_neuron_detector(n_inputs=5, hidden_size=20, n_samples=1000):
     random.seed(0)
     weights = [[random.gauss(0, 1) for _ in range(n_inputs)] for _ in range(hidden_size)]
-    biases = [random.gauss(0, 1) for _ in range(hidden_size)]
+    biases = [random.gauss(-2.5, 2.0) for _ in range(hidden_size)]
 
     fire_counts = [0] * hidden_size
 
@@ -216,9 +218,10 @@ if __name__ == "__main__":
     print("\n" + "=" * 60)
     print("STEP 3: Vanishing Gradient Experiment")
     print("=" * 60)
-    vanishing_gradient_experiment(sigmoid, "Sigmoid")
-    vanishing_gradient_experiment(relu, "ReLU")
-    vanishing_gradient_experiment(gelu, "GELU")
+    vanishing_gradient_experiment(sigmoid_derivative, "Sigmoid")
+    vanishing_gradient_experiment(tanh_derivative, "Tanh")
+    vanishing_gradient_experiment(relu_derivative, "ReLU")
+    vanishing_gradient_experiment(gelu_derivative, "GELU")
 
     print("\n" + "=" * 60)
     print("STEP 4: Dead Neuron Detection")
