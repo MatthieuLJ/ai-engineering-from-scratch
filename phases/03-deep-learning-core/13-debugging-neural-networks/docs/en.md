@@ -86,34 +86,14 @@ The loss value becomes `nan` or `inf`. Training is dead.
 
 ### Technique 1: Gradient Checking
 
-Compare your analytical gradients (from backprop) to numerical gradients (from finite differences). If they disagree, your backward pass has a bug.
-
-Numerical gradient for parameter `w`:
+Just as you verified autograd in Phase 01 (Lesson 13), compare your analytical gradients (from backprop) to numerical gradients from centered finite differences:
 
 ```math
-\text{grad\_numerical} = \frac{\text{loss}(w + \text{eps}) - \text{loss}(w - \text{eps})}{2 \cdot \text{eps}}
+\text{grad\_numerical} = \frac{\text{loss}(w + \text{eps}) - \text{loss}(w - \text{eps})}{2 \cdot \text{eps}}, \qquad
+\text{rel\_diff} = \frac{\lvert g_{\text{analytical}} - g_{\text{numerical}} \rvert}{\max(\lvert g_{\text{analytical}} \rvert, \lvert g_{\text{numerical}} \rvert, 10^{-8})}
 ```
 
-Agreement metric (relative difference):
-
-```math
-\text{rel\_diff} = \frac{\lvert \text{grad\_analytical} - \text{grad\_numerical} \rvert}{\max(\lvert \text{grad\_analytical} \rvert, \lvert \text{grad\_numerical} \rvert, 10^{-8})}
-```
-
-If `rel_diff < 1e-5`: correct. If `rel_diff > 1e-3`: almost certainly a bug.
-
-```mermaid
-flowchart LR
-    A["Parameter w"] --> B["w + eps"]
-    A --> C["w - eps"]
-    B --> D["Forward pass"]
-    C --> E["Forward pass"]
-    D --> F["loss+"]
-    E --> G["loss-"]
-    F --> H["(loss+ - loss-) / 2eps"]
-    G --> H
-    H --> I["Compare to backprop gradient"]
-```
+If `rel_diff < 1e-5`: correct. If `rel_diff > 1e-3`: almost certainly a bug in your custom backward pass.
 
 ### Technique 2: Activation Statistics
 
@@ -128,21 +108,7 @@ Monitor the mean and standard deviation of activations after each layer during t
 
 ### Technique 3: Gradient Flow Visualization
 
-Plot the average gradient magnitude for each layer. In a healthy network, gradient magnitudes should be roughly similar across layers. If early layers have gradients 1000x smaller than later layers, you have vanishing gradients.
-
-```mermaid
-graph LR
-    subgraph "Healthy Gradient Flow"
-        L1["Layer 1<br/>grad: 0.05"] --- L2["Layer 2<br/>grad: 0.04"] --- L3["Layer 3<br/>grad: 0.06"] --- L4["Layer 4<br/>grad: 0.05"]
-    end
-```
-
-```mermaid
-graph LR
-    subgraph "Vanishing Gradient Flow"
-        V1["Layer 1<br/>grad: 0.0001"] --- V2["Layer 2<br/>grad: 0.003"] --- V3["Layer 3<br/>grad: 0.02"] --- V4["Layer 4<br/>grad: 0.08"]
-    end
-```
+Plot the average gradient magnitude for each layer. In a healthy network, gradient magnitudes stay on the same order of magnitude across depth (e.g., `Layer 1: 0.05`, `Layer 2: 0.04`, `Layer 3: 0.06`, `Layer 4: 0.05`). If early layers are 100–1000x smaller than later layers (`0.0001 -> 0.003 -> 0.02 -> 0.08`), you have vanishing gradients.
 
 ### Technique 4: The Overfit-One-Batch Test
 
@@ -161,59 +127,34 @@ This takes 30 seconds to run and saves hours of debugging full training runs.
 
 ### Technique 5: Learning Rate Finder
 
-Leslie Smith (2017) proposed sweeping the learning rate from very small (1e-7) to very large (10) over one epoch while recording the loss. Plot loss vs learning rate. The optimal learning rate is roughly 10x smaller than the rate where loss starts decreasing fastest.
-
-```mermaid
-graph TD
-    subgraph "LR Finder Plot"
-        direction LR
-        A["1e-7: loss=2.3"] --> B["1e-5: loss=2.3"]
-        B --> C["1e-3: loss=1.8"]
-        C --> D["1e-2: loss=0.9 -- steepest"]
-        D --> E["1e-1: loss=0.5"]
-        E --> F["1.0: loss=NaN -- too high"]
-    end
-```
-
-Best LR in this example: ~1e-3 (one order of magnitude before the steepest point).
-
-### Common PyTorch Bugs
-
-These are the bugs that waste the most collective hours in the PyTorch community:
-
-| Bug | Symptom | Fix |
-|-----|---------|-----|
-| Forgetting `optimizer.zero_grad()` | Gradients accumulate across batches, loss oscillates | Add `optimizer.zero_grad()` before `loss.backward()` |
-| Forgetting `model.eval()` at test time | Dropout and batch norm behave differently, test accuracy varies between runs | Add `model.eval()` and `torch.no_grad()` |
-| Wrong tensor shapes | Silent broadcasting produces wrong results, no error | Print shapes after every operation during debugging |
-| CPU/GPU mismatch | `RuntimeError: expected CUDA tensor` | Use `.to(device)` on model AND data |
-| Not detaching tensors | Computation graph grows forever, OOM | Use `.detach()` or `with torch.no_grad()` |
-| In-place operations breaking autograd | `RuntimeError: modified by in-place operation` | Replace `x += 1` with `x = x + 1` |
-| Data not normalized | Loss stuck at random-chance level | Normalize inputs to mean=0, std=1 |
-| Labels as wrong dtype | Cross-entropy expects `Long`, got `Float` | Cast labels: `labels.long()` |
+Leslie Smith (2017) proposed sweeping the learning rate from very small (`1e-7`) to very large (`10`) over one epoch while recording the loss. For example, a typical sweep might read `1e-7: 2.3 -> 1e-5: 2.3 -> 1e-3: 1.8 -> 1e-2: 0.9 (steepest) -> 1e-1: 0.5 -> 1.0: NaN`. Pick the optimal learning rate roughly 10x smaller than the steepest-descent point (`~1e-3` here).
 
 ### The Master Debugging Table
 
 | Symptom | Likely cause | First thing to try |
 |---------|-------------|-------------------|
-| Loss stuck at -log(1/num_classes) | Model predicting uniform distribution | Check data pipeline, verify labels match inputs |
-| Loss NaN after a few steps | Learning rate too high | Reduce LR by 10x |
-| Loss NaN immediately | log(0) or division by zero | Add epsilon to log/division operations |
-| Loss oscillating wildly | LR too high or batch size too small | Reduce LR, increase batch size |
-| Loss decreasing then plateaus | LR too high for fine-tuning phase | Add LR schedule (cosine or step decay) |
-| Training acc high, test acc low | Overfitting | Add dropout, weight decay, more data |
-| Training acc = test acc = chance | Model not learning anything | Run overfit-one-batch test |
-| Training acc = test acc but both low | Underfitting | Bigger model, more layers, more features |
-| Gradients all zero | Dead ReLUs or detached computation graph | Switch to LeakyReLU, check `.requires_grad` |
-| Out of memory during training | Batch too large or graph not freed | Reduce batch size, use `torch.no_grad()` for eval |
+| Loss stuck at $-\log(1/C)$ (chance) | Misaligned labels, unnormalized inputs, or silent broadcasting | Run overfit-one-batch; print shapes & 5 `(x, y)` pairs; normalize inputs |
+| Loss `NaN` after a few steps | Learning rate too high or exploding gradients | Reduce LR by 10x; add `clip_grad_norm_` |
+| Loss `NaN` immediately | `log(0)` or division by zero | Add epsilon (`1e-7`) or use `BCEWithLogitsLoss` / `CrossEntropyLoss` |
+| Loss oscillating wildly | LR too high, batch too small, or missing `optimizer.zero_grad()` | Check `zero_grad()` before `backward()`; lower LR |
+| Loss decreases then plateaus | Constant LR too high for fine-tuning | Add cosine or step LR schedule |
+| High train acc, low or noisy test acc | Overfitting, or forgot `model.eval()` / `torch.no_grad()` | Add `model.eval()` at test time; add dropout / weight decay |
+| Train and test acc both low | Underfitting | Increase model capacity or train longer |
+| Gradients all zero | Dead ReLUs or detached tensor | Switch to LeakyReLU; check `.requires_grad` |
+| OOM during training / eval | Batch too large or un-detached history tensors | Reduce batch size; use `.detach()` / `torch.no_grad()` |
+| `RuntimeError` (device / dtype / in-place) | CPU/GPU mismatch, float labels for CE, or `x += 1` | `.to(device)` on model + data; `labels.long()`; avoid in-place ops |
 
 ```figure
 learning-curves
 ```
 
+```figure
+gradient-clipping
+```
+
 ## Build It
 
-A diagnostic toolkit that monitors activations, gradients, and loss curves. You will deliberately break a network and use the toolkit to diagnose each problem.
+A diagnostic toolkit that monitors activations, gradients, and loss curves. The complete runnable script—including all deliberately broken network demos and a custom finite-difference gradient checker—lives in [`code/debug_neural_nets.py`](../code/debug_neural_nets.py).
 
 ### Step 1: The NetworkDebugger Class
 
@@ -310,10 +251,12 @@ class NetworkDebugger:
             if stats["abs_mean"] > 100:
                 issues.append(f"EXPLODING_GRADIENT: {name} abs_mean={stats['abs_mean']:.2e}")
         if len(grad_magnitudes) >= 2:
-            first_mag = grad_magnitudes[0][1]
-            last_mag = grad_magnitudes[-1][1]
-            if last_mag > 0 and first_mag / last_mag > 100:
-                issues.append(f"GRADIENT_RATIO: first/last = {first_mag/last_mag:.0f}x (vanishing)")
+            # Backward hooks fire output-to-input; reverse to input-to-output order
+            ordered = list(reversed(grad_magnitudes))
+            input_mag = ordered[0][1]
+            output_mag = ordered[-1][1]
+            if input_mag > 0 and output_mag / (input_mag + 1e-15) > 100:
+                issues.append(f"GRADIENT_RATIO: output/input = {output_mag / (input_mag + 1e-15):.0f}x (vanishing)")
         return issues if issues else ["HEALTHY"]
 
     def print_report(self):
@@ -421,177 +364,30 @@ def find_learning_rate(model, x_data, y_data, criterion, start_lr=1e-7, end_lr=1
     return results
 ```
 
-### Step 4: Gradient Checker
+### Step 4: Gradient Checking & Deliberately Broken Networks
+
+For custom autograd functions, PyTorch provides built-in finite-difference verification (always run in `float64` so numerical noise stays below `1e-5`, keeping integer class labels as `Long` for `CrossEntropyLoss`):
 
 ```python
-def _flat_to_multi_index(flat_idx, shape):
-    multi_idx = []
-    remaining = flat_idx
-    for dim in reversed(shape):
-        multi_idx.insert(0, remaining % dim)
-        remaining //= dim
-    return tuple(multi_idx)
+from torch.autograd import gradcheck
 
-
-def gradient_check(model, x, y, criterion, eps=1e-4):
-    model.train()
-    x_double = x.double()
-    y_double = y.double()
-    model_double = model.double()
-
-    print("\n=== GRADIENT CHECK ===")
-    overall_max_diff = 0
-    checked = 0
-
-    for name, param in model_double.named_parameters():
-        if not param.requires_grad:
-            continue
-
-        layer_max_diff = 0
-
-        model_double.zero_grad()
-        output = model_double(x_double)
-        loss = criterion(output, y_double)
-        loss.backward()
-        analytical_grad = param.grad.clone()
-
-        num_checks = min(5, param.numel())
-        for i in range(num_checks):
-            idx = _flat_to_multi_index(i, param.shape)
-            original = param.data[idx].item()
-
-            param.data[idx] = original + eps
-            with torch.no_grad():
-                loss_plus = criterion(model_double(x_double), y_double).item()
-
-            param.data[idx] = original - eps
-            with torch.no_grad():
-                loss_minus = criterion(model_double(x_double), y_double).item()
-
-            param.data[idx] = original
-
-            numerical = (loss_plus - loss_minus) / (2 * eps)
-            analytical = analytical_grad[idx].item()
-
-            denom = max(abs(numerical), abs(analytical), 1e-8)
-            rel_diff = abs(numerical - analytical) / denom
-
-            layer_max_diff = max(layer_max_diff, rel_diff)
-            checked += 1
-
-        overall_max_diff = max(overall_max_diff, layer_max_diff)
-        status = "OK" if layer_max_diff < 1e-5 else "MISMATCH"
-        print(f"  {name}: max_rel_diff={layer_max_diff:.2e} [{status}]")
-
-    model.float()
-
-    print(f"\n  Checked {checked} parameters")
-    if overall_max_diff < 1e-5:
-        print("  PASS: Gradients match (rel_diff < 1e-5)")
-    elif overall_max_diff < 1e-3:
-        print("  WARN: Small differences (1e-5 < rel_diff < 1e-3)")
-    else:
-        print("  FAIL: Gradient mismatch detected (rel_diff > 1e-3)")
-    return overall_max_diff
+x_check = torch.randn(4, 3, dtype=torch.double, requires_grad=True)
+model_check = nn.Sequential(nn.Linear(3, 4), nn.Tanh(), nn.Linear(4, 1)).double()
+assert gradcheck(model_check, (x_check,), eps=1e-6, atol=1e-4)
 ```
 
-### Step 5: Deliberately Broken Networks
+[`code/debug_neural_nets.py`](../code/debug_neural_nets.py) also includes a from-scratch `gradient_check()` plus `demo_broken_networks()`, which runs `NetworkDebugger`, `overfit_one_batch`, and `find_learning_rate` on four scenarios:
 
-Now apply the toolkit to broken networks and diagnose each one.
+### What You Should See
 
-```python
-def demo_broken_networks():
-    torch.manual_seed(42)
-    x = torch.randn(64, 10)
-    y = (x[:, 0] > 0).long()
+Running `python3 code/debug_neural_nets.py` surfaces each silent failure mode clearly:
 
-    print("\n" + "=" * 60)
-    print("BUG 1: Learning rate too high (lr=10)")
-    print("=" * 60)
-    model1 = nn.Sequential(nn.Linear(10, 32), nn.ReLU(), nn.Linear(32, 2))
-    debugger1 = NetworkDebugger(model1)
-    optimizer1 = torch.optim.SGD(model1.parameters(), lr=10.0)
-    criterion = nn.CrossEntropyLoss()
-    for step in range(20):
-        optimizer1.zero_grad()
-        out = model1(x)
-        loss = criterion(out, y)
-        debugger1.record_loss(loss.item())
-        loss.backward()
-        optimizer1.step()
-    debugger1.print_report()
-    debugger1.remove_hooks()
-
-    print("\n" + "=" * 60)
-    print("BUG 2: Dead ReLUs from bad initialization")
-    print("=" * 60)
-    model2 = nn.Sequential(nn.Linear(10, 32), nn.ReLU(), nn.Linear(32, 32), nn.ReLU(), nn.Linear(32, 2))
-    with torch.no_grad():
-        for m in model2.modules():
-            if isinstance(m, nn.Linear):
-                m.weight.fill_(-1.0)
-                m.bias.fill_(-5.0)
-    debugger2 = NetworkDebugger(model2)
-    optimizer2 = torch.optim.Adam(model2.parameters(), lr=1e-3)
-    for step in range(50):
-        optimizer2.zero_grad()
-        out = model2(x)
-        loss = criterion(out, y)
-        debugger2.record_loss(loss.item())
-        loss.backward()
-        optimizer2.step()
-    debugger2.print_report()
-    debugger2.remove_hooks()
-
-    print("\n" + "=" * 60)
-    print("BUG 3: Missing zero_grad (gradients accumulate)")
-    print("=" * 60)
-    model3 = nn.Sequential(nn.Linear(10, 32), nn.ReLU(), nn.Linear(32, 2))
-    debugger3 = NetworkDebugger(model3)
-    optimizer3 = torch.optim.SGD(model3.parameters(), lr=0.01)
-    for step in range(50):
-        out = model3(x)
-        loss = criterion(out, y)
-        debugger3.record_loss(loss.item())
-        loss.backward()
-        optimizer3.step()
-    debugger3.print_report()
-    debugger3.remove_hooks()
-
-    print("\n" + "=" * 60)
-    print("HEALTHY NETWORK: Correct setup for comparison")
-    print("=" * 60)
-    model_good = nn.Sequential(nn.Linear(10, 32), nn.ReLU(), nn.Linear(32, 2))
-    debugger_good = NetworkDebugger(model_good)
-    optimizer_good = torch.optim.Adam(model_good.parameters(), lr=1e-3)
-    for step in range(50):
-        optimizer_good.zero_grad()
-        out = model_good(x)
-        loss = criterion(out, y)
-        debugger_good.record_loss(loss.item())
-        loss.backward()
-        optimizer_good.step()
-    debugger_good.print_report()
-    debugger_good.remove_hooks()
-
-    print("\n" + "=" * 60)
-    print("OVERFIT-ONE-BATCH TEST (healthy model)")
-    print("=" * 60)
-    model_test = nn.Sequential(nn.Linear(10, 32), nn.ReLU(), nn.Linear(32, 2))
-    overfit_one_batch(model_test, x[:8], y[:8], criterion)
-
-    print("\n" + "=" * 60)
-    print("LEARNING RATE FINDER")
-    print("=" * 60)
-    model_lr = nn.Sequential(nn.Linear(10, 32), nn.ReLU(), nn.Linear(32, 2))
-    find_learning_rate(model_lr, x, y, criterion)
-
-    print("\n" + "=" * 60)
-    print("GRADIENT CHECK")
-    print("=" * 60)
-    model_grad = nn.Sequential(nn.Linear(10, 8), nn.ReLU(), nn.Linear(8, 2))
-    gradient_check(model_grad, x[:4], y[:4], criterion)
-```
+| Scenario | Loss Health | Activation / Gradient Diagnostic |
+|----------|-------------|----------------------------------|
+| **BUG 1:** `lr = 10.0` (SGD) | `OSCILLATING` / `NAN_OR_INF` | Exploding activations / gradients |
+| **BUG 2:** `weight = -1, bias = -5` | `NOT_DECREASING` | `DEAD_NEURONS` (100% zero ReLU), `VANISHING_GRADIENT` (`0.00e+00`) |
+| **BUG 3:** Missing `zero_grad()` | `OSCILLATING` | Gradients accumulate every step and overshoot |
+| **Healthy:** Adam `lr = 1e-3` | `HEALTHY` | Bounded activations, balanced layer gradients, overfit-one-batch `PASS` (`loss < 0.01`, `100%` acc) |
 
 ## Use It
 
@@ -617,41 +413,16 @@ for name, param in model.named_parameters():
         print(f"{name}: grad_mean={param.grad.abs().mean():.2e}")
 ```
 
-### Weights & Biases Integration
+### Experiment Tracking (W&B / TensorBoard)
+
+In real training runs, log `loss`, `lr`, and the global gradient norm right after `loss.backward()` (before `optimizer.step()`):
 
 ```python
-import wandb
-
-wandb.init(project="debug-training")
-
-for epoch in range(100):
-    loss = train_one_epoch()
-    wandb.log({
-        "loss": loss,
-        "lr": optimizer.param_groups[0]["lr"],
-        "grad_norm": torch.nn.utils.clip_grad_norm_(model.parameters(), float("inf")),
-    })
-
-    for name, param in model.named_parameters():
-        if param.grad is not None:
-            wandb.log({f"grad/{name}": wandb.Histogram(param.grad.cpu().numpy())})
-```
-
-### TensorBoard
-
-```python
-from torch.utils.tensorboard import SummaryWriter
-
-writer = SummaryWriter("runs/debug_experiment")
-
-for epoch in range(100):
-    loss = train_one_epoch()
-    writer.add_scalar("Loss/train", loss, epoch)
-
-    for name, param in model.named_parameters():
-        writer.add_histogram(f"weights/{name}", param, epoch)
-        if param.grad is not None:
-            writer.add_histogram(f"gradients/{name}", param.grad, epoch)
+loss.backward()
+grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+optimizer.step()
+# Log to W&B (`wandb.log({"loss": loss.item(), "grad_norm": grad_norm})`)
+# or TensorBoard (`writer.add_scalar("GradNorm", grad_norm, step)`).
 ```
 
 ### The Debug Checklist (Before Full Training)
@@ -669,6 +440,7 @@ for epoch in range(100):
 This lesson produces:
 - `outputs/prompt-nn-debugger.md` -- a prompt for diagnosing neural network training failures
 - `outputs/skill-debug-checklist.md` -- a decision-tree checklist for debugging training issues
+- [`code/debug_neural_nets.py`](../code/debug_neural_nets.py) -- runnable diagnostic toolkit and broken-network demos
 
 Key deployment patterns for debugging:
 - Add monitoring hooks to production training scripts

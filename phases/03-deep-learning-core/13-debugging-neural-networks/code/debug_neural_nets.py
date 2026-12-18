@@ -98,11 +98,13 @@ class NetworkDebugger:
                     f"EXPLODING_GRADIENT: {name} abs_mean={stats['abs_mean']:.2e}"
                 )
         if len(grad_magnitudes) >= 2:
-            first_mag = grad_magnitudes[0][1]
-            last_mag = grad_magnitudes[-1][1]
-            if last_mag > 0 and first_mag / (last_mag + 1e-15) > 100:
+            # Backward hooks fire output-to-input; reverse to input-to-output order
+            ordered = list(reversed(grad_magnitudes))
+            input_mag = ordered[0][1]
+            output_mag = ordered[-1][1]
+            if input_mag > 0 and output_mag / (input_mag + 1e-15) > 100:
                 issues.append(
-                    f"GRADIENT_RATIO: first/last = {first_mag / (last_mag + 1e-15):.0f}x (vanishing)"
+                    f"GRADIENT_RATIO: output/input = {output_mag / (input_mag + 1e-15):.0f}x (vanishing)"
                 )
         return issues if issues else ["HEALTHY"]
 
@@ -235,7 +237,7 @@ def _flat_to_multi_index(flat_idx, shape):
 def gradient_check(model, x, y, criterion, eps=1e-4):
     model.train()
     x_double = x.double()
-    y_double = y.double()
+    y_target = y.double() if y.is_floating_point() else y
     model_double = model.double()
 
     print("\n=== GRADIENT CHECK ===")
@@ -250,7 +252,7 @@ def gradient_check(model, x, y, criterion, eps=1e-4):
 
         model_double.zero_grad()
         output = model_double(x_double)
-        loss = criterion(output, y_double)
+        loss = criterion(output, y_target)
         loss.backward()
         analytical_grad = param.grad.clone()
 
@@ -261,11 +263,11 @@ def gradient_check(model, x, y, criterion, eps=1e-4):
 
             param.data[idx] = original + eps
             with torch.no_grad():
-                loss_plus = criterion(model_double(x_double), y_double).item()
+                loss_plus = criterion(model_double(x_double), y_target).item()
 
             param.data[idx] = original - eps
             with torch.no_grad():
-                loss_minus = criterion(model_double(x_double), y_double).item()
+                loss_minus = criterion(model_double(x_double), y_target).item()
 
             param.data[idx] = original
 
