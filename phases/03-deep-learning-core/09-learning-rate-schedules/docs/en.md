@@ -3,7 +3,7 @@
 > The learning rate is the single most important hyperparameter. Not the architecture. Not the dataset size. Not the activation function. The learning rate. If you tune nothing else, tune this.
 
 **Type:** Build
-**Languages:** Python, TypeScript
+**Languages:** Python, TypeScript, Julia
 **Prerequisites:** Lesson 03.06 (Optimizers), Lesson 03.08 (Weight Initialization)
 **Time:** ~90 minutes
 
@@ -25,6 +25,8 @@ Every major model published in the last three years uses a learning rate schedul
 You need to understand schedules because the defaults will not work for your problem. When you fine-tune a pretrained model, the right schedule is different than training from scratch. When you increase batch size, the warmup period needs to change. When training breaks at step 10,000, you need to know whether it's a schedule problem or something else.
 
 ## The Concept
+
+In Phase 01 (Lesson 08, Gradient Descent) we used a single constant step size $\alpha$ for every update. A **learning rate schedule** replaces that constant with a function $\text{lr}(t)$ of the training step $t$.
 
 ### Constant Learning Rate
 
@@ -72,7 +74,7 @@ Warmup fixes this. Start with a tiny learning rate (often lr_max / warmup_steps 
 \text{lr}(t) = \text{lr}_{\max} \cdot \frac{t}{\text{warmup\_steps}} \quad \text{for } t < \text{warmup\_steps}
 ```
 
-Typical warmup: 1-5% of total training steps. Llama 3 trained for ~1.8 trillion tokens and warmed up for 2000 steps. GPT-3 warmed up over 375 million tokens.
+Typical warmup: 1-5% of total training steps. Llama 3 trained on 15 trillion tokens and warmed up for 2000 steps. GPT-3 warmed up over 375 million tokens.
 
 ### Linear Warmup + Cosine Decay
 
@@ -85,6 +87,16 @@ else:
     progress = (t - warmup_steps) / (total_steps - warmup_steps)
     lr(t) = lr_min + 0.5 * (lr_max - lr_min) * (1 + cos(pi * progress))
 ```
+
+Tracing `lr_max = 0.05`, `lr_min = 1e-5`, `warmup_steps = 100`, `total_steps = 1000`:
+
+| Step `t` | Phase | `progress` | `lr(t)` |
+|----------|-------|------------|---------|
+| `0` | Warmup | — | `0.00000` |
+| `50` | Warmup | — | `0.02500` |
+| `100` | Peak | `0.00` | `0.05000` |
+| `550` | Mid-decay | `0.50` | `0.025005` |
+| `1000` | End | `1.00` | `0.00001` |
 
 This is what Llama, GPT, PaLM, and most modern transformers use. The warmup prevents early instability. The cosine decay settles the model into a good minimum.
 
@@ -100,27 +112,6 @@ Phase 2 (T/2 to T):    lr ramps from lr_max to lr_max/10000
 ```
 
 1cycle often trains faster than cosine annealing for a fixed compute budget. The tradeoff: you must know the total number of steps in advance.
-
-### Schedule Shapes
-
-```mermaid
-graph LR
-    subgraph "Constant"
-        C1["lr"] --- C2["lr"] --- C3["lr"]
-    end
-
-    subgraph "Step Decay"
-        S1["0.1"] --- S2["0.1"] --- S3["0.01"] --- S4["0.001"]
-    end
-
-    subgraph "Cosine Annealing"
-        CS1["lr_max"] --> CS2["gradual"] --> CS3["steep"] --> CS4["lr_min"]
-    end
-
-    subgraph "Warmup + Cosine"
-        WC1["0"] --> WC2["lr_max"] --> WC3["cosine"] --> WC4["lr_min"]
-    end
-```
 
 ### Decision Flowchart
 
@@ -142,21 +133,20 @@ flowchart TD
 
 ### Real Numbers from Published Models
 
-```mermaid
-graph TD
-    subgraph "Published LR Configs"
-        L3["Llama 3 (405B)<br/>Peak: 3e-4<br/>Warmup: 2000 steps<br/>Schedule: Cosine to 3e-5"]
-        G3["GPT-3 (175B)<br/>Peak: 6e-4<br/>Warmup: 375M tokens<br/>Schedule: Cosine to 0"]
-        R50["ResNet-50<br/>Peak: 0.1<br/>Warmup: none<br/>Schedule: Step decay x0.1 at 30,60,90"]
-        B["BERT (340M)<br/>Peak: 1e-4<br/>Warmup: 10K steps<br/>Schedule: Linear decay"]
-    end
-```
+| Model | Peak LR | Warmup | Decay Schedule |
+|-------|---------|--------|----------------|
+| Llama 3 (405B) | `3e-4` | 2,000 steps | Cosine to `3e-5` (10% of peak) |
+| GPT-3 (175B) | `6e-4` | 375M tokens | Cosine to `6e-5` (10% of peak) |
+| ResNet-50 | `0.1` | None | Step decay `x0.1` at epochs 30, 60, 90 |
+| BERT (340M) | `1e-4` | 10,000 steps | Linear decay to `0` |
 
 ```figure
 lr-schedule
 ```
 
 ## Build It
+
+The complete runnable script—including ASCII schedule plots, LR sensitivity sweeps, schedule comparisons, and warmup ablations—lives in [`code/main.py`](../code/main.py) (with ports in [`code/main.ts`](../code/main.ts) and [`code/main.jl`](../code/main.jl)). Below are the schedule functions and evaluation harness.
 
 ### Step 1: Schedule Functions
 
@@ -185,6 +175,8 @@ def warmup_cosine_schedule(step, lr=0.01, total_steps=1000, warmup_steps=100, lr
         return lr * (step / max(warmup_steps, 1))
     if step < warmup_steps:
         return lr * step / warmup_steps
+    if step >= total_steps:
+        return lr_min
     progress = (step - warmup_steps) / (total_steps - warmup_steps)
     return lr_min + 0.5 * (lr - lr_min) * (1 + math.cos(math.pi * progress))
 
@@ -198,56 +190,12 @@ def one_cycle_schedule(step, lr=0.01, total_steps=1000, **kwargs):
         return lr * (1 - progress) + (lr / 10000) * progress
 ```
 
-### Step 2: Visualize All Schedules
+### Step 2: Wiring a Schedule Into the Training Loop
 
-Print a text-based plot showing how each schedule evolves over training.
-
-```python
-def visualize_schedule(name, schedule_fn, total_steps=500, **kwargs):
-    steps = list(range(0, total_steps, total_steps // 20))
-    if total_steps - 1 not in steps:
-        steps.append(total_steps - 1)
-
-    lrs = [schedule_fn(s, total_steps=total_steps, **kwargs) for s in steps]
-    max_lr = max(lrs) if max(lrs) > 0 else 1.0
-
-    print(f"\n{name}:")
-    for s, lr_val in zip(steps, lrs):
-        bar_len = int(lr_val / max_lr * 40)
-        bar = "#" * bar_len
-        print(f"  Step {s:4d}: lr={lr_val:.6f} {bar}")
-```
-
-### Step 3: Training Network
-
-A simple two-layer network on the circle dataset, same as previous lessons, but now we vary the schedule.
+Reusing `make_circle_data`, `relu`, `relu_deriv`, and `sigmoid` from earlier lessons (all included in [`code/main.py`](../code/main.py)), the only change to the training loop is computing `lr` from `schedule_fn(step, ...)` on each update:
 
 ```python
 import random
-
-
-def sigmoid(x):
-    x = max(-500, min(500, x))
-    return 1.0 / (1.0 + math.exp(-x))
-
-
-def relu(x):
-    return max(0.0, x)
-
-
-def relu_deriv(x):
-    return 1.0 if x > 0 else 0.0
-
-
-def make_circle_data(n=200, seed=42):
-    random.seed(seed)
-    data = []
-    for _ in range(n):
-        x = random.uniform(-2, 2)
-        y = random.uniform(-2, 2)
-        label = 1.0 if x * x + y * y < 1.5 else 0.0
-        data.append(([x, y], label))
-    return data
 
 
 def train_with_schedule(schedule_fn, schedule_name, data, epochs=300, base_lr=0.05, **kwargs):
@@ -255,56 +203,28 @@ def train_with_schedule(schedule_fn, schedule_name, data, epochs=300, base_lr=0.
     hidden_size = 8
     total_steps = epochs * len(data)
 
-    std = math.sqrt(2.0 / 2)
-    w1 = [[random.gauss(0, std) for _ in range(2)] for _ in range(hidden_size)]
+    w1 = [[random.gauss(0, math.sqrt(2.0 / 2)) for _ in range(2)] for _ in range(hidden_size)]
     b1 = [0.0] * hidden_size
-    w2 = [random.gauss(0, std) for _ in range(hidden_size)]
+    w2 = [random.gauss(0, math.sqrt(2.0 / hidden_size)) for _ in range(hidden_size)]
     b2 = 0.0
 
     step = 0
     epoch_losses = []
-
-    for epoch in range(epochs):
-        total_loss = 0
-        correct = 0
-
+    for _ in range(epochs):
+        total_loss = 0.0
         for x, target in data:
             lr = schedule_fn(step, lr=base_lr, total_steps=total_steps, **kwargs)
-
-            z1 = []
-            h = []
-            for i in range(hidden_size):
-                z = w1[i][0] * x[0] + w1[i][1] * x[1] + b1[i]
-                z1.append(z)
-                h.append(relu(z))
-
-            z2 = sum(w2[i] * h[i] for i in range(hidden_size)) + b2
-            out = sigmoid(z2)
-
-            error = out - target
-            d_out = error * out * (1 - out)
-
-            for i in range(hidden_size):
-                d_h = d_out * w2[i] * relu_deriv(z1[i])
-                w2[i] -= lr * d_out * h[i]
-                for j in range(2):
-                    w1[i][j] -= lr * d_h * x[j]
-                b1[i] -= lr * d_h
-            b2 -= lr * d_out
-
-            total_loss += (out - target) ** 2
-            if (out >= 0.5) == (target >= 0.5):
-                correct += 1
+            # Forward, backward, and SGD update using this step's lr
+            # (full loop in code/main.py)
+            total_loss += sgd_step(x, target, w1, b1, w2, b2, lr)
             step += 1
-
-        avg_loss = total_loss / len(data)
-        accuracy = correct / len(data) * 100
-        epoch_losses.append(avg_loss)
-
+        epoch_losses.append(total_loss / len(data))
     return epoch_losses
 ```
 
-### Step 4: Compare All Schedules
+Note that this toy benchmark uses plain SGD on an 8-neuron MLP so every schedule converges cleanly; warmup's stabilization effect is much more dramatic with Adam on deeper networks and larger batch sizes.
+
+### Step 3: Compare All Schedules
 
 Train the same network with each schedule and compare final loss and convergence behavior.
 
@@ -328,7 +248,7 @@ def compare_schedules(data):
         print(f"{name:<20} {losses[0]:>12.6f} {losses[mid_idx]:>12.6f} {losses[-1]:>12.6f} {best:>12.6f}")
 ```
 
-### Step 5: LR Too High vs Too Low
+### Step 4: LR Too High vs Too Low
 
 Demonstrate the three failure modes: too high (divergence), too low (crawling), and just right.
 
@@ -358,12 +278,38 @@ def lr_sensitivity(data):
         print(f"  {lr:>10.4f} {start:>12.6f} {end_str:>12} {status:>15}")
 ```
 
+### What You Should See
+
+Running `python3 code/main.py` prints the LR sensitivity sweep and schedule comparison:
+
+```text
+        LR   Start Loss     End Loss          Status
+----------------------------------------------------
+    1.0000     0.229053     0.031786       CONVERGED
+    0.1000     0.395736     0.009589       CONVERGED
+    0.0500     0.422651     0.014495       CONVERGED
+    0.0100     0.465033     0.041905       CONVERGED
+    0.0010     0.481675     0.307537        LEARNING
+    0.0001     0.483407     0.444479    BARELY MOVED
+
+Schedule               Start Loss     Mid Loss     End Loss    Best Loss
+----------------------------------------------------------------------
+Constant                 0.422651     0.009973     0.005437     0.005437
+Step Decay               0.422651     0.014659     0.014512     0.014512
+Cosine                   0.422651     0.011089     0.008420     0.008420
+Warmup+Cosine            0.480849     0.011341     0.008381     0.008381
+1cycle                   0.479481     0.017522     0.008183     0.008183
+```
+
+Notice how `lr = 0.0001` barely moves after 100 epochs (`0.483 -> 0.444`), while `Step Decay` stalls at `0.0145` once its milestone drops the LR too early. Smooth schedules (`Cosine`, `Warmup+Cosine`, `1cycle`) reach ~`0.008` without manual milestone tuning.
+
 ## Use It
 
 PyTorch provides schedulers in `torch.optim.lr_scheduler`:
 
 ```python
 import torch
+import torch.nn as nn
 import torch.optim as optim
 from torch.optim.lr_scheduler import CosineAnnealingLR, OneCycleLR, StepLR
 
@@ -395,6 +341,7 @@ The HuggingFace function is what most Llama and GPT fine-tuning scripts use. Whe
 
 This lesson produces:
 - `outputs/prompt-lr-schedule-advisor.md` -- a prompt that recommends the right learning rate schedule and hyperparameters for your training setup
+- Runnable implementations in [`code/main.py`](../code/main.py), [`code/main.ts`](../code/main.ts), and [`code/main.jl`](../code/main.jl)
 
 ## Exercises
 
