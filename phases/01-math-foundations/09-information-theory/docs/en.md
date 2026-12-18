@@ -4,7 +4,7 @@
 
 **Type:** Learn
 **Languages:** Python, TypeScript
-**Prerequisites:** Phase 1, Lesson 06 (Probability and Distributions)
+**Prerequisites:** [Phase 1, Lesson 06](../../06-probability-and-distributions/docs/en.md) (Probability and Distributions)
 **Time:** ~60 minutes
 
 ## Learning Objectives
@@ -292,7 +292,7 @@ print(f"KL divergence (bad):      {kl_divergence(true_dist, bad_model):.4f} bits
 
 ### Step 3: Cross-entropy loss and perplexity
 
-Using the numerically stable `log_softmax` pattern from Lesson 06 avoids taking `log` of a tiny probability:
+Using the numerically stable `log_softmax` pattern from [Lesson 06](../../06-probability-and-distributions/docs/en.md) avoids taking `log` of a tiny probability:
 
 ```python
 def log_softmax(logits):

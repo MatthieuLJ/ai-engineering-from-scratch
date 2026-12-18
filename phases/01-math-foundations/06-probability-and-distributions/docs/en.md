@@ -4,7 +4,7 @@
 
 **Type:** Learn
 **Languages:** Python, Julia
-**Prerequisites:** Phase 1, Lessons 01-04
+**Prerequisites:** Phase 1, Lessons [01](../../01-linear-algebra-intuition/docs/en.md)-[04](../../04-calculus-for-ml/docs/en.md)
 **Time:** ~75 minutes
 
 ## Learning Objectives

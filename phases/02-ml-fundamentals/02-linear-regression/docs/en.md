@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, Julia, Rust
-**Prerequisites:** Phase 1 (Linear Algebra, Calculus, Optimization), Phase 2 Lesson 1
+**Prerequisites:** Phase 1 (Linear Algebra, Calculus, Optimization), [Phase 2 Lesson 1](../../01-what-is-machine-learning/docs/en.md)
 **Time:** ~90 minutes
 
 ## Learning Objectives
@@ -59,7 +59,7 @@ The cost function creates a surface. For a single weight $w$ and bias $b$, the M
 
 ### Gradient Descent
 
-In Phase 1 Lesson 8 you built gradient descent to walk downhill on any smooth loss surface. Here we apply it to MSE with $\hat{y} = wx + b$:
+In [Phase 1 Lesson 8](../../../01-math-foundations/08-optimization/docs/en.md) you built gradient descent to walk downhill on any smooth loss surface. Here we apply it to MSE with $\hat{y} = wx + b$:
 
 ```math
 \begin{aligned}
@@ -78,7 +78,7 @@ Trace one step on three points $(1, 10), (2, 13), (3, 16)$ (true line $y = 3x + 
 
 ### The Normal Equation (Closed-Form Solution)
 
-In Phase 1 Lesson 17 you derived the normal equations for least squares. They give the optimal weights in one step without iteration:
+In [Phase 1 Lesson 17](../../../01-math-foundations/17-linear-systems/docs/en.md) you derived the normal equations for least squares. They give the optimal weights in one step without iteration:
 
 ```math
 w = (X^T X)^{-1} X^T y
@@ -127,13 +127,13 @@ R^2 &= 1 - \frac{\text{sum of squared residuals}}{\text{sum of squared deviation
 
 ### Regularization Preview (Ridge Regression)
 
-When features are correlated or numerous, ordinary least squares can overfit by assigning large weights. As you saw with Tikhonov regularization in Phase 1 Lesson 17, Ridge regression adds an L2 penalty:
+When features are correlated or numerous, ordinary least squares can overfit by assigning large weights. As you saw with Tikhonov regularization in [Phase 1 Lesson 17](../../../01-math-foundations/17-linear-systems/docs/en.md), Ridge regression adds an L2 penalty:
 
 ```math
 \text{Cost} = \text{MSE} + \lambda \sum_{j=1}^{d} w_j^2
 ```
 
-Higher $\lambda$ shrinks weights more strongly toward zero (code libraries such as scikit-learn call this hyperparameter `alpha`). We analyze how L1 and L2 regularization control the bias-variance tradeoff in Lesson 10.
+Higher $\lambda$ shrinks weights more strongly toward zero (code libraries such as scikit-learn call this hyperparameter `alpha`). We analyze how L1 and L2 regularization control the bias-variance tradeoff in [Lesson 10](../../10-bias-variance/docs/en.md).
 
 ```figure
 linear-regression-fit

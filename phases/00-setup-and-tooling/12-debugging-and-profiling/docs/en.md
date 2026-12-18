@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Language:** Python
-**Prerequisites:** Phase 0, Lessons 01, 06, and 09
+**Prerequisites:** Phase 0, Lessons [01](../../01-dev-environment/docs/en.md), [06](../../06-python-environments/docs/en.md), and [09](../../09-data-management/docs/en.md)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -134,7 +134,7 @@ def timed_call(label, fn, *args):
         return fn(*args)
 ```
 
-A frequent finding in AI pipelines is that reading CSV files or parsing JSON strings on CPU takes more time than the matrix math itself. Converting inputs to Parquet or binary arrays (Lesson 09) fixes an I/O bottleneck that faster hardware cannot solve.
+A frequent finding in AI pipelines is that reading CSV files or parsing JSON strings on CPU takes more time than the matrix math itself. Converting inputs to Parquet or binary arrays ([Lesson 09](../../09-data-management/docs/en.md)) fixes an I/O bottleneck that faster hardware cannot solve.
 
 ### Part 5: Function and Line Profiling (`cProfile` and `line_profiler`)
 
@@ -231,7 +231,7 @@ Also watch for **temporal leakage** (using future records to predict the past): 
 
 ### Part 8: VS Code Interactive Debugger (`debugpy`)
 
-To inspect arrays visually with clickable breakpoints and a watch pane, create `.vscode/launch.json` using the `debugpy` extension from Lesson 08:
+To inspect arrays visually with clickable breakpoints and a watch pane, create `.vscode/launch.json` using the `debugpy` extension from [Lesson 08](../../08-editor-setup/docs/en.md):
 
 ```json
 {

@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript
-**Prerequisites:** Phase 1, Lessons 01-04 (linear algebra, calculus)
+**Prerequisites:** Phase 1, Lessons [01](../../01-linear-algebra-intuition/docs/en.md)-[04](../../04-calculus-for-ml/docs/en.md) (linear algebra, calculus)
 **Time:** ~60 minutes
 
 ## Learning Objectives
@@ -209,7 +209,7 @@ w_k = e^{2\pi i k/N} \quad \text{for } k = 0, 1, 2, \ldots, N-1
 For $N = 4$, the roots are: $1, i, -1, -i$ (the four compass points).
 For $N = 8$, you get the four compass points plus the four diagonals.
 
-Roots of unity are the foundation of the Discrete Fourier Transform (built in Lesson 20). The DFT decomposes a signal into these $N$ equally spaced frequencies.
+Roots of unity are the foundation of the Discrete Fourier Transform (built in [Lesson 20](../../20-fourier-transform/docs/en.md)). The DFT decomposes a signal into these $N$ equally spaced frequencies.
 
 ```figure
 roots-of-unity
@@ -339,7 +339,7 @@ Verify two properties:
 - Every root has magnitude exactly 1.
 - The sum of all $N$ roots is zero (they cancel out by symmetry).
 
-These roots form the orthogonal frequency basis you will use to build the DFT and FFT in Lesson 20.
+These roots form the orthogonal frequency basis you will use to build the DFT and FFT in [Lesson 20](../../20-fourier-transform/docs/en.md).
 
 ## Use It
 

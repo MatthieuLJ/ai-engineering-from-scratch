@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, PyTorch
-**Prerequisites:** Phase 03 Lessons 01-10 (especially backpropagation, loss functions, optimizers)
+**Prerequisites:** Phase 03 Lessons [01](../../01-the-perceptron/docs/en.md)-[10](../../10-mini-framework/docs/en.md) (especially backpropagation, loss functions, optimizers)
 **Time:** ~90 minutes
 
 ## Learning Objectives
@@ -86,7 +86,7 @@ The loss value becomes `nan` or `inf`. Training is dead.
 
 ### Technique 1: Gradient Checking
 
-Just as you verified autograd in Phase 01 (Lesson 13), compare your analytical gradients (from backprop) to numerical gradients from centered finite differences:
+Just as you verified autograd in Phase 01 ([Lesson 05](../../../01-math-foundations/05-chain-rule-and-autodiff/docs/en.md)), compare your analytical gradients (from backprop) to numerical gradients from centered finite differences:
 
 ```math
 \text{grad\_numerical} = \frac{\text{loss}(w + \text{eps}) - \text{loss}(w - \text{eps})}{2 \cdot \text{eps}}, \qquad
@@ -458,7 +458,7 @@ Key deployment patterns for debugging:
 
 4. **Create a data pipeline validator.** Write a function that checks for: duplicate samples across train/test splits, label distribution imbalance (>10:1 ratio), input normalization (mean near 0, std near 1), and NaN/Inf values in the data. Run it on a deliberately corrupted dataset.
 
-5. **Debug a real failure.** Take the mini-framework from Lesson 10, introduce a subtle bug (e.g., transpose the weight matrix in backward), and use gradient checking to locate exactly which parameter has incorrect gradients. Document the debugging process.
+5. **Debug a real failure.** Take the mini-framework from [Lesson 10](../../10-mini-framework/docs/en.md), introduce a subtle bug (e.g., transpose the weight matrix in backward), and use gradient checking to locate exactly which parameter has incorrect gradients. Document the debugging process.
 
 ## Key Terms
 

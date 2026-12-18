@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript
-**Prerequisites:** Phase 2, Lessons 09 (Model Evaluation) and 13 (ML Pipelines)
+**Prerequisites:** Phase 2, Lessons [09](../../09-model-evaluation/docs/en.md) (Model Evaluation) and [13](../../13-ml-pipelines/docs/en.md) (ML Pipelines)
 **Time:** ~110 minutes
 
 ## Learning Objectives

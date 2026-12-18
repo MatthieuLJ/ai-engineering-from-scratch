@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Language:** Python
-**Prerequisites:** Phase 2, Lesson 10 (Bias-Variance Tradeoff)
+**Prerequisites:** [Phase 2, Lesson 10](../../10-bias-variance/docs/en.md) (Bias-Variance Tradeoff)
 **Time:** ~120 minutes
 
 ## Learning Objectives
@@ -67,7 +67,7 @@ A bootstrap sample is drawn with replacement from the original data, same size a
 
 Bagging reduces variance without increasing bias much. Each individual tree overfits to its bootstrap sample, but the overfitting is different for each tree, so averaging cancels out the noise.
 
-In Lesson 4 you built Random Forests, which combine bagging with random feature subsampling at each split to further decorrelate the trees.
+In [Lesson 4](../../04-decision-trees/docs/en.md) you built Random Forests, which combine bagging with random feature subsampling at each split to further decorrelate the trees.
 
 ### Boosting (Sequential Error Correction)
 

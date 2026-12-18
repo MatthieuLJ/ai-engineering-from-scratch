@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Language:** Python
-**Prerequisites:** Phase 2, Lessons 01-09 (especially evaluation metrics)
+**Prerequisites:** Phase 2, Lessons [01](../../01-what-is-machine-learning/docs/en.md)-[09](../../09-model-evaluation/docs/en.md) (especially evaluation metrics)
 **Time:** ~90 minutes
 
 ## Learning Objectives
@@ -28,7 +28,7 @@ Accuracy fails because it treats all correct predictions equally. Correctly labe
 
 ### Metrics for Imbalanced Data
 
-You already built precision, recall, F1, and AUC-ROC in Lessons 3 and 9. On a 1,000-sample dataset with 990 negatives and 10 positives, predicting all negative yields **99.0% accuracy** while precision, recall, and F1 are all `0`.
+You already built precision, recall, F1, and AUC-ROC in Lessons [3](../../03-logistic-regression/docs/en.md) and [9](../../09-model-evaluation/docs/en.md). On a 1,000-sample dataset with 990 negatives and 10 positives, predicting all negative yields **99.0% accuracy** while precision, recall, and F1 are all `0`.
 
 Even AUC-ROC can hide false-alarm problems when negatives dominate: catching all 10 positives with 40 false positives gives `TPR = 10/10 = 1.00` and `FPR = 40/990 = 0.04` (which looks great on a ROC curve), even though **80% of alerts are false alarms** (`Precision = 10/50 = 0.20`). Three metrics stay honest under heavy skew:
 

@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript
-**Prerequisites:** Phase 1, Lessons 01-03 (linear algebra, matrices)
+**Prerequisites:** Phase 1, Lessons [01](../../01-linear-algebra-intuition/docs/en.md)-[03](../../03-matrix-transformations/docs/en.md) (linear algebra, matrices)
 **Time:** ~90 minutes
 
 ## Learning Objectives

@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript, Julia
-**Prerequisites:** Lesson 03.03 (Backpropagation)
+**Prerequisites:** [Lesson 03.03](../../03-backpropagation/docs/en.md) (Backpropagation)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -60,7 +60,7 @@ Now the substitution breaks. $W_2 g(W_1 x + b_1) + b_2$ cannot be reduced to a s
 
 ### Sigmoid
 
-As you saw in Lesson 03, $\sigma(x) = 1 / (1 + e^{-x})$ maps values to $(0, 1)$ with derivative $\sigma'(x) = \sigma(x)(1 - \sigma(x)) \le 0.25$. Multiplying by at most `0.25` across 10 layers shrinks gradients below $0.25^{10} \approx 10^{-6}$, freezing early layers. Sigmoid outputs are also strictly positive, which forces weight gradients in a layer to share the same sign and zig-zag during SGD. Keep sigmoid for binary output probabilities, not deep hidden layers.
+As you saw in [Lesson 03](../../03-backpropagation/docs/en.md), $\sigma(x) = 1 / (1 + e^{-x})$ maps values to $(0, 1)$ with derivative $\sigma'(x) = \sigma(x)(1 - \sigma(x)) \le 0.25$. Multiplying by at most `0.25` across 10 layers shrinks gradients below $0.25^{10} \approx 10^{-6}$, freezing early layers. Sigmoid outputs are also strictly positive, which forces weight gradients in a layer to share the same sign and zig-zag during SGD. Keep sigmoid for binary output probabilities, not deep hidden layers.
 
 ### Tanh
 
@@ -136,7 +136,7 @@ Like GELU, it is smooth, non-monotonic, and allows small negative values, using 
 
 ### Softmax: The Output Activation
 
-Softmax converts raw logits into a probability distribution summing to 1 (covered with the max-shift numerical stability trick in Phase 1 Lessons 6 & 13 and Phase 2 Lesson 3). Scaling logits by a **temperature** $T$ (`softmax(x / T)`) controls sharpness: $T < 1$ concentrates mass on the top logit, while $T > 1$ flattens the distribution.
+Softmax converts raw logits into a probability distribution summing to 1 (covered with the max-shift numerical stability trick in Phase 1 Lessons [6](../../../01-math-foundations/06-probability-and-distributions/docs/en.md) & [13](../../../01-math-foundations/13-numerical-stability/docs/en.md) and [Phase 2 Lesson 3](../../../02-ml-fundamentals/03-logistic-regression/docs/en.md)). Scaling logits by a **temperature** $T$ (`softmax(x / T)`) controls sharpness: $T < 1$ concentrates mass on the top logit, while $T > 1$ flattens the distribution.
 
 ### Summary Comparison
 
@@ -338,7 +338,7 @@ This lesson produces:
 
 4. Build a "gradient health monitor" that runs during training: at each epoch, compute the average gradient magnitude at each layer. Print a warning when any layer's gradient drops below 0.001 or exceeds 100.
 
-5. Modify the training comparison to use the XOR dataset from Lesson 01 instead of circles. Which activation converges fastest on XOR? Why does this differ from the circle results?
+5. Modify the training comparison to use the XOR dataset from [Lesson 01](../../01-the-perceptron/docs/en.md) instead of circles. Which activation converges fastest on XOR? Why does this differ from the circle results?
 
 ## Key Terms
 

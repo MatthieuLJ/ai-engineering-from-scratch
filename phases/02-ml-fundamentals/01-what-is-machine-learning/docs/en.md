@@ -20,7 +20,7 @@ You want to build a spam filter. The traditional approach: sit down and write hu
 
 Machine learning flips this. Instead of writing rules, you give the computer thousands of labeled emails ("spam" or "not spam") and let it figure out the rules on its own. The computer finds patterns you never would have thought of. When spammers change tactics, you retrain on new data instead of rewriting code.
 
-This shift from "programming rules" to "learning from data" is the core of machine learning. You already saw a first example in Phase 1 Lesson 7 when you built a Naive Bayes text classifier. Phase 2 turns that idea into a full toolbox of classical models, evaluation methods, and production practices.
+This shift from "programming rules" to "learning from data" is the core of machine learning. You already saw a first example in [Phase 1 Lesson 7](../../../01-math-foundations/07-bayes-theorem/docs/en.md) when you built a Naive Bayes text classifier. Phase 2 turns that idea into a full toolbox of classical models, evaluation methods, and production practices.
 
 ## The Concept
 
@@ -173,7 +173,7 @@ Comparing training error against validation error reveals two opposite failure m
 | **Overfitting** (high variance) | Low | High | Model memorizes training noise | Add more data, simplify the model, add regularization, stop early |
 | **Good fit** | Low | Low | Captures real signal and generalizes | Ready for final test evaluation |
 
-Lessons 9 and 10 cover cross-validation, evaluation metrics, learning curves, and the full bias-variance decomposition in detail.
+Lessons [9](../../09-model-evaluation/docs/en.md) and [10](../../10-bias-variance/docs/en.md) cover cross-validation, evaluation metrics, learning curves, and the full bias-variance decomposition in detail.
 
 ### No Free Lunch Theorem
 

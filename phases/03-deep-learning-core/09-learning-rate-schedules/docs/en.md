@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript, Julia
-**Prerequisites:** Lesson 03.06 (Optimizers), Lesson 03.08 (Weight Initialization)
+**Prerequisites:** [Lesson 03.06](../../06-optimizers/docs/en.md) (Optimizers), [Lesson 03.08](../../08-weight-initialization/docs/en.md) (Weight Initialization)
 **Time:** ~90 minutes
 
 ## Learning Objectives
@@ -26,7 +26,7 @@ You need to understand schedules because the defaults will not work for your pro
 
 ## The Concept
 
-In Phase 01 (Lesson 08, Gradient Descent) we used a single constant step size $\alpha$ for every update. A **learning rate schedule** replaces that constant with a function $\text{lr}(t)$ of the training step $t$.
+In Phase 01 ([Lesson 08, Gradient Descent](../../../01-math-foundations/08-optimization/docs/en.md)) we used a single constant step size $\alpha$ for every update. A **learning rate schedule** replaces that constant with a function $\text{lr}(t)$ of the training step $t$.
 
 ### Constant Learning Rate
 

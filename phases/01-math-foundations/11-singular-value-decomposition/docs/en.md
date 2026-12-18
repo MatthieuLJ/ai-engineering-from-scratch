@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, Julia
-**Prerequisites:** Phase 1, Lessons 01 (Linear Algebra Intuition), 02 (Vectors & Matrices Operations), 03 (Matrix Transformations)
+**Prerequisites:** Phase 1, Lessons [01](../../01-linear-algebra-intuition/docs/en.md) (Linear Algebra Intuition), [02](../../02-vectors-matrices-operations/docs/en.md) (Vectors & Matrices Operations), [03](../../03-matrix-transformations/docs/en.md) (Matrix Transformations)
 **Time:** ~120 minutes
 
 ## Learning Objectives
@@ -331,7 +331,7 @@ In sklearn, PCA is implemented using SVD, not eigendecomposition.
 It is faster and more numerically stable.
 ```
 
-This means everything you learned about dimensionality reduction in Lesson 10 is SVD. PCA is the most common application of SVD in machine learning.
+This means everything you learned about dimensionality reduction in [Lesson 10](../../10-dimensionality-reduction/docs/en.md) is SVD. PCA is the most common application of SVD in machine learning.
 
 ## Build It
 

@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Language:** Python
-**Prerequisites:** Phase 2, Lessons 01-09
+**Prerequisites:** Phase 2, Lessons [01](../../01-what-is-machine-learning/docs/en.md)-[09](../../09-model-evaluation/docs/en.md)
 **Time:** ~90 minutes
 
 ## Learning Objectives
@@ -298,7 +298,7 @@ class SimpleAR:
         return self
 ```
 
-This is conceptually identical to linear regression from Lesson 02, but applied to time-lagged versions of the same variable.
+This is conceptually identical to linear regression from [Lesson 02](../../02-linear-regression/docs/en.md), but applied to time-lagged versions of the same variable.
 
 ### Stationarity Check
 
@@ -409,7 +409,7 @@ print(f"Mean score: {scores.mean():.4f} +/- {scores.std():.4f}")
 
 ### Time-Series Metrics and Baselines
 
-In addition to MAE and RMSE from Lesson 9, forecasting relies on **MAPE** ($\text{mean}(\lvert (y - \hat{y})/y \rvert) \times 100$, undefined when $y = 0$) and two mandatory baselines:
+In addition to MAE and RMSE from [Lesson 9](../../09-model-evaluation/docs/en.md), forecasting relies on **MAPE** ($\text{mean}(\lvert (y - \hat{y})/y \rvert) \times 100$, undefined when $y = 0$) and two mandatory baselines:
 - **Persistence (naive):** predict $\hat{y}_t = y_{t-1}$.
 - **Seasonal naive:** predict $\hat{y}_t = y_{t-s}$ (same day last week or same month last year).
 

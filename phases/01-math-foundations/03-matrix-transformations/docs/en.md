@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, Julia
-**Prerequisites:** Phase 1, Lessons 01-02 (Linear Algebra Intuition, Vectors & Matrices Operations)
+**Prerequisites:** Phase 1, Lessons [01](../../01-linear-algebra-intuition/docs/en.md)-[02](../../02-vectors-matrices-operations/docs/en.md) (Linear Algebra Intuition, Vectors & Matrices Operations)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -307,7 +307,7 @@ print(f"Same? {result1 == result2}")
 
 ### Step 3: Eigenvalues from scratch (2x2)
 
-For a 2x2 matrix `[[a, b], [c, d]]`, eigenvalues solve $\lambda^2 - (a+d)\lambda + (ad - bc) = 0$. A negative discriminant means no real vector stays on its original line, as in a pure rotation. Those roots are complex pairs (Lesson 19).
+For a 2x2 matrix `[[a, b], [c, d]]`, eigenvalues solve $\lambda^2 - (a+d)\lambda + (ad - bc) = 0$. A negative discriminant means no real vector stays on its original line, as in a pure rotation. Those roots are complex pairs ([Lesson 19](../../19-complex-numbers/docs/en.md)).
 
 ```python
 def eigenvalues_2x2(matrix):

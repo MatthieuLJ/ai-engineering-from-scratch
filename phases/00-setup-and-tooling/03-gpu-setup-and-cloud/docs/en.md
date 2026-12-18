@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python
-**Prerequisites:** Phase 0, Lesson 01
+**Prerequisites:** [Phase 0, Lesson 01](../../01-dev-environment/docs/en.md)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -55,7 +55,7 @@ Check if you have one:
 nvidia-smi
 ```
 
-Activate your `.venv` from Lesson 01 and install PyTorch with CUDA. On Linux the default wheel includes CUDA. On Windows, copy the CUDA command from the selector at pytorch.org.
+Activate your `.venv` from [Lesson 01](../../01-dev-environment/docs/en.md) and install PyTorch with CUDA. On Linux the default wheel includes CUDA. On Windows, copy the CUDA command from the selector at pytorch.org.
 
 ```bash
 source .venv/bin/activate

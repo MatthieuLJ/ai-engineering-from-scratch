@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript
-**Prerequisites:** Phase 1, Lessons 06 (Probability and Distributions), 07 (Bayes' Theorem)
+**Prerequisites:** Phase 1, Lessons [06](../../06-probability-and-distributions/docs/en.md) (Probability and Distributions), [07](../../07-bayes-theorem/docs/en.md) (Bayes' Theorem)
 **Time:** ~120 minutes
 
 ## Learning Objectives
@@ -28,7 +28,7 @@ Statistics gives you the tools to distinguish signal from noise. It tells you wh
 
 ### Descriptive Statistics: Summarizing Your Data
 
-Lesson 06 introduced mean and variance. For real ML datasets, you also need outlier-resistant summaries and tail percentiles:
+[Lesson 06](../../06-probability-and-distributions/docs/en.md) introduced mean and variance. For real ML datasets, you also need outlier-resistant summaries and tail percentiles:
 
 - **Median** (middle sorted value) and **IQR** ($Q_3 - Q_1$, middle 50% spread) resist outliers. On `[1, 2, 3, 4, 1000]`, the mean is 202 while the median is 3. When mean and median diverge, your data is skewed.
 - **Percentiles** (`P50`, `P95`, `P99`) capture tail behavior. A model with low average latency but terrible `P99` latency can still fail production SLAs.
@@ -85,7 +85,7 @@ Spearman:   Ordinal data (rankings, ratings).
 
 ### Covariance Matrix
 
-Sample covariance is $\text{Cov}(X, Y) = \frac{1}{n-1}\sum (x_i - \bar{x})(y_i - \bar{y})$. For $d$ features, the symmetric $d \times d$ matrix $C$ holds variances on the diagonal and covariances off-diagonal. PCA uses $C$ directly in Lesson 10. Standardizing each feature turns $C$ into the correlation matrix in $[-1, 1]$.
+Sample covariance is $\text{Cov}(X, Y) = \frac{1}{n-1}\sum (x_i - \bar{x})(y_i - \bar{y})$. For $d$ features, the symmetric $d \times d$ matrix $C$ holds variances on the diagonal and covariances off-diagonal. PCA uses $C$ directly in [Lesson 10](../../10-dimensionality-reduction/docs/en.md). Standardizing each feature turns $C$ into the correlation matrix in $[-1, 1]$.
 
 ### Hypothesis Testing
 
@@ -127,7 +127,7 @@ computed intervals would contain the true mean. It does NOT mean there
 is a 95% probability the true mean is in this specific interval.
 ```
 
-The width of the confidence interval tells you about precision. Wide intervals mean high uncertainty. Narrow intervals mean your estimate is precise (though not necessarily unbiased). Unlike Lesson 07's Bayesian credible interval, a frequentist 95% CI is a property of repeated sampling. Across many repeats, 95% of computed intervals cover the true mean.
+The width of the confidence interval tells you about precision. Wide intervals mean high uncertainty. Narrow intervals mean your estimate is precise (though not necessarily unbiased). Unlike [Lesson 07](../../07-bayes-theorem/docs/en.md)'s Bayesian credible interval, a frequentist 95% CI is a property of repeated sampling. Across many repeats, 95% of computed intervals cover the true mean.
 
 ### The t-test
 
@@ -319,7 +319,7 @@ f3-bootstrap-resample
 
 ### Parametric vs Non-parametric Tests
 
-Parametric tests (t-test, Pearson $r$) assume roughly normal data or large $n$ via the CLT (Lesson 06). They have higher power when those assumptions hold. Non-parametric tests (Spearman $\rho$, Wilcoxon signed-rank, Mann-Whitney U, and bootstrap resampling) skip normality assumptions. They fit small $n$ (5 to 10 CV folds), ordinal scores, or heavy outliers.
+Parametric tests (t-test, Pearson $r$) assume roughly normal data or large $n$ via the CLT ([Lesson 06](../../06-probability-and-distributions/docs/en.md)). They have higher power when those assumptions hold. Non-parametric tests (Spearman $\rho$, Wilcoxon signed-rank, Mann-Whitney U, and bootstrap resampling) skip normality assumptions. They fit small $n$ (5 to 10 CV folds), ordinal scores, or heavy outliers.
 
 ### Common Statistical Mistakes in ML Papers
 

@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript
-**Prerequisites:** Phase 1, Lessons 01 (Linear Algebra Intuition), 02 (Vectors, Matrices & Operations)
+**Prerequisites:** Phase 1, Lessons [01](../../01-linear-algebra-intuition/docs/en.md) (Linear Algebra Intuition), [02](../../02-vectors-matrices-operations/docs/en.md) (Vectors, Matrices & Operations)
 **Time:** ~90 minutes
 
 ## Learning Objectives

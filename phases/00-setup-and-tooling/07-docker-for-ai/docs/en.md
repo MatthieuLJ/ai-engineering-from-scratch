@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Docker
-**Prerequisites:** Phase 0, Lessons 01 and 03
+**Prerequisites:** Phase 0, Lessons [01](../../01-dev-environment/docs/en.md) and [03](../../03-gpu-setup-and-cloud/docs/en.md)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -216,7 +216,7 @@ docker build -t ai-dev -f phases/00-setup-and-tooling/07-docker-for-ai/code/Dock
 
 This takes a while the first time (downloading CUDA base image + PyTorch). Subsequent builds use cached layers.
 
-**macOS / Apple Silicon (M1/M2/M3/M4):** The `--platform=linux/amd64` flag on `FROM` makes this build succeed on a Mac. The CUDA base image publishes an arm64 build that Docker Desktop selects automatically on Apple Silicon. PyTorch publishes `cu124` wheels for x86_64 only, so an arm64 build fails on `torch==2.6.0+cu124`. Pinning `linux/amd64` runs the x86_64 image under emulation on CPU without GPU access. Drop `--gpus all` from `docker run` on a Mac, and run native MPS from Lesson 01 for Apple Silicon GPU work.
+**macOS / Apple Silicon (M1/M2/M3/M4):** The `--platform=linux/amd64` flag on `FROM` makes this build succeed on a Mac. The CUDA base image publishes an arm64 build that Docker Desktop selects automatically on Apple Silicon. PyTorch publishes `cu124` wheels for x86_64 only, so an arm64 build fails on `torch==2.6.0+cu124`. Pinning `linux/amd64` runs the x86_64 image under emulation on CPU without GPU access. Drop `--gpus all` from `docker run` on a Mac, and run native MPS from [Lesson 01](../../01-dev-environment/docs/en.md) for Apple Silicon GPU work.
 
 Run it:
 

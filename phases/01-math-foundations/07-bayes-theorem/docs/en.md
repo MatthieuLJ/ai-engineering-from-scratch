@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript
-**Prerequisites:** Phase 1, Lesson 06 (Probability and Distributions)
+**Prerequisites:** [Phase 1, Lesson 06](../../06-probability-and-distributions/docs/en.md) (Probability and Distributions)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -28,7 +28,7 @@ If you build ML systems without understanding this, you will misinterpret model 
 
 ### From joint probability to Bayes
 
-You already know from Lesson 06 that conditional probability is:
+You already know from [Lesson 06](../../06-probability-and-distributions/docs/en.md) that conditional probability is:
 
 ```math
 P(A \mid B) = \frac{P(A \text{ and } B)}{P(B)}

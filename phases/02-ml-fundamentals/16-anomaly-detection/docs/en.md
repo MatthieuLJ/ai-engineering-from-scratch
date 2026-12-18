@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Language:** Python
-**Prerequisites:** Phase 2, Lessons 01-09
+**Prerequisites:** Phase 2, Lessons [01](../../01-what-is-machine-learning/docs/en.md)-[09](../../09-model-evaluation/docs/en.md)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -22,7 +22,7 @@ These are anomalies. Finding them matters. Fraud costs billions. Equipment failu
 
 The challenge: you rarely have labeled examples of anomalies. Fraud makes up 0.1% of transactions. Equipment failures happen a few times per year. You cannot train a standard classifier because there is almost nothing in the "anomaly" class to learn from. Even if you have some labels, the anomalies you have seen are not the only types you will encounter. Tomorrow's fraud scheme looks different from today's.
 
-Anomaly detection flips the problem. Instead of learning what is abnormal, learn what is normal. Anything that deviates from normal is suspicious. In Lesson 7 you saw clustering flag outliers as DBSCAN noise or low-probability GMM points; here we build dedicated statistical, isolation-based, and density-based detectors that work without labels and scale cleanly.
+Anomaly detection flips the problem. Instead of learning what is abnormal, learn what is normal. Anything that deviates from normal is suspicious. In [Lesson 7](../../07-unsupervised-learning/docs/en.md) you saw clustering flag outliers as DBSCAN noise or low-probability GMM points; here we build dedicated statistical, isolation-based, and density-based detectors that work without labels and scale cleanly.
 
 ## The Concept
 

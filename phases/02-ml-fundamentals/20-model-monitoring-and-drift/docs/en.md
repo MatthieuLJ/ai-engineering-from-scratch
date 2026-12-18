@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript
-**Prerequisites:** Phase 2, Lessons 09 (Model Evaluation), 16 (Anomaly Detection), and 19 (ML System Design)
+**Prerequisites:** Phase 2, Lessons [09](../../09-model-evaluation/docs/en.md) (Model Evaluation), [16](../../16-anomaly-detection/docs/en.md) (Anomaly Detection), and [19](../../19-ml-system-design/docs/en.md) (ML System Design)
 **Time:** ~110 minutes
 
 ## Learning Objectives
@@ -91,7 +91,7 @@ PSI comes from credit scoring. Cut the reference values into bins, usually ten b
 \text{PSI} = \sum_{\text{bins}} (\text{current\_share} - \text{reference\_share}) \cdot \ln\left(\frac{\text{current\_share}}{\text{reference\_share}}\right)
 ```
 
-A bin with a share of zero makes the log infinite, so clip every share to a small value such as 0.0001. PSI is symmetric: it equals the KL divergence (Phase 1 Lesson 9) from current to reference plus the KL divergence from reference to current.
+A bin with a share of zero makes the log infinite, so clip every share to a small value such as 0.0001. PSI is symmetric: it equals the KL divergence ([Phase 1 Lesson 9](../../../01-math-foundations/09-information-theory/docs/en.md)) from current to reference plus the KL divergence from reference to current.
 
 Trace a 3-bin example where reference shares `[0.5, 0.3, 0.2]` shift to `[0.3, 0.3, 0.4]`:
 - Bin 1: `(0.3 - 0.5) * ln(0.3 / 0.5) = (-0.2)(-0.511) = 0.102`
@@ -111,7 +111,7 @@ D = \max_x \left\lvert F_{\text{reference}}(x) - F_{\text{current}}(x) \right\rv
 
 `D` is 0 for identical samples and 1 for samples that do not overlap. It needs no bins. The p-value comes from the Kolmogorov distribution with the effective sample size `n * m / (n + m)`.
 
-With large samples, the p-value (Phase 1 Lesson 15) goes to zero for a gap that nobody cares about. A shift of 0.02 standard deviations is "significant" with a million events per window. Use `D` itself as an effect size, and alert only when both `D` and the p-value pass their thresholds.
+With large samples, the p-value ([Phase 1 Lesson 15](../../../01-math-foundations/15-statistics-for-ml/docs/en.md)) goes to zero for a gap that nobody cares about. A shift of 0.02 standard deviations is "significant" with a million events per window. Use `D` itself as an effect size, and alert only when both `D` and the p-value pass their thresholds.
 
 ### Chi-square test for categorical features
 

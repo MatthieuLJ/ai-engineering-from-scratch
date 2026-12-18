@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript
-**Prerequisites:** Phase 1, Lessons 04 (Calculus for ML), 08 (Optimization)
+**Prerequisites:** Phase 1, Lessons [04](../../04-calculus-for-ml/docs/en.md) (Calculus for ML), [08](../../08-optimization/docs/en.md) (Optimization)
 **Time:** ~90 minutes
 
 ## Learning Objectives
@@ -16,7 +16,7 @@
 
 ## The Problem
 
-Lesson 08 taught you gradient descent, momentum, and Adam. Those optimizers walk downhill on any loss function, but they come with no guarantees. On a non-convex loss, gradient descent can stall at a saddle point, hit a poor local minimum, or oscillate forever. You used it anyway because neural networks are non-convex and there is no alternative.
+[Lesson 08](../../08-optimization/docs/en.md) taught you gradient descent, momentum, and Adam. Those optimizers walk downhill on any loss function, but they come with no guarantees. On a non-convex loss, gradient descent can stall at a saddle point, hit a poor local minimum, or oscillate forever. You used it anyway because neural networks are non-convex and there is no alternative.
 
 But many problems in machine learning are convex. Linear regression, logistic regression, SVMs, LASSO, ridge regression. For these, something stronger exists: optimization with mathematical guarantees. A convex problem has no false valleys: every local minimum is a global minimum. For a smooth convex function that has a minimum, gradient descent with a suitable step size converges to it. No restarts needed. No learning rate schedules. No prayer.
 
@@ -120,7 +120,7 @@ Linear models with convex losses are convex. The moment you add hidden layers wi
 
 ### The Hessian matrix
 
-Lesson 04 defined the Hessian $H_{ij} = \frac{\partial^2 f}{\partial x_i \partial x_j}$. Its eigenvalues classify curvature: all positive means locally convex (minimum), all negative means concave (maximum), and mixed signs indicate a saddle point. A twice-differentiable function is globally convex if and only if $H(x)$ is positive semidefinite (all eigenvalues $\ge 0$) everywhere.
+[Lesson 04](../../04-calculus-for-ml/docs/en.md) defined the Hessian $H_{ij} = \frac{\partial^2 f}{\partial x_i \partial x_j}$. Its eigenvalues classify curvature: all positive means locally convex (minimum), all negative means concave (maximum), and mixed signs indicate a saddle point. A twice-differentiable function is globally convex if and only if $H(x)$ is positive semidefinite (all eigenvalues $\ge 0$) everywhere.
 
 ### Newton's method
 
@@ -250,7 +250,7 @@ Worked example: minimize $f(x) = (x - 2)^2$ subject to $g(x) = x - c \le 0$. Sta
 
 ### Regularization as constrained optimization
 
-By Lagrange duality, minimizing loss under $\lVert w \rVert_2^2 \le t$ (Ridge) matches adding $\lambda \lVert w \rVert_2^2$ to the loss. The same holds for $\lVert w \rVert_1 \le t$ (LASSO) and $\lambda \lVert w \rVert_1$. Lesson 14 showed that $L_1$ corners lie on the axes (sparse zeros), while the $L_2$ ball shrinks weights smoothly.
+By Lagrange duality, minimizing loss under $\lVert w \rVert_2^2 \le t$ (Ridge) matches adding $\lambda \lVert w \rVert_2^2$ to the loss. The same holds for $\lVert w \rVert_1 \le t$ (LASSO) and $\lambda \lVert w \rVert_1$. [Lesson 14](../../14-norms-and-distances/docs/en.md) showed that $L_1$ corners lie on the axes (sparse zeros), while the $L_2$ ball shrinks weights smoothly.
 
 ### Duality
 
@@ -276,7 +276,7 @@ Neural network losses are non-convex, yet mini-batch SGD reliably finds good sol
 
 Pure Newton's method needs $O(n^2)$ memory and $O(n^3)$ per step, so practitioners use approximations:
 - **L-BFGS:** approximates $H^{-1}$ from the last $m$ gradient differences in $O(mn)$ memory, ideal for medium convex models.
-- **Hessian-free (Newton-CG):** uses conjugate gradient (Lesson 17) with $O(n)$ Hessian-vector products instead of forming $H$.
+- **Hessian-free (Newton-CG):** uses conjugate gradient ([Lesson 17](../../17-linear-systems/docs/en.md)) with $O(n)$ Hessian-vector products instead of forming $H$.
 
 | Method | Memory | Per-step cost | When to use |
 |--------|--------|--------------|-------------|

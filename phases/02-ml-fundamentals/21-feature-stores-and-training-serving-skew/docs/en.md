@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript
-**Prerequisites:** Phase 2, Lessons 08 (Feature Engineering), 13 (ML Pipelines), 15 (Time Series), and 19 (ML System Design)
+**Prerequisites:** Phase 2, Lessons [08](../../08-feature-engineering/docs/en.md) (Feature Engineering), [13](../../13-ml-pipelines/docs/en.md) (ML Pipelines), [15](../../15-time-series/docs/en.md) (Time Series), and [19](../../19-ml-system-design/docs/en.md) (ML System Design)
 **Time:** ~100 minutes
 
 ## Learning Objectives
@@ -22,7 +22,7 @@ A team builds a churn model. Each label says whether a user made no purchase in 
 
 On live traffic, the model does worse than an older and simpler version. The feature table held the newest value for each user, from weeks after the label days. A user whose last purchase was on day 115 showed 60 idle days in the day 175 snapshot, so the feature contained the answer. Meanwhile, another team wrote the serving features again in a different service. Their 30-day window included one extra day, and their default for a new user was -1 instead of 365.
 
-Both defects have the same cause. Training and serving computed "the same feature" in two different ways. Lesson 13 solved transform leakage for one model with a serialized `Pipeline`; this lesson solves time-indexed feature history across services and teams. You build a feature registry, a backfill, a point-in-time join, an online store with a TTL, and a skew check. The demo reproduces both defects with numbers.
+Both defects have the same cause. Training and serving computed "the same feature" in two different ways. [Lesson 13](../../13-ml-pipelines/docs/en.md) solved transform leakage for one model with a serialized `Pipeline`; this lesson solves time-indexed feature history across services and teams. You build a feature registry, a backfill, a point-in-time join, an online store with a TTL, and a skew check. The demo reproduces both defects with numbers.
 
 ## The Concept
 

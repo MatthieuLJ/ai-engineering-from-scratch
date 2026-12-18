@@ -4,7 +4,7 @@
 
 **Type:** Learn
 **Languages:** Python, Julia
-**Prerequisites:** Phase 1, Lessons 01-03
+**Prerequisites:** Phase 1, Lessons [01](../../01-linear-algebra-intuition/docs/en.md)-[03](../../03-matrix-transformations/docs/en.md)
 **Time:** ~60 minutes
 
 ## Learning Objectives
@@ -133,7 +133,7 @@ f'(x) ~= f(x + h) - f(x - h)
 h = 0.0001 works well in practice
 ```
 
-Numerical derivatives are slower but work for any function. Analytical derivatives are fast but require you to derive the formula. Neural network frameworks use a third approach: automatic differentiation, which computes exact derivatives mechanically. You will build it from scratch in Lesson 05.
+Numerical derivatives are slower but work for any function. Analytical derivatives are fast but require you to derive the formula. Neural network frameworks use a third approach: automatic differentiation, which computes exact derivatives mechanically. You will build it from scratch in [Lesson 05](../../05-chain-rule-and-autodiff/docs/en.md).
 
 ### Derivatives by hand for simple functions
 
@@ -278,7 +278,7 @@ Derivatives measure local rates of change. Integrals compute continuous accumula
 
 You rarely evaluate integrals analytically when training models, yet they define two core ideas used throughout this phase:
 
-- **Total probability:** integrating a density $p(x)$ from $a$ to $b$ gives the probability over that range (Lesson 06).
+- **Total probability:** integrating a density $p(x)$ from $a$ to $b$ gives the probability over that range ([Lesson 06](../../06-probability-and-distributions/docs/en.md)).
 - **Expected loss:** averaging loss $L(x)$ over a continuous data distribution is an integral. Training approximates it with a finite sample mean.
 
 ### The Jacobian matrix
@@ -538,7 +538,7 @@ You just built gradient descent from scratch. PyTorch automates the gradient com
 
 **Exercise 2.** Compute the gradient analytically or with `numerical_gradient`, then run Step 4 from $(0, 0)$. Print the point every 10 steps. It must move toward $(3, -1)$ while the loss falls near 0.
 
-**Exercise 3.** Compute the 2x2 Hessian at $(0, 0)$ with `hessian_2d` and check its eigenvalues (using `eigenvalues_2x2` from Lesson 03 or `np.linalg.eigvals`). Both positive means local minimum, both negative means local maximum, and mixed signs means saddle point.
+**Exercise 3.** Compute the 2x2 Hessian at $(0, 0)$ with `hessian_2d` and check its eigenvalues (using `eigenvalues_2x2` from [Lesson 03](../../03-matrix-transformations/docs/en.md) or `np.linalg.eigvals`). Both positive means local minimum, both negative means local maximum, and mixed signs means saddle point.
 
 ## Key Terms
 

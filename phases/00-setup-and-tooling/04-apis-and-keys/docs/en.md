@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript
-**Prerequisites:** Phase 0, Lesson 01
+**Prerequisites:** [Phase 0, Lesson 01](../../01-dev-environment/docs/en.md)
 **Time:** ~75 minutes
 
 ## Learning Objectives

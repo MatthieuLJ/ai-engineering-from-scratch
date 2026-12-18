@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, Julia
-**Prerequisites:** Phase 1, Lesson 04 (Derivatives & Gradients)
+**Prerequisites:** [Phase 1, Lesson 04](../../04-calculus-for-ml/docs/en.md) (Derivatives & Gradients)
 **Time:** ~90 minutes
 
 ## Learning Objectives
@@ -146,7 +146,7 @@ An autograd engine needs three things:
 2. **Graph recording.** Every operation records its inputs and the local gradient function.
 3. **Backward pass.** Topological sort the graph, then walk it in reverse, applying the chain rule at each node.
 
-This is the exact mechanism behind PyTorch `autograd` (Phase 3, Lesson 11). It builds a dynamic graph on each forward pass and accumulates gradients on `.backward()`.
+This is the exact mechanism behind PyTorch `autograd` ([Phase 3, Lesson 11](../../../03-deep-learning-core/11-intro-to-pytorch/docs/en.md)). It builds a dynamic graph on each forward pass and accumulates gradients on `.backward()`.
 
 ## Build It
 

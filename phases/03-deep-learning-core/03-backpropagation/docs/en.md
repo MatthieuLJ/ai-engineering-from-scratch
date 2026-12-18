@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript, Julia, Rust
-**Prerequisites:** Phase 1 Lesson 5 (Chain Rule & Autodiff), Lesson 03.02 (Multi-Layer Networks)
+**Prerequisites:** [Phase 1 Lesson 5](../../../01-math-foundations/05-chain-rule-and-autodiff/docs/en.md) (Chain Rule & Autodiff), [Lesson 03.02](../../02-multi-layer-networks/docs/en.md) (Multi-Layer Networks)
 **Time:** ~120 minutes
 
 ## Learning Objectives
@@ -26,7 +26,7 @@ Backpropagation solves this. One forward pass, one backward pass, all gradients 
 
 ### The Chain Rule, Applied to Networks
 
-In Phase 1 Lesson 5 you built a scalar `Value` autograd engine using the chain rule ($\frac{dy}{dx} = f'(g(x)) \cdot g'(x)$). Here we connect that graph directly to the multi-layer matrices from Lesson 02, derive the layer-level backward equations, and see why deep sigmoid networks suffer from vanishing gradients.
+In [Phase 1 Lesson 5](../../../01-math-foundations/05-chain-rule-and-autodiff/docs/en.md) you built a scalar `Value` autograd engine using the chain rule ($\frac{dy}{dx} = f'(g(x)) \cdot g'(x)$). Here we connect that graph directly to the multi-layer matrices from [Lesson 02](../../02-multi-layer-networks/docs/en.md), derive the layer-level backward equations, and see why deep sigmoid networks suffer from vanishing gradients.
 
 ### Computational Graphs
 
@@ -61,7 +61,7 @@ After 5 layers:   gradient * 0.25^5  = 0.00098x original
 After 10 layers:  gradient * 0.25^10 = 0.000001x original
 ```
 
-Early layers barely learn because they receive near-zero gradients. The fix — ReLU and modern activations — is Lesson 04. Backprop itself works; the problem is the saturating activation it multiplies through.
+Early layers barely learn because they receive near-zero gradients. The fix — ReLU and modern activations — is [Lesson 04](../../04-activation-functions/docs/en.md). Backprop itself works; the problem is the saturating activation it multiplies through.
 
 ### Deriving Gradients for a 2-Layer Network
 
@@ -79,7 +79,7 @@ L &= (a_2 - y)^2
 \end{aligned}
 ```
 
-Backward pass in matrix form (note the transposes matching the `(out, in)` weight shapes from Lesson 02):
+Backward pass in matrix form (note the transposes matching the `(out, in)` weight shapes from [Lesson 02](../../02-multi-layer-networks/docs/en.md)):
 
 ```math
 \begin{aligned}
@@ -105,7 +105,7 @@ backprop-vanishing
 
 ## Build It
 
-The complete runnable autograd engine and demos live in `code/main.py`, with ports in `code/main.ts` (`npx tsx code/main.ts`), `code/main.jl`, and `code/main.rs`. Since you built `+`, `*`, and topological-sort `backward()` on `Value` in Phase 1 Lesson 5, we focus on the sigmoid node, network wrapper, and training loops.
+The complete runnable autograd engine and demos live in `code/main.py`, with ports in `code/main.ts` (`npx tsx code/main.ts`), `code/main.jl`, and `code/main.rs`. Since you built `+`, `*`, and topological-sort `backward()` on `Value` in [Phase 1 Lesson 5](../../../01-math-foundations/05-chain-rule-and-autodiff/docs/en.md), we focus on the sigmoid node, network wrapper, and training loops.
 
 ### Step 1: Sigmoid Node and Topological Backward Pass
 
@@ -142,11 +142,11 @@ class Value:
 
 ### Step 2: `Neuron`, `Layer`, and `Network`
 
-`Network([2, 4, 1])` composes `Layer` objects whose `Neuron` weights are `Value` nodes (see `code/main.py` for the full classes; Lesson 08 covers optimal Xavier/He initialization scales). Calling `net.zero_grad()` resets every parameter's `.grad` to `0.0` before each `loss.backward()` so gradients do not accumulate across steps.
+`Network([2, 4, 1])` composes `Layer` objects whose `Neuron` weights are `Value` nodes (see `code/main.py` for the full classes; [Lesson 08](../../08-weight-initialization/docs/en.md) covers optimal Xavier/He initialization scales). Calling `net.zero_grad()` resets every parameter's `.grad` to `0.0` before each `loss.backward()` so gradients do not accumulate across steps.
 
 ### Step 3: Train on XOR and Circle Classification
 
-In Lesson 02, the 2-8-1 circle network ran with random weights and scored `17.5%`. With backpropagation and online SGD (updating after each shuffled sample to break symmetry faster), both XOR and the curved circle boundary converge cleanly:
+In [Lesson 02](../../02-multi-layer-networks/docs/en.md), the 2-8-1 circle network ran with random weights and scored `17.5%`. With backpropagation and online SGD (updating after each shuffled sample to break symmetry faster), both XOR and the curved circle boundary converge cleanly:
 
 ```python
 for epoch in range(2000):
@@ -227,7 +227,7 @@ This lesson produces:
 
 1. Add a `__sub__` method to the Value class $(a - b = a + (-1 \cdot b))$. Then implement a `__neg__` method. Verify that the gradients are correct by comparing with manual calculation for a simple expression like $(a - b)^2$.
 
-2. Add a `relu` method to Value (output $\max(0, x)$, derivative is 1 if $x \gt 0$, else 0). Replace sigmoid with relu in the hidden layers and train on XOR again. Compare convergence speed. You should see faster training -- this previews Lesson 04.
+2. Add a `relu` method to Value (output $\max(0, x)$, derivative is 1 if $x \gt 0$, else 0). Replace sigmoid with relu in the hidden layers and train on XOR again. Compare convergence speed. You should see faster training -- this previews [Lesson 04](../../04-activation-functions/docs/en.md).
 
 3. Implement a `__pow__` method on Value for integer powers. Use it to replace `mse_loss` (in `code/main.py`) with a proper `(predicted - target) ** 2` expression. Verify gradients match the original implementation.
 

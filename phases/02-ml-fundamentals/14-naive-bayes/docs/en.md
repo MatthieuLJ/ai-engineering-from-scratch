@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Language:** Python
-**Prerequisites:** Phase 1 Lesson 7 (Bayes' Theorem), Phase 2 Lessons 03 & 08 (Logistic Regression, TF-IDF)
+**Prerequisites:** [Phase 1 Lesson 7](../../../01-math-foundations/07-bayes-theorem/docs/en.md) (Bayes' Theorem), Phase 2 Lessons [03](../../03-logistic-regression/docs/en.md) & [08](../../08-feature-engineering/docs/en.md) (Logistic Regression, TF-IDF)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -22,13 +22,13 @@ Most classifiers choke here. Logistic regression needs enough samples to estimat
 
 Naive Bayes handles this. It makes a mathematically wrong assumption (that every feature is independent of every other feature given the class), and it still outperforms "smarter" models on text classification, especially with small training sets. It trains in a single pass through the data. It scales to millions of features. It produces probability estimates (though often poorly calibrated due to the independence assumption).
 
-Understanding why a wrong assumption leads to good predictions teaches you something fundamental about machine learning: the best model is not the most correct one, it is the one with the best bias-variance tradeoff for your data. In Phase 1 Lesson 7 you derived Bayes' theorem, Laplace smoothing, and a first Naive Bayes text classifier; here we vectorize it into a fast generative baseline, compare all three likelihood families, and contrast it with discriminative models like Logistic Regression.
+Understanding why a wrong assumption leads to good predictions teaches you something fundamental about machine learning: the best model is not the most correct one, it is the one with the best bias-variance tradeoff for your data. In [Phase 1 Lesson 7](../../../01-math-foundations/07-bayes-theorem/docs/en.md) you derived Bayes' theorem, Laplace smoothing, and a first Naive Bayes text classifier; here we vectorize it into a fast generative baseline, compare all three likelihood families, and contrast it with discriminative models like Logistic Regression.
 
 ## The Concept
 
 ### From Bayes' Theorem to Conditional Independence
 
-Recall from Phase 1 Lesson 7 that Bayes' theorem ranks classes by $P(\text{class} \mid x) \propto P(x \mid \text{class}) \, P(\text{class})$. Computing the exact joint likelihood $P(w_1, \ldots, w_n \mid \text{class})$ over a 10,000-word vocabulary would require estimating $2^{10{,}000}$ combinations.
+Recall from [Phase 1 Lesson 7](../../../01-math-foundations/07-bayes-theorem/docs/en.md) that Bayes' theorem ranks classes by $P(\text{class} \mid x) \propto P(x \mid \text{class}) \, P(\text{class})$. Computing the exact joint likelihood $P(w_1, \ldots, w_n \mid \text{class})$ over a 10,000-word vocabulary would require estimating $2^{10{,}000}$ combinations.
 
 The naive assumption treats every feature as conditionally independent given the class:
 
@@ -131,7 +131,7 @@ Unlike Multinomial, Bernoulli explicitly penalizes the absence of a word. If "fr
 
 ### Tuning Smoothing ($\alpha$) and Vectorized Log-Space Scoring
 
-As you derived in Phase 1 Lesson 7, adding a pseudocount $\alpha$ (Laplace/Lidstone smoothing, equivalent to a uniform Dirichlet prior) prevents unseen test words from zeroing out the entire posterior, and summing log probabilities prevents floating-point underflow:
+As you derived in [Phase 1 Lesson 7](../../../01-math-foundations/07-bayes-theorem/docs/en.md), adding a pseudocount $\alpha$ (Laplace/Lidstone smoothing, equivalent to a uniform Dirichlet prior) prevents unseen test words from zeroing out the entire posterior, and summing log probabilities prevents floating-point underflow:
 
 | $\alpha$ | Effect | When to use |
 |----------|--------|-------------|
@@ -146,7 +146,7 @@ log_scores = X @ log_feature_probs.T + log_class_priors
 prediction = np.argmax(log_scores, axis=1)
 ```
 
-Notice that `log_scores` has the exact linear form $W x + b$ with $W_{c,j} = \log P(w_j \mid c)$ and $b_c = \log P(c)$. Multinomial Naive Bayes and Logistic Regression (Lesson 3) learn the **same linear decision surface**, just by different means: NB estimates $(W, b)$ generatively by counting, while Logistic Regression fits $(W, b)$ discriminatively by minimizing cross-entropy.
+Notice that `log_scores` has the exact linear form $W x + b$ with $W_{c,j} = \log P(w_j \mid c)$ and $b_c = \log P(c)$. Multinomial Naive Bayes and Logistic Regression ([Lesson 3](../../03-logistic-regression/docs/en.md)) learn the **same linear decision surface**, just by different means: NB estimates $(W, b)$ generatively by counting, while Logistic Regression fits $(W, b)$ discriminatively by minimizing cross-entropy.
 
 ### Naive Bayes vs Logistic Regression
 

@@ -4,7 +4,7 @@
 
 **Type:** Learn
 **Languages:** --
-**Prerequisites:** Phase 0, Lesson 01
+**Prerequisites:** [Phase 0, Lesson 01](../../01-dev-environment/docs/en.md)
 **Time:** ~45 minutes
 
 ## Learning Objectives

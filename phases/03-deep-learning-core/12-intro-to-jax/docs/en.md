@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python
-**Prerequisites:** Lesson 03.11 (Introduction to PyTorch), basic NumPy
+**Prerequisites:** [Lesson 03.11](../../11-intro-to-pytorch/docs/en.md) (Introduction to PyTorch), basic NumPy
 **Time:** ~90 minutes
 
 ## Learning Objectives

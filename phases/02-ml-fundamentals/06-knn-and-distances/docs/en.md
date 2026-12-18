@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript
-**Prerequisites:** Phase 1 (Lesson 14 Norms and Distances)
+**Prerequisites:** Phase 1 ([Lesson 14 Norms and Distances](../../../01-math-foundations/14-norms-and-distances/docs/en.md))
 **Time:** ~90 minutes
 
 ## Learning Objectives
@@ -20,7 +20,7 @@ You have a dataset. A new data point arrives. You need to classify it or predict
 
 This is K-nearest neighbors. There is no training phase. No parameters to learn. No loss function to minimize. You store the entire training set and compute distances at prediction time.
 
-It sounds too simple to work. But KNN is surprisingly competitive for many problems, especially with small to medium datasets, and understanding it deeply reveals fundamental concepts: the choice of distance metric (connecting to Phase 1 Lesson 14), the curse of dimensionality, and the difference between lazy and eager learning.
+It sounds too simple to work. But KNN is surprisingly competitive for many problems, especially with small to medium datasets, and understanding it deeply reveals fundamental concepts: the choice of distance metric (connecting to [Phase 1 Lesson 14](../../../01-math-foundations/14-norms-and-distances/docs/en.md)), the curse of dimensionality, and the difference between lazy and eager learning.
 
 KNN also shows up everywhere in modern AI, just under different names. Vector databases do KNN search over embeddings. Retrieval-augmented generation (RAG) finds the K nearest document chunks. Recommendation systems find similar users or items. The algorithm is the same. The scale and the data structures are different.
 
@@ -53,7 +53,7 @@ A common starting point is $K = \sqrt{N}$ for a dataset of $N$ points. Use odd K
 
 ### Distance metrics
 
-In Phase 1 Lesson 14 you implemented L2 (Euclidean), L1 (Manhattan), cosine, and Minkowski ($L_p$) distances. In KNN, the metric defines what "near" means, so changing the metric changes which neighbors vote. Always standardize features before using L2 or L1 so a large-scale feature (such as salary in tens of thousands) does not drown out a small-scale one (such as age).
+In [Phase 1 Lesson 14](../../../01-math-foundations/14-norms-and-distances/docs/en.md) you implemented L2 (Euclidean), L1 (Manhattan), cosine, and Minkowski ($L_p$) distances. In KNN, the metric defines what "near" means, so changing the metric changes which neighbors vote. Always standardize features before using L2 or L1 so a large-scale feature (such as salary in tens of thousands) does not drown out a small-scale one (such as age).
 
 Which metric to use depends on the data:
 
@@ -138,7 +138,7 @@ Advantages over KD-trees:
 - Handle non-axis-aligned structure
 - Tighter bounding volumes mean more branches are pruned during search
 
-Both KD-trees and ball trees are exact algorithms. For truly large-scale search (millions of points, hundreds of dimensions), approximate nearest neighbor methods (HNSW, IVF, product quantization) are used instead. These are covered in Phase 1 Lesson 14.
+Both KD-trees and ball trees are exact algorithms. For truly large-scale search (millions of points, hundreds of dimensions), approximate nearest neighbor methods (HNSW, IVF, product quantization) are used instead. These are covered in [Phase 1 Lesson 14](../../../01-math-foundations/14-norms-and-distances/docs/en.md).
 
 ### Lazy learning vs eager learning
 
@@ -170,7 +170,7 @@ knn-smoothness
 
 ## Build It
 
-The complete implementation (including all four distance metrics from Phase 1 Lesson 14, feature standardization, and benchmarks) lives in `code/knn.py` and the TypeScript port `code/knn.ts` (`npx tsx code/knn.ts`). Below are the two core algorithms: neighbor voting/averaging and KD-tree search.
+The complete implementation (including all four distance metrics from [Phase 1 Lesson 14](../../../01-math-foundations/14-norms-and-distances/docs/en.md), feature standardization, and benchmarks) lives in `code/knn.py` and the TypeScript port `code/knn.ts` (`npx tsx code/knn.ts`). Below are the two core algorithms: neighbor voting/averaging and KD-tree search.
 
 ### Step 1: KNN prediction (`_predict_one`)
 

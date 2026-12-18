@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript
-**Prerequisites:** Phase 1, Lessons 01-04
+**Prerequisites:** Phase 1, Lessons [01](../../01-linear-algebra-intuition/docs/en.md)-[04](../../04-calculus-for-ml/docs/en.md)
 **Time:** ~120 minutes
 
 ## Learning Objectives

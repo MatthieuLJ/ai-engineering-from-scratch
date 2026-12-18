@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Language:** Python
-**Prerequisites:** Phase 0, Lesson 01
+**Prerequisites:** [Phase 0, Lesson 01](../../01-dev-environment/docs/en.md)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -145,7 +145,7 @@ Models cache to `~/.cache/huggingface/hub/`. Once downloaded, they load instantl
 
 Model weights and large datasets do not belong in raw Git commits. Choose one of three options:
 
-- **Option A: `.gitignore` (simplest).** Ignore `models/`, `data/*.parquet`, `data/*.csv`, and checkpoint extensions (`*.pt`, `*.safetensors`, `*.onnx`) as practiced in Lesson 02.
+- **Option A: `.gitignore` (simplest).** Ignore `models/`, `data/*.parquet`, `data/*.csv`, and checkpoint extensions (`*.pt`, `*.safetensors`, `*.onnx`) as practiced in [Lesson 02](../../02-git-and-collaboration/docs/en.md).
 
 - **Option B: Git LFS.** Git LFS commits small pointer files and stores binary blobs separately (1 GB free on GitHub):
 

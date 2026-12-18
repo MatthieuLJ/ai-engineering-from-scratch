@@ -4,14 +4,14 @@
 
 **Type:** Build
 **Language:** Python
-**Prerequisites:** Phase 1, Lessons 03-04 (Eigenvalues, Calculus), 06-07 (Probability, Bayes), 16 (Sampling Methods)
+**Prerequisites:** Phase 1, Lessons [03](../../03-matrix-transformations/docs/en.md)-[04](../../04-calculus-for-ml/docs/en.md) (Eigenvalues, Calculus), [06](../../06-probability-and-distributions/docs/en.md)-[07](../../07-bayes-theorem/docs/en.md) (Probability, Bayes), [16](../../16-sampling-methods/docs/en.md) (Sampling Methods)
 **Time:** ~75 minutes
 
 ## Learning Objectives
 
 - Simulate 1D and 2D random walks and verify the $\sqrt{n}$ scaling of displacement
 - Build a Markov chain simulator and compute its stationary distribution via eigendecomposition
-- Implement Langevin dynamics and connect Markov chains to Lesson 16's Metropolis-Hastings MCMC
+- Implement Langevin dynamics and connect Markov chains to [Lesson 16](../../16-sampling-methods/docs/en.md)'s Metropolis-Hastings MCMC
 - Implement the forward diffusion process and explain how the reverse Markov chain generates data
 
 ## The Problem
@@ -123,7 +123,7 @@ Most chains you encounter in ML satisfy both conditions.
 
 ### Connection to Language Models
 
-Autoregressive token generation is a Markov process over token contexts. At each step the model outputs a next-token distribution shaped by temperature, top-k, or top-p sampling (Lesson 16).
+Autoregressive token generation is a Markov process over token contexts. At each step the model outputs a next-token distribution shaped by temperature, top-k, or top-p sampling ([Lesson 16](../../16-sampling-methods/docs/en.md)).
 
 ### Brownian Motion
 
@@ -188,7 +188,7 @@ graph LR
 
 ### MCMC: Markov Chain Monte Carlo
 
-Lesson 16 built Metropolis-Hastings from scratch. It builds a Markov kernel satisfying detailed balance, $p(x) T(x \to x') = p(x') T(x' \to x)$. That guarantees any unnormalized target $p(x)$ is the unique stationary distribution. Its spectral gap controls how fast the chain mixes after burn-in.
+[Lesson 16](../../16-sampling-methods/docs/en.md) built Metropolis-Hastings from scratch. It builds a Markov kernel satisfying detailed balance, $p(x) T(x \to x') = p(x') T(x' \to x)$. That guarantees any unnormalized target $p(x)$ is the unique stationary distribution. Its spectral gap controls how fast the chain mixes after burn-in.
 
 ### Stochastic Processes in AI
 

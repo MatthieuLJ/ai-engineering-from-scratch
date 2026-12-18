@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Language:** Python
-**Prerequisites:** Phase 1, Lessons 04-05 (Derivatives, Gradients)
+**Prerequisites:** Phase 1, Lessons [04](../../04-calculus-for-ml/docs/en.md)-[05](../../05-chain-rule-and-autodiff/docs/en.md) (Derivatives, Gradients)
 **Time:** ~75 minutes
 
 ## Learning Objectives

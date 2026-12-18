@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript, Julia
-**Prerequisites:** Phase 2 Lesson 10 (Bias-Variance), Lesson 03.06 (Optimizers)
+**Prerequisites:** [Phase 2 Lesson 10](../../../02-ml-fundamentals/10-bias-variance/docs/en.md) (Bias-Variance), [Lesson 03.06](../../06-optimizers/docs/en.md) (Optimizers)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -70,7 +70,7 @@ dropout-mask
 
 ### Weight Decay (L2 Regularization)
 
-You already built L2 regularization in Phase 2 Lesson 2 and decoupled weight decay (`AdamW`) in Lesson 06. Shrinking weights by $\lambda w$ each step prevents any single weight from growing large enough to memorize training noise. Typical values: `0.01` for AdamW on transformers, `1e-4` for SGD on CNNs, and up to `0.1` for heavily overfit models.
+You already built L2 regularization in [Phase 2 Lesson 2](../../../02-ml-fundamentals/02-linear-regression/docs/en.md) and decoupled weight decay (`AdamW`) in [Lesson 06](../../06-optimizers/docs/en.md). Shrinking weights by $\lambda w$ each step prevents any single weight from growing large enough to memorize training noise. Typical values: `0.01` for AdamW on transformers, `1e-4` for SGD on CNNs, and up to `0.1` for heavily overfit models.
 
 ### Batch Normalization
 

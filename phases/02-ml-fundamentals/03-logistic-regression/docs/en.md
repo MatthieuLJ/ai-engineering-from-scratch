@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, Julia, Rust
-**Prerequisites:** Phase 2 Lesson 1-2 (What Is ML, Linear Regression)
+**Prerequisites:** [Phase 2 Lesson 1](../../01-what-is-machine-learning/docs/en.md)-2 (What Is ML, Linear Regression)
 **Time:** ~90 minutes
 
 ## Learning Objectives
@@ -74,7 +74,7 @@ The output $p$ is interpreted as $P(y=1 \mid x)$, the probability that the input
 
 ### Binary Cross-Entropy Loss
 
-You cannot use MSE for logistic regression because MSE composed with sigmoid is non-convex. Instead, use binary cross-entropy (log loss), which you derived from maximum likelihood and information theory in Phase 1 Lessons 6 and 9:
+You cannot use MSE for logistic regression because MSE composed with sigmoid is non-convex. Instead, use binary cross-entropy (log loss), which you derived from maximum likelihood and information theory in Phase 1 Lessons [6](../../../01-math-foundations/06-probability-and-distributions/docs/en.md) and [9](../../../01-math-foundations/09-information-theory/docs/en.md):
 
 ```math
 \text{Loss} = -\frac{1}{n} \sum_{i=1}^{n} \left( y_i \log(p_i) + (1-y_i) \log(1-p_i) \right)
@@ -142,7 +142,7 @@ Accuracy is `(0 + 95) / 100 = 95%`, yet the model catches zero spam. Three metri
 - **Recall** $= \frac{TP}{TP + FN}$: of actual positives, how many did we find? Prioritize when false negatives are costly (cancer screening).
 - **F1 Score** $= 2 \cdot \frac{\text{Precision} \cdot \text{Recall}}{\text{Precision} + \text{Recall}}$: harmonic mean balancing both.
 
-Because logistic regression outputs probabilities, changing the decision threshold shifts the precision-recall tradeoff without retraining. Lesson 9 covers ROC-AUC, PR curves, and cross-validation in full.
+Because logistic regression outputs probabilities, changing the decision threshold shifts the precision-recall tradeoff without retraining. [Lesson 9](../../09-model-evaluation/docs/en.md) covers ROC-AUC, PR curves, and cross-validation in full.
 
 ```figure
 logistic-sigmoid
@@ -192,7 +192,7 @@ class LogisticRegression:
 
 ### Step 2: Numerically Stable Softmax (Multi-Class)
 
-Subtracting `max(scores)` before exponentiating prevents floating-point overflow without changing the output probabilities (Phase 1 Lesson 13):
+Subtracting `max(scores)` before exponentiating prevents floating-point overflow without changing the output probabilities ([Phase 1 Lesson 13](../../../01-math-foundations/13-numerical-stability/docs/en.md)):
 
 ```python
 def softmax(scores):

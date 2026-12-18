@@ -271,7 +271,7 @@ Did not converge after 1000 epochs
 
 ### Why Hand-Wiring Does Not Scale
 
-Step 4 hand-wired the weights because we already knew the logic gates. For real data, we need the network to learn multi-layer weights automatically — which requires replacing the flat step function with a smooth, differentiable activation (like sigmoid) and applying the chain rule (backpropagation). `code/perceptron.py` includes a preview `TwoLayerNetwork` that learns XOR automatically; Lessons 02 and 03 formalize multi-layer matrix passes and backpropagation in full.
+Step 4 hand-wired the weights because we already knew the logic gates. For real data, we need the network to learn multi-layer weights automatically — which requires replacing the flat step function with a smooth, differentiable activation (like sigmoid) and applying the chain rule (backpropagation). `code/perceptron.py` includes a preview `TwoLayerNetwork` that learns XOR automatically; Lessons [02](../../02-multi-layer-networks/docs/en.md) and [03](../../03-backpropagation/docs/en.md) formalize multi-layer matrix passes and backpropagation in full.
 
 ## Use It
 
@@ -294,7 +294,7 @@ Five lines. Your 30-line `Perceptron` class does the same thing. The sklearn ver
 The real gap shows up at scale. What changes in production networks:
 
 - The step function becomes sigmoid, ReLU, or other smooth activations
-- Weights are learned automatically via backpropagation (Lesson 03)
+- Weights are learned automatically via backpropagation ([Lesson 03](../../03-backpropagation/docs/en.md))
 - Layers get deeper: 3, 10, 100+ layers
 - The same principle holds: each layer creates new features from the previous layer's outputs
 

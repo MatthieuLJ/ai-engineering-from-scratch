@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript
-**Prerequisites:** Phase 1 (Norms & Distances, Probability & Distributions), Phase 2 Lessons 1-6
+**Prerequisites:** Phase 1 (Norms & Distances, Probability & Distributions), Phase 2 Lessons [1](../../01-what-is-machine-learning/docs/en.md)-[6](../../06-knn-and-distances/docs/en.md)
 **Time:** ~90 minutes
 
 ## Learning Objectives
@@ -22,7 +22,7 @@ Unsupervised learning finds patterns without being told what to look for. It gro
 
 The catch: without labels, you cannot directly measure "right" or "wrong." You need different tools to evaluate whether the structure your algorithm found is meaningful.
 
-Lesson 1 split unsupervised learning into two halves: dimensionality reduction and clustering. You already built PCA, t-SNE, and UMAP in Phase 1 Lesson 10; this lesson builds the clustering half, which often runs after PCA to avoid the curse of dimensionality from Lesson 6.
+[Lesson 1](../../01-what-is-machine-learning/docs/en.md) split unsupervised learning into two halves: dimensionality reduction and clustering. You already built PCA, t-SNE, and UMAP in [Phase 1 Lesson 10](../../../01-math-foundations/10-dimensionality-reduction/docs/en.md); this lesson builds the clustering half, which often runs after PCA to avoid the curse of dimensionality from [Lesson 6](../../06-knn-and-distances/docs/en.md).
 
 ## The Concept
 
@@ -128,7 +128,7 @@ With full covariance matrices $\Sigma_j$ (as in `GaussianMixture(covariance_type
 
 ### Anomaly Detection Preview
 
-Clustering also provides a quick anomaly signal: points far from every K-Means centroid, labeled `-1` (noise) by DBSCAN, or assigned near-zero probability by a GMM are outlier candidates. Lesson 16 covers dedicated anomaly detection methods (Isolation Forest, LOF, Z-score, IQR) in full.
+Clustering also provides a quick anomaly signal: points far from every K-Means centroid, labeled `-1` (noise) by DBSCAN, or assigned near-zero probability by a GMM are outlier candidates. [Lesson 16](../../16-anomaly-detection/docs/en.md) covers dedicated anomaly detection methods (Isolation Forest, LOF, Z-score, IQR) in full.
 
 ```figure
 kmeans-step

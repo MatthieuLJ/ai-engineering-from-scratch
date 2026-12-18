@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript
-**Prerequisites:** Phase 1, Lessons 01-04 (Linear Algebra, Calculus), 11 (Singular Value Decomposition)
+**Prerequisites:** Phase 1, Lessons [01](../../01-linear-algebra-intuition/docs/en.md)-[04](../../04-calculus-for-ml/docs/en.md) (Linear Algebra, Calculus), [11](../../11-singular-value-decomposition/docs/en.md) (Singular Value Decomposition)
 **Time:** ~120 minutes
 
 ## Learning Objectives
@@ -164,7 +164,7 @@ With partial pivoting, you get $PA = LU$ where $P$ is a permutation matrix recor
 
 ### QR decomposition
 
-QR decomposition factors $A = QR$, where $Q$ has orthonormal columns ($Q^T Q = I$, via Gram-Schmidt in Lesson 01) and $R$ is upper triangular. Solving $Ax = b$ becomes $Rx = Q^T b$ plus back substitution. This is more stable than LU or normal equations for least squares.
+QR decomposition factors $A = QR$, where $Q$ has orthonormal columns ($Q^T Q = I$, via Gram-Schmidt in [Lesson 01](../../01-linear-algebra-intuition/docs/en.md)) and $R$ is upper triangular. Solving $Ax = b$ becomes $Rx = Q^T b$ plus back substitution. This is more stable than LU or normal equations for least squares.
 
 ### Cholesky decomposition
 
@@ -250,7 +250,7 @@ The regularization makes the matrix better conditioned (easier to invert accurat
 
 ### Pseudoinverse (Moore-Penrose)
 
-Lesson 11 built the Moore-Penrose pseudoinverse $A^+ = V \Sigma^+ U^T$ via SVD. For any system $Ax = b$, $x = A^+ b$ returns the exact solution when unique, the least-squares fit when overdetermined, and the minimum-norm solution when underdetermined. NumPy's `np.linalg.lstsq` and `np.linalg.pinv` use SVD internally.
+[Lesson 11](../../11-singular-value-decomposition/docs/en.md) built the Moore-Penrose pseudoinverse $A^+ = V \Sigma^+ U^T$ via SVD. For any system $Ax = b$, $x = A^+ b$ returns the exact solution when unique, the least-squares fit when overdetermined, and the minimum-norm solution when underdetermined. NumPy's `np.linalg.lstsq` and `np.linalg.pinv` use SVD internally.
 
 ### Condition number
 

@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript, Julia
-**Prerequisites:** All of Phase 03 (Lessons 01-09)
+**Prerequisites:** All of Phase 03 (Lessons [01](../../01-the-perceptron/docs/en.md)-[09](../../09-learning-rate-schedules/docs/en.md))
 **Time:** ~120 minutes
 
 ## Learning Objectives
@@ -224,7 +224,7 @@ class Dropout(Module):
         return [g * m for g, m in zip(grad, self.mask)]
 ```
 
-`Sigmoid`, `Tanh`, and `BatchNorm` follow the exact same `Module` contract in [`code/main.py`](../code/main.py) (reusing the formulas from Lessons 03.04 and 03.07). Note one subtlety with `BatchNorm`: normalizing a single sample gives zero variance, so `BatchNorm` exposes `forward_batch(batch)` and must be called on mini-batches of size `> 1` during training.
+`Sigmoid`, `Tanh`, and `BatchNorm` follow the exact same `Module` contract in [`code/main.py`](../code/main.py) (reusing the formulas from Lessons [03.04](../../04-activation-functions/docs/en.md) and [03.07](../../07-regularization/docs/en.md)). Note one subtlety with `BatchNorm`: normalizing a single sample gives zero variance, so `BatchNorm` exposes `forward_batch(batch)` and must be called on mini-batches of size `> 1` during training.
 
 ### Step 4: Sequential Container
 
@@ -288,7 +288,7 @@ class SGD:
                 grad_container[i] = 0.0
 ```
 
-The remaining components—all using the formulas you built in Lessons 03.05–03.06—are implemented in [`code/main.py`](../code/main.py):
+The remaining components—all using the formulas you built in Lessons [03.05](../../05-loss-functions/docs/en.md)–[03.06](../../06-optimizers/docs/en.md)—are implemented in [`code/main.py`](../code/main.py):
 
 | Component | Interface | Role |
 |-----------|-----------|------|
@@ -446,7 +446,7 @@ This lesson produces:
 
 1. Add a `SoftmaxCrossEntropyLoss` class for multi-class classification. Softmax the predictions, compute cross-entropy loss, and handle the combined backward pass. Test it on a 3-class spiral dataset.
 
-2. Implement learning rate scheduling in the optimizer: add a `set_lr()` method and wire in the cosine schedule from Lesson 09. Train the circle classifier with warmup + cosine and compare to constant LR.
+2. Implement learning rate scheduling in the optimizer: add a `set_lr()` method and wire in the cosine schedule from [Lesson 09](../../09-learning-rate-schedules/docs/en.md). Train the circle classifier with warmup + cosine and compare to constant LR.
 
 3. Add a `save()` and `load()` method to Sequential that serializes all weights to a JSON file and loads them back. Verify that a loaded model produces the same predictions as the original.
 

@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript, Julia
-**Prerequisites:** Lesson 03.04 (Activation Functions), Lesson 03.07 (Regularization)
+**Prerequisites:** [Lesson 03.04](../../04-activation-functions/docs/en.md) (Activation Functions), [Lesson 03.07](../../07-regularization/docs/en.md) (Regularization)
 **Time:** ~90 minutes
 
 ## Learning Objectives
@@ -167,7 +167,7 @@ def kaiming_init(fan_in, fan_out):
 
 ### Step 2: Forward Pass Through 50 Layers
 
-Reuse `sigmoid`, `math.tanh`, and `relu` from Lesson 03.04, pass random unit-variance data through 50 layers, and track the mean activation magnitude at each layer.
+Reuse `sigmoid`, `math.tanh`, and `relu` from [Lesson 03.04](../../04-activation-functions/docs/en.md), pass random unit-variance data through 50 layers, and track the mean activation magnitude at each layer.
 
 ```python
 def forward_deep(init_fn, activation_fn, n_layers=50, width=64, n_samples=100):

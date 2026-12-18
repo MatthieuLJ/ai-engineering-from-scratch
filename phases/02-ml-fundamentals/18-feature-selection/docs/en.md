@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Language:** Python
-**Prerequisites:** Phase 2, Lessons 01-09, 08 (feature engineering)
+**Prerequisites:** Phase 2, Lessons [01](../../01-what-is-machine-learning/docs/en.md)-[09](../../09-model-evaluation/docs/en.md), [08](../../08-feature-engineering/docs/en.md) (feature engineering)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -26,7 +26,7 @@ The goal is not to use all available information. It is to use the right informa
 
 ## The Concept
 
-In Lesson 8 you engineered numerical, categorical, and text features from raw data. Once you have candidate features, feature selection prunes noisy and redundant columns so models train faster and generalize better.
+In [Lesson 8](../../08-feature-engineering/docs/en.md) you engineered numerical, categorical, and text features from raw data. Once you have candidate features, feature selection prunes noisy and redundant columns so models train faster and generalize better.
 
 ### Three Categories of Feature Selection
 
@@ -76,7 +76,7 @@ Limitation: a feature can have high variance and still be pure noise. Variance t
 
 ### Mutual Information
 
-Recall from Phase 1 Lesson 9 that mutual information measures how much knowing feature $X$ reduces uncertainty about target $Y$:
+Recall from [Phase 1 Lesson 9](../../../01-math-foundations/09-information-theory/docs/en.md) that mutual information measures how much knowing feature $X$ reduces uncertainty about target $Y$:
 
 ```math
 I(X; Y) = \sum_x \sum_y p(x, y) \cdot \log \frac{p(x, y)}{p(x) \cdot p(y)}
@@ -119,7 +119,7 @@ L1 regularization adds the absolute value of weights to the loss function:
 
 The alpha parameter controls how aggressively features are pruned. Higher alpha means more weights go to exactly zero.
 
-Why exactly zero? As you saw in Phase 1 Lesson 14, the L1 diamond constraint has sharp corners on the axes where weights are zero, whereas L2's circular ball shrinks weights without zeroing them. Because $|w_i|$ is not differentiable at zero, we optimize L1 with **proximal gradient descent (soft-thresholding)**: after each gradient step, pull every weight toward zero by $\eta \alpha$ via $\text{sign}(w) \cdot \max(|w| - \eta \alpha, 0)$, snapping small weights to exact `0`.
+Why exactly zero? As you saw in [Phase 1 Lesson 14](../../../01-math-foundations/14-norms-and-distances/docs/en.md), the L1 diamond constraint has sharp corners on the axes where weights are zero, whereas L2's circular ball shrinks weights without zeroing them. Because $|w_i|$ is not differentiable at zero, we optimize L1 with **proximal gradient descent (soft-thresholding)**: after each gradient step, pull every weight toward zero by $\eta \alpha$ via $\text{sign}(w) \cdot \max(|w| - \eta \alpha, 0)$, snapping small weights to exact `0`.
 
 This is embedded feature selection: the model learns during training which features to ignore. Features with zero weight are effectively removed.
 
@@ -245,7 +245,7 @@ def rfe(X, y, n_features_to_select=5):
 
 ### Step 3: Embedded Methods (L1 Soft-Thresholding & Tree Importance)
 
-L1 applies soft-thresholding after each gradient update; tree importance accumulates `best_gain * len(y)` at every split across a forest (using the decision-tree builder from Lesson 4 in `code/feature_selection.py`):
+L1 applies soft-thresholding after each gradient update; tree importance accumulates `best_gain * len(y)` at every split across a forest (using the decision-tree builder from [Lesson 4](../../04-decision-trees/docs/en.md) in `code/feature_selection.py`):
 
 ```python
 def soft_threshold(w, thresh):

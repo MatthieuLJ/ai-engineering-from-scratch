@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python
-**Prerequisites:** Lesson 03.10 (Build Your Own Mini Framework)
+**Prerequisites:** [Lesson 03.10](../../10-mini-framework/docs/en.md) (Build Your Own Mini Framework)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -40,7 +40,7 @@ The lesson: developer experience compounds. A framework that is 10% slower but 5
 
 ### Tensors
 
-In Phase 01 (Lessons 12–13) you worked with raw matrices and scalars. A PyTorch **tensor** generalizes that to an $N$-dimensional array with three critical properties: **shape** (e.g., `(batch, channels, height, width)`), **dtype**, and **device**:
+In Phase 01 (Lessons [02](../../../01-math-foundations/02-vectors-matrices-operations/docs/en.md) and [12](../../../01-math-foundations/12-tensor-operations/docs/en.md)) you worked with raw matrices and tensors. A PyTorch **tensor** generalizes that to an $N$-dimensional array with three critical properties: **shape** (e.g., `(batch, channels, height, width)`), **dtype**, and **device**:
 
 ```python
 import torch
@@ -94,7 +94,7 @@ Three rules of autograd:
 
 ### nn.Module
 
-`nn.Module` is the base class for every neural network component in PyTorch. You already built this abstraction in Lesson 10. PyTorch's version adds automatic parameter registration, recursive module discovery, device management, and state dict serialization.
+`nn.Module` is the base class for every neural network component in PyTorch. You already built this abstraction in [Lesson 10](../../10-mini-framework/docs/en.md). PyTorch's version adds automatic parameter registration, recursive module discovery, device management, and state dict serialization.
 
 ```python
 import torch.nn as nn
@@ -155,7 +155,7 @@ Note: `CrossEntropyLoss` combines `LogSoftmax` + `NLLLoss` internally. Pass raw 
 
 ### The Training Loop
 
-Every PyTorch training loop follows the same 5-step pattern you built in Lesson 03.10:
+Every PyTorch training loop follows the same 5-step pattern you built in [Lesson 03.10](../../10-mini-framework/docs/en.md):
 
 ```python
 for epoch in range(num_epochs):
@@ -360,7 +360,7 @@ Final test accuracy: 0.9802
 
 ### Quick Comparison: Mini Framework vs PyTorch
 
-| Mini Framework (Lesson 10) | PyTorch |
+| Mini Framework ([Lesson 10](../../10-mini-framework/docs/en.md)) | PyTorch |
 |---------------------------|---------|
 | `model = Sequential(Linear(784, 256), ReLU(), ...)` | `model = nn.Sequential(nn.Linear(784, 256), nn.ReLU(), ...)` |
 | `pred = model.forward(x)` | `pred = model(x)` |

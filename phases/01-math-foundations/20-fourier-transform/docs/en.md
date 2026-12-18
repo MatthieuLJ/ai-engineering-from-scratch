@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript
-**Prerequisites:** Phase 1, Lessons 01-04, 19 (complex numbers)
+**Prerequisites:** Phase 1, Lessons [01](../../01-linear-algebra-intuition/docs/en.md)-[04](../../04-calculus-for-ml/docs/en.md), [19](../../19-complex-numbers/docs/en.md) (complex numbers)
 **Time:** ~90 minutes
 
 ## Learning Objectives
@@ -254,7 +254,7 @@ Zero-padding a signal before FFT interpolates between existing frequency bins fo
 
 ### Step 1: DFT from scratch
 
-Using the `Complex` class from Lesson 19, the $O(N^2)$ DFT follows directly from the definition.
+Using the `Complex` class from [Lesson 19](../../19-complex-numbers/docs/en.md), the $O(N^2)$ DFT follows directly from the definition.
 
 ```python
 import math

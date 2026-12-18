@@ -4,7 +4,7 @@
 
 **Type:** Learn
 **Languages:** --
-**Prerequisites:** Phase 0, Lesson 01
+**Prerequisites:** [Phase 0, Lesson 01](../../01-dev-environment/docs/en.md)
 **Time:** ~45 minutes
 
 ## Learning Objectives
@@ -216,7 +216,7 @@ nvidia-smi --query-compute-apps=pid,name,used_memory --format=csv
 
 ### Step 6: SSH, file transfer, and port forwarding
 
-When you rent a cloud GPU (Lambda, RunPod, Vast.ai), you connect via SSH using the `~/.ssh/config` host alias you configured in Lesson 08:
+When you rent a cloud GPU (Lambda, RunPod, Vast.ai), you connect via SSH using the `~/.ssh/config` host alias you configured in [Lesson 08](../../08-editor-setup/docs/en.md):
 
 ```bash
 # Connect directly or with a specific key

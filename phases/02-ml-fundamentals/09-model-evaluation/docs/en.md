@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, Julia
-**Prerequisites:** Phase 1 (Probability & Distributions, Statistics for ML), Phase 2 Lessons 1-8
+**Prerequisites:** Phase 1 (Probability & Distributions, Statistics for ML), Phase 2 Lessons [1](../../01-what-is-machine-learning/docs/en.md)-[8](../../08-feature-engineering/docs/en.md)
 **Time:** ~90 minutes
 
 ## Learning Objectives
@@ -95,7 +95,7 @@ k-fold-cv
 
 ### Classification Metrics
 
-In Lesson 3 you built the confusion matrix, precision, recall, and F1 score. Here we add **AUC-ROC** (Area Under the Receiver Operating Characteristic curve) so you can evaluate ranking quality across *all* thresholds at once:
+In [Lesson 3](../../03-logistic-regression/docs/en.md) you built the confusion matrix, precision, recall, and F1 score. Here we add **AUC-ROC** (Area Under the Receiver Operating Characteristic curve) so you can evaluate ranking quality across *all* thresholds at once:
 
 - **Precision** $= TP / (TP + FP)$, **Recall (TPR)** $= TP / (TP + FN)$, **FPR** $= FP / (FP + TN)$, **F1** $= 2PR / (P + R)$.
 - **AUC-ROC** plots TPR against FPR as the threshold sweeps from 1 down to 0. Equivalently, AUC-ROC is the probability that the model scores a random positive higher than a random negative (`0.5` = random, `1.0` = perfect).
@@ -104,7 +104,7 @@ Trace a 4-point ranking to see AUC-ROC by hand. Suppose two positives score `[0.
 - Out of `2 × 2 = 4` positive-negative pairs, the model ranks `(0.9 > 0.6)`, `(0.9 > 0.2)`, and `(0.4 > 0.2)` correctly, and gets `(0.4 < 0.6)` wrong.
 - Three of four pairs are ordered correctly, so **AUC-ROC = `3 / 4 = 0.75`**.
 
-For extreme class imbalance (e.g., 1% fraud), AUC-ROC can still look optimistic because TN is huge; Lesson 17 introduces AUPRC and MCC for those cases.
+For extreme class imbalance (e.g., 1% fraud), AUC-ROC can still look optimistic because TN is huge; [Lesson 17](../../17-imbalanced-data/docs/en.md) introduces AUPRC and MCC for those cases.
 
 ### Regression Metrics
 
@@ -115,7 +115,7 @@ For extreme class imbalance (e.g., 1% fraud), AUC-ROC can still look optimistic 
 
 ### Learning & Validation Curves (Preview)
 
-Plotting training and validation scores against training-set size (**learning curves**) or hyperparameter complexity (**validation curves**) reveals whether a model suffers from high bias (both curves stuck low) or high variance (large train-validation gap). Lesson 10 covers these diagnostic curves and the bias-variance decomposition in full.
+Plotting training and validation scores against training-set size (**learning curves**) or hyperparameter complexity (**validation curves**) reveals whether a model suffers from high bias (both curves stuck low) or high variance (large train-validation gap). [Lesson 10](../../10-bias-variance/docs/en.md) covers these diagnostic curves and the bias-variance decomposition in full.
 
 ### Common Evaluation Mistakes
 

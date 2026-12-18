@@ -4,7 +4,7 @@
 
 **Type:** Learn
 **Languages:** --
-**Prerequisites:** Phase 0, Lessons 01 and 10
+**Prerequisites:** Phase 0, Lessons [01](../../01-dev-environment/docs/en.md) and [10](../../10-terminal-and-shell/docs/en.md)
 **Time:** ~45 minutes
 
 ## Learning Objectives
@@ -16,7 +16,7 @@
 
 ## The Problem
 
-Many developers work locally on macOS or Windows. The moment you connect to a cloud GPU instance on Lambda, RunPod, or EC2, your session starts on Ubuntu Linux. There is no graphical desktop. Lesson 10 covered shell pipelines, `tmux`, and SSH file transfers. This lesson covers the Linux operating system itself: directory layout, permissions, system packages, services, disk quotas, and OS differences.
+Many developers work locally on macOS or Windows. The moment you connect to a cloud GPU instance on Lambda, RunPod, or EC2, your session starts on Ubuntu Linux. There is no graphical desktop. [Lesson 10](../../10-terminal-and-shell/docs/en.md) covered shell pipelines, `tmux`, and SSH file transfers. This lesson covers the Linux operating system itself: directory layout, permissions, system packages, services, disk quotas, and OS differences.
 
 ## File System Layout
 
@@ -37,7 +37,7 @@ Your home directory is `~` or `/home/your-username`. Almost everything you build
 
 ## Files and Directories
 
-Lesson 10 introduced `pwd`, `ls -la`, `cd`, `grep`, and `tail -f`. Combine them with these core file-manipulation commands:
+[Lesson 10](../../10-terminal-and-shell/docs/en.md) introduced `pwd`, `ls -la`, `cd`, `grep`, and `tail -f`. Combine them with these core file-manipulation commands:
 
 ```bash
 mkdir my-project            # Create a directory
@@ -113,7 +113,7 @@ sudo apt update && sudo apt install -y \
 
 ## Services and Signals (systemd)
 
-Lesson 10 covered interactive job control and `htop`. Long-lived background daemons (such as Docker, SSH, nginx, or an inference server) are managed by `systemd`:
+[Lesson 10](../../10-terminal-and-shell/docs/en.md) covered interactive job control and `htop`. Long-lived background daemons (such as Docker, SSH, nginx, or an inference server) are managed by `systemd`:
 
 ```bash
 sudo systemctl status docker        # Check whether a service is active

@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, Julia
-**Prerequisites:** Phase 1 (Lessons 08 Optimization, 14 Norms and Distances, 18 Convex Optimization)
+**Prerequisites:** Phase 1 (Lessons [08](../../../01-math-foundations/08-optimization/docs/en.md) Optimization, [14](../../../01-math-foundations/14-norms-and-distances/docs/en.md) Norms and Distances, [18](../../../01-math-foundations/18-convex-optimization/docs/en.md) Convex Optimization)
 **Time:** ~90 minutes
 
 ## Learning Objectives
@@ -22,7 +22,7 @@ The one with the biggest margin. The margin is the distance between the decision
 
 This intuition leads to Support Vector Machines, one of the most mathematically elegant algorithms in ML. SVMs were the dominant classification method before deep learning and remain the best choice for small datasets, high-dimensional data, and problems where you need a principled, well-understood model with theoretical guarantees.
 
-SVMs connect directly to Phase 1: the optimization is convex (Lesson 18), the margin is measured with norms (Lesson 14), and the kernel trick exploits dot products to handle nonlinear boundaries without ever computing in the high-dimensional space.
+SVMs connect directly to Phase 1: the optimization is convex ([Phase 1 Lesson 18](../../../01-math-foundations/18-convex-optimization/docs/en.md)), the margin is measured with norms ([Phase 1 Lesson 14](../../../01-math-foundations/14-norms-and-distances/docs/en.md)), and the kernel trick exploits dot products to handle nonlinear boundaries without ever computing in the high-dimensional space.
 
 ## The Concept
 
@@ -142,7 +142,7 @@ This is called the primal formulation. It runs in $O(n \cdot d)$ per epoch, wher
 
 ### The dual formulation and the kernel trick
 
-The Lagrangian dual of the SVM problem (from Phase 1 Lesson 18, KKT conditions) is:
+The Lagrangian dual of the SVM problem (from [Phase 1 Lesson 18](../../../01-math-foundations/18-convex-optimization/docs/en.md), KKT conditions) is:
 
 ```math
 \begin{aligned}

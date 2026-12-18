@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Language:** Python
-**Prerequisites:** Phase 2, Lesson 12 (Hyperparameter Tuning)
+**Prerequisites:** [Phase 2, Lesson 12](../../12-hyperparameter-tuning/docs/en.md) (Hyperparameter Tuning)
 **Time:** ~120 minutes
 
 ## Learning Objectives
@@ -78,7 +78,7 @@ Real tables mix numeric and categorical columns. A **column transformer** routes
 
 ### Beyond the Pipeline: Tracking, Versioning, and Reproducibility
 
-A single serialized pipeline prevents transform skew for one model. Production workflows layer three practices around it (covered in depth in Lessons 19–21 and Phase 17):
+A single serialized pipeline prevents transform skew for one model. Production workflows layer three practices around it (covered in depth in Lessons [19](../../19-ml-system-design/docs/en.md)–[21](../../21-feature-stores-and-training-serving-skew/docs/en.md) and Phase 17):
 
 | Layer | What it tracks | Common tools |
 |-------|---------------|--------------|

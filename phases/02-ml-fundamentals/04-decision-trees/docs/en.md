@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript
-**Prerequisites:** Phase 1 (Lessons 09 Information Theory, 06 Probability)
+**Prerequisites:** Phase 1 (Lessons [09](../../../01-math-foundations/09-information-theory/docs/en.md) Information Theory, [06](../../../01-math-foundations/06-probability-and-distributions/docs/en.md) Probability)
 **Time:** ~90 minutes
 
 ## Learning Objectives
@@ -60,7 +60,7 @@ Example: 6 cats, 4 dogs
 Gini = 1 - (0.6^2 + 0.4^2) = 1 - (0.36 + 0.16) = 0.48
 ```
 
-**Entropy** measures the information content (disorder) in a node. Covered in Phase 1 Lesson 09.
+**Entropy** measures the information content (disorder) in a node. Covered in [Phase 1 Lesson 09](../../../01-math-foundations/09-information-theory/docs/en.md).
 
 ```math
 \text{Entropy}(S) = -\sum_k p_k \log_2(p_k)
@@ -166,7 +166,7 @@ Two sources of randomness make the trees diverse:
 
 Why does averaging work? If $M$ independent estimators each have variance $\sigma^2$, their average has variance $\sigma^2 / M$ with the same bias. When trees share correlation $\rho$, the variance floor becomes $\rho \sigma^2 + \frac{1-\rho}{M}\sigma^2$, which is why feature randomization matters: decorrelating the trees lowers $\rho$.
 
-This lesson introduces bagging through Random Forests. Lesson 11 expands ensembles to boosting (AdaBoost, Gradient Boosting) and stacking.
+This lesson introduces bagging through Random Forests. [Lesson 11](../../11-ensemble-methods/docs/en.md) expands ensembles to boosting (AdaBoost, Gradient Boosting) and stacking.
 
 ### Feature importance
 

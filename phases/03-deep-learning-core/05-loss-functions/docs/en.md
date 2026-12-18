@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript, Julia
-**Prerequisites:** Phase 2 Lessons 02–03 (MSE, Cross-Entropy), Lesson 03.04 (Activation Functions)
+**Prerequisites:** Phase 2 Lessons [02](../../../02-ml-fundamentals/02-linear-regression/docs/en.md)–[03](../../../02-ml-fundamentals/03-logistic-regression/docs/en.md) (MSE, Cross-Entropy), [Lesson 03.04](../../04-activation-functions/docs/en.md) (Activation Functions)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -76,7 +76,7 @@ Only the true class contributes to the loss (because all other $y_i$ are zero). 
 
 ### Why Cross-Entropy Beats MSE on Classification
 
-You already built MSE (Phase 2 Lesson 2), binary cross-entropy (Phase 2 Lesson 3), and softmax + categorical cross-entropy (Phase 1 Lessons 6 & 13). In a neural network, the key difference is the **gradient with respect to the pre-activation logit $z$**:
+You already built MSE ([Phase 2 Lesson 2](../../../02-ml-fundamentals/02-linear-regression/docs/en.md)), binary cross-entropy ([Phase 2 Lesson 3](../../../02-ml-fundamentals/03-logistic-regression/docs/en.md)), and softmax + categorical cross-entropy (Phase 1 Lessons [6](../../../01-math-foundations/06-probability-and-distributions/docs/en.md) & [13](../../../01-math-foundations/13-numerical-stability/docs/en.md)). In a neural network, the key difference is the **gradient with respect to the pre-activation logit $z$**:
 
 - **MSE + Sigmoid:** $\frac{\partial L}{\partial z} = 2(p - y) \cdot p(1 - p)$. When $p \to 0$ or $p \to 1$, the $p(1-p)$ factor crushes the gradient even when the model is completely wrong.
 - **BCE + Sigmoid (and CCE + Softmax):** $\frac{\partial L}{\partial z} = p - y$. The $1/(p(1-p))$ from $-\log$ cancels the sigmoid derivative, so gradient magnitude is directly proportional to the error.
@@ -272,7 +272,7 @@ def contrastive_loss(anchor, positive, negatives, temperature=0.07):
 
 ### Step 6: MSE vs Cross-Entropy on Classification
 
-Using the same 2-8-1 ReLU circle classifier from Lesson 04 (`LossComparisonNetwork` in `code/main.py`), the only difference between MSE and BCE is the output logit gradient `d_out`:
+Using the same 2-8-1 ReLU circle classifier from [Lesson 04](../../04-activation-functions/docs/en.md) (`LossComparisonNetwork` in `code/main.py`), the only difference between MSE and BCE is the output logit gradient `d_out`:
 
 ```python
 # Output logit gradient dL/dz2 (notice BCE avoids sigmoid saturation directly):

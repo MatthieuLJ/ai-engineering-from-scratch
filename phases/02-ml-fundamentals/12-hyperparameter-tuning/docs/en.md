@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Language:** Python
-**Prerequisites:** Phase 2, Lesson 11 (Ensemble Methods)
+**Prerequisites:** [Phase 2, Lesson 11](../../11-ensemble-methods/docs/en.md) (Ensemble Methods)
 **Time:** ~90 minutes
 
 ## Learning Objectives
@@ -122,7 +122,7 @@ Strategies:
 - **Median pruning:** Stop if the trial's intermediate result is worse than the median of completed trials at the same step
 - **Hyperband:** Allocate small budgets to many configurations, then progressively increase budget for the best ones
 
-Hyperband is particularly effective. It starts 81 configurations with 1 epoch each, keeps the top third, gives them 3 epochs, keeps the top third, and so on. This finds good configurations 10-50x faster than evaluating all configs for the full budget. (Dynamic learning-rate schedules for neural networks are covered in Phase 3 Lesson 9.)
+Hyperband is particularly effective. It starts 81 configurations with 1 epoch each, keeps the top third, gives them 3 epochs, keeps the top third, and so on. This finds good configurations 10-50x faster than evaluating all configs for the full budget. (Dynamic learning-rate schedules for neural networks are covered in [Phase 3 Lesson 9](../../../03-deep-learning-core/09-learning-rate-schedules/docs/en.md).)
 
 ### Cross-Validation Integration
 

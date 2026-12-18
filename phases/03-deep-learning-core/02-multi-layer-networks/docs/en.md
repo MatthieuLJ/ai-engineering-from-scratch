@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript, Julia
-**Prerequisites:** Phase 01 (Math Foundations), Lesson 03.01 (The Perceptron)
+**Prerequisites:** Phase 01 (Math Foundations), [Lesson 03.01](../../01-the-perceptron/docs/en.md) (The Perceptron)
 **Time:** ~90 minutes
 
 ## Learning Objectives
@@ -16,7 +16,7 @@
 
 ## The Problem
 
-A single perceptron from Lesson 01 can only draw one straight line. In Phase 1 Lesson 2 you implemented one dense layer as `W @ x + b`; here we stack multiple layers into a `Network` class so the first layer carves the input space into new features and later layers combine them into curved decision boundaries.
+A single perceptron from [Lesson 01](../../01-the-perceptron/docs/en.md) can only draw one straight line. In [Phase 1 Lesson 2](../../../01-math-foundations/02-vectors-matrices-operations/docs/en.md) you implemented one dense layer as `W @ x + b`; here we stack multiple layers into a `Network` class so the first layer carves the input space into new features and later layers combine them into curved decision boundaries.
 
 The forward pass — data flowing from input through hidden layers to output — is the first thing you need to build and shape-check before backpropagation can train it.
 
@@ -202,7 +202,7 @@ That is the entire forward pass. Four lines of logic. Data goes in, flows throug
 
 ### Step 4: XOR with Hand-Tuned Weights
 
-In Lesson 01, we solved XOR by combining OR, NAND, and AND perceptrons. Now do the same thing with our Layer and Network classes. The 2-2-1 architecture: two inputs, two hidden neurons, one output.
+In [Lesson 01](../../01-the-perceptron/docs/en.md), we solved XOR by combining OR, NAND, and AND perceptrons. Now do the same thing with our Layer and Network classes. The 2-2-1 architecture: two inputs, two hidden neurons, one output.
 
 ```python
 hidden = Layer(
@@ -261,7 +261,7 @@ circle_net = Network([
 ])
 ```
 
-With random weights, the network will not classify well. But the forward pass still runs. This is the point -- the forward pass is just computation. Learning the right weights is backpropagation, coming in Lesson 03.
+With random weights, the network will not classify well. But the forward pass still runs. This is the point -- the forward pass is just computation. Learning the right weights is backpropagation, coming in [Lesson 03](../../03-backpropagation/docs/en.md).
 
 ```python
 correct = 0
@@ -285,7 +285,7 @@ DEMO 2: Circle classification (2-8-1, 33 parameters, random weights)
   Accuracy with random weights: 35/200 (17.5%)
 ```
 
-Random weights give poor accuracy (17.5%) because the network has not learned yet. After training in Lesson 03, this same 2-8-1 architecture learns a curved boundary that separates inside from outside.
+Random weights give poor accuracy (17.5%) because the network has not learned yet. After training in [Lesson 03](../../03-backpropagation/docs/en.md), this same 2-8-1 architecture learns a curved boundary that separates inside from outside.
 
 ## Use It
 

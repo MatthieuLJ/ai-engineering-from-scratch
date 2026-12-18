@@ -4,7 +4,7 @@
 
 **Type:** Learn
 **Language:** Python
-**Prerequisites:** Phase 2, Lessons 01-09 (ML basics, regression, classification, evaluation)
+**Prerequisites:** Phase 2, Lessons [01](../../01-what-is-machine-learning/docs/en.md)-[09](../../09-model-evaluation/docs/en.md) (ML basics, regression, classification, evaluation)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -103,7 +103,7 @@ flowchart TD
 | High variance (flat) | Low | High and flat | Large | Capacity-limited overfitting | Increase L1/L2, limit depth, select features, or bag |
 | Good fit | Low | Low | Small | Generalizes well | Run final test evaluation |
 
-Ensembles also target bias and variance directly: bagging reduces variance on complex models, while boosting reduces bias on simple models. Lesson 11 builds both from scratch.
+Ensembles also target bias and variance directly: bagging reduces variance on complex models, while boosting reduces bias on simple models. [Lesson 11](../../11-ensemble-methods/docs/en.md) builds both from scratch.
 
 ```figure
 bias-variance

@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript
-**Prerequisites:** Phase 1, Lessons 06-07 (Probability, Bayes' Theorem)
+**Prerequisites:** Phase 1, Lessons [06](../../06-probability-and-distributions/docs/en.md)-[07](../../07-bayes-theorem/docs/en.md) (Probability, Bayes' Theorem)
 **Time:** ~120 minutes
 
 ## Learning Objectives
@@ -100,7 +100,7 @@ Since (1 - U) and U have the same distribution:
 
 This works perfectly when you can write down $F^{-1}$ in closed form. For the normal distribution, there is no closed-form inverse CDF, so we use other methods (Box-Muller, or numerical approximation).
 
-**Discrete version:** For discrete distributions, build the CDF as a cumulative sum, generate $U$, and find the first index where the cumulative sum exceeds $U$. This is how `sample_categorical` works in Lesson 06.
+**Discrete version:** For discrete distributions, build the CDF as a cumulative sum, generate $U$, and find the first index where the cumulative sum exceeds $U$. This is how `sample_categorical` works in [Lesson 06](../../06-probability-and-distributions/docs/en.md).
 
 ### Rejection Sampling
 
@@ -212,7 +212,7 @@ Metropolis-Hastings algorithm:
 
 For symmetric proposals $(q(x' \mid x) = q(x \mid x'))$, the ratio simplifies to $p(x')/p(x)$. This is the original Metropolis algorithm.
 
-**Why it works.** A Markov chain moves from state $x$ to $x'$ depending only on $x$ (covered formally in Lesson 22). The acceptance rule enforces **detailed balance**. Probability flow from $x$ to $x'$ equals flow from $x'$ back to $x$, keeping $p(x)$ stable.
+**Why it works.** A Markov chain moves from state $x$ to $x'$ depending only on $x$ (covered formally in [Lesson 22](../../22-stochastic-processes/docs/en.md)). The acceptance rule enforces **detailed balance**. Probability flow from $x$ to $x'$ equals flow from $x'$ back to $x$, keeping $p(x)$ stable.
 
 **Practical considerations:**
 - Burn-in: discard early samples before the chain reaches equilibrium

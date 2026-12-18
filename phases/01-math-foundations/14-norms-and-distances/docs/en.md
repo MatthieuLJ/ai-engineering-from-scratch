@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript
-**Prerequisites:** Phase 1, Lessons 01 (Linear Algebra Intuition), 02 (Vectors, Matrices & Operations)
+**Prerequisites:** Phase 1, Lessons [01](../../01-linear-algebra-intuition/docs/en.md) (Linear Algebra Intuition), [02](../../02-vectors-matrices-operations/docs/en.md) (Vectors, Matrices & Operations)
 **Time:** ~90 minutes
 
 ## Learning Objectives
@@ -286,7 +286,7 @@ When to use edit distance:
 
 ### KL Divergence (not a distance, but used like one)
 
-Lesson 09 derived KL divergence $D_{KL}(P \Vert Q) = \sum_x p(x) \log\frac{p(x)}{q(x)}$. It is not symmetric and breaks the triangle inequality, so it is a divergence rather than a metric. Forward KL is mean-seeking (covers all modes of $P$). Reverse KL is mode-seeking.
+[Lesson 09](../../09-information-theory/docs/en.md) derived KL divergence $D_{KL}(P \Vert Q) = \sum_x p(x) \log\frac{p(x)}{q(x)}$. It is not symmetric and breaks the triangle inequality, so it is a divergence rather than a metric. Forward KL is mean-seeking (covers all modes of $P$). Reverse KL is mode-seeking.
 
 ### Wasserstein Distance (Earth Mover's Distance)
 

@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript
-**Prerequisites:** Phase 1 (Statistics for ML, Linear Algebra), Phase 2 Lessons 1-7
+**Prerequisites:** Phase 1 (Statistics for ML, Linear Algebra), Phase 2 Lessons [1](../../01-what-is-machine-learning/docs/en.md)-[7](../../07-unsupervised-learning/docs/en.md)
 **Time:** ~90 minutes
 
 ## Learning Objectives
@@ -182,7 +182,7 @@ Run `python code/features.py` to execute the full housing preprocessing demo:
 
 ## Use It
 
-In scikit-learn, fit every transform on `X_train` and apply it to `X_test` using `ColumnTransformer` (Lesson 13 covers full `Pipeline` composition and serialization):
+In scikit-learn, fit every transform on `X_train` and apply it to `X_test` using `ColumnTransformer` ([Lesson 13](../../13-ml-pipelines/docs/en.md) covers full `Pipeline` composition and serialization):
 
 ```python
 from sklearn.preprocessing import StandardScaler, OneHotEncoder

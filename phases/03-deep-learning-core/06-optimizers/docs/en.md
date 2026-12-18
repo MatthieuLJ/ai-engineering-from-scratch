@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, TypeScript, Julia
-**Prerequisites:** Phase 1 Lesson 8 (Optimization), Lesson 03.05 (Loss Functions)
+**Prerequisites:** [Phase 1 Lesson 8](../../../01-math-foundations/08-optimization/docs/en.md) (Optimization), [Lesson 03.05](../../05-loss-functions/docs/en.md) (Loss Functions)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -32,7 +32,7 @@ Adam solves all three. It maintains two running averages per parameter -- the me
 
 ### From Phase 1 SGD & Momentum to Adaptive Rates
 
-In Phase 1 Lesson 8 you built SGD ($w \leftarrow w - \eta g$), Momentum ($m_t = \beta m_{t-1} + g$, damping narrow-valley oscillation), and Adam on 2D test functions. Here we add **RMSProp** and **AdamW** (decoupled weight decay) and apply them to neural network training.
+In [Phase 1 Lesson 8](../../../01-math-foundations/08-optimization/docs/en.md) you built SGD ($w \leftarrow w - \eta g$), Momentum ($m_t = \beta m_{t-1} + g$, damping narrow-valley oscillation), and Adam on 2D test functions. Here we add **RMSProp** and **AdamW** (decoupled weight decay) and apply them to neural network training.
 
 ### RMSProp
 
@@ -101,7 +101,7 @@ AdamW is the default optimizer for transformers, diffusion models, and most mode
 
 ### Learning Rate Defaults
 
-If you tune one hyperparameter, tune the learning rate (Lesson 09 covers schedules in full):
+If you tune one hyperparameter, tune the learning rate ([Lesson 09](../../09-learning-rate-schedules/docs/en.md) covers schedules in full):
 
 - SGD + Momentum: `lr = 0.01` to `0.1`
 - Adam / AdamW: `lr = 1e-4` to `3e-4`

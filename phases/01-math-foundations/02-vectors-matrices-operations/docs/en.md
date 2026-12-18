@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python, Julia
-**Prerequisites:** Phase 1, Lesson 01 (Linear Algebra Intuition)
+**Prerequisites:** [Phase 1, Lesson 01](../../01-linear-algebra-intuition/docs/en.md) (Linear Algebra Intuition)
 **Time:** ~60 minutes
 
 ## Learning Objectives
@@ -32,7 +32,7 @@ This lesson builds that fluency from scratch.
 
 ### Matrices: grids of numbers
 
-Lesson 01 built `Vector` for 1D points and directions. A matrix extends that to a 2D grid of rows and columns. An $m \times n$ matrix has $m$ rows and $n$ columns.
+[Lesson 01](../../01-linear-algebra-intuition/docs/en.md) built `Vector` for 1D points and directions. A matrix extends that to a 2D grid of rows and columns. An $m \times n$ matrix has $m$ rows and $n$ columns.
 
 ```math
 A = \begin{bmatrix} 1 & 2 & 3 \\ 4 & 5 & 6 \end{bmatrix} \quad \text{2x3 matrix (2 rows, 3 columns)}
@@ -298,7 +298,7 @@ NumPy automatically broadcasts the 1D bias across both rows. This is how bias ad
 
 This lesson produces a prompt for teaching matrix operations through geometric intuition. See `outputs/prompt-matrix-operations.md`.
 
-The Matrix class built here is the foundation for the mini neural network framework we build in Phase 3, Lesson 10.
+The Matrix class built here is the foundation for the mini neural network framework we build in [Phase 3, Lesson 10](../../../03-deep-learning-core/10-mini-framework/docs/en.md).
 
 ## Exercises
 
