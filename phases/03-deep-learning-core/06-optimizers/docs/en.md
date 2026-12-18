@@ -3,8 +3,8 @@
 > Gradient descent tells you which direction to move. It says nothing about how far or how fast. SGD is a compass. Adam is GPS with traffic data.
 
 **Type:** Build
-**Languages:** Python, TypeScript
-**Prerequisites:** Lesson 03.05 (Loss Functions)
+**Languages:** Python, TypeScript, Julia
+**Prerequisites:** Phase 1 Lesson 8 (Optimization), Lesson 03.05 (Loss Functions)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -30,34 +30,9 @@ Adam solves all three. It maintains two running averages per parameter -- the me
 
 ## The Concept
 
-### Stochastic Gradient Descent (SGD)
+### From Phase 1 SGD & Momentum to Adaptive Rates
 
-The simplest optimizer. Compute the gradient on a mini-batch and step in the opposite direction.
-
-```math
-w = w - \text{lr} \cdot \text{gradient}
-```
-
-The "stochastic" means you use a random subset (mini-batch) of data to estimate the gradient, rather than the full dataset. This noise is actually useful -- it helps escape sharp local minima. But the noise also causes oscillation.
-
-Learning rate is the only knob. Too high: the loss diverges. Too low: training takes forever. The optimal value depends on the architecture, the data, the batch size, and the current stage of training. For vanilla SGD on modern networks, typical values range from 0.01 to 0.1. But even within a single training run, the ideal learning rate changes.
-
-### Momentum
-
-The ball-rolling-downhill analogy is overused but accurate. Instead of stepping by the gradient alone, you maintain a velocity that accumulates past gradients.
-
-```math
-\begin{aligned}
-m_t &= \beta \, m_{t-1} + \text{gradient} \\
-w &= w - \text{lr} \cdot m_t
-\end{aligned}
-```
-
-Beta (typically 0.9) controls how much history to keep. With $\beta = 0.9$, the momentum is roughly the average of the last 10 gradients ($1 / (1 - 0.9) = 10$).
-
-Why this fixes oscillation: gradients that point in the same direction accumulate. Gradients that flip direction cancel out. In that narrow valley, the "across" component flips sign each step and gets dampened. The "along" component stays consistent and gets amplified. The result is smooth acceleration in the useful direction.
-
-Real numbers: SGD alone on a badly conditioned loss landscape might take 10,000 steps. SGD with momentum ($\beta = 0.9$) typically takes 3,000-5,000 steps on the same problem. The speedup is not marginal.
+In Phase 1 Lesson 8 you built SGD ($w \leftarrow w - \eta g$), Momentum ($m_t = \beta m_{t-1} + g$, damping narrow-valley oscillation), and Adam on 2D test functions. Here we add **RMSProp** and **AdamW** (decoupled weight decay) and apply them to neural network training.
 
 ### RMSProp
 
@@ -83,7 +58,7 @@ Adam combines both ideas. It maintains two exponential moving averages per param
 ```math
 \begin{aligned}
 m_t &= \beta_1 m_{t-1} + (1 - \beta_1) \cdot \text{gradient} && \text{(first moment: mean)} \\
-v_t &= \beta_2 v_{t-1} + (1 - \beta_2) \cdot \text{gradient}^2 && \text{(second moment: variance)}
+v_t &= \beta_2 v_{t-1} + (1 - \beta_2) \cdot \text{gradient}^2 && \text{(uncentered second moment)}
 \end{aligned}
 ```
 
@@ -118,46 +93,20 @@ AdamW fixes this by applying weight decay directly to the weights, after the Ada
 w = w - \text{lr} \cdot \frac{\hat{m}}{\sqrt{\hat{v}} + \epsilon} - \text{lr} \cdot \lambda w
 ```
 
-The weight decay term ($\text{lr} \cdot \lambda w$) is not scaled by Adam's adaptive factor. Every parameter gets the same proportional shrinkage.
+The weight decay term ($\text{lr} \cdot \lambda w$) is applied directly to the pre-update weight $w$ without dividing by $\sqrt{\hat{v}}$, so every parameter gets the same proportional shrinkage. For example, at step 1 with $w = 2.0, g = 0.1, \eta = 0.01, \lambda = 0.1$:
+- **Adam + L2:** adds $\lambda w = 0.2$ to the gradient (`g_eff = 0.3`), which Adam's `m_hat / sqrt(v_hat)` immediately normalizes back to `1.0`, so the decay disappears into the step size (`Δw = -0.0100`).
+- **AdamW:** decays `w` by `η λ w = 0.002` independently of the normalized gradient step (`Δw = -0.0120`), preserving uniform shrinkage.
 
-This seems like a minor detail. It's not. AdamW converges to better solutions than Adam + L2 regularization on virtually every task. It's the default optimizer in PyTorch for training transformers, diffusion models, and most modern architectures. BERT, GPT, LLaMA, Stable Diffusion -- all trained with AdamW.
+AdamW is the default optimizer for transformers, diffusion models, and most modern deep networks.
 
-### Learning Rate: The Most Important Hyperparameter
+### Learning Rate Defaults
 
-```mermaid
-graph TD
-    LR["Learning Rate"] --> TooHigh["Too high (lr > 0.01)"]
-    LR --> JustRight["Just right"]
-    LR --> TooLow["Too low (lr < 0.00001)"]
+If you tune one hyperparameter, tune the learning rate (Lesson 09 covers schedules in full):
 
-    TooHigh --> Diverge["Loss explodes<br/>NaN weights<br/>Training crashes"]
-    JustRight --> Converge["Loss decreases steadily<br/>Reaches good minimum<br/>Generalizes well"]
-    TooLow --> Stall["Loss decreases slowly<br/>Gets stuck in suboptimal minimum<br/>Wastes compute"]
-
-    JustRight --> Schedule["Usually needs scheduling"]
-    Schedule --> Warmup["Warmup: ramp from 0 to max<br/>First 1-10% of training"]
-    Schedule --> Decay["Decay: reduce over time<br/>Cosine or linear"]
-```
-
-If you tune one hyperparameter, tune the learning rate. A 10x change in learning rate matters more than any architectural decision you'll make. Common defaults:
-
-- SGD: lr = 0.01 to 0.1
-- Adam/AdamW: lr = 1e-4 to 3e-4
-- Fine-tuning pretrained models: lr = 1e-5 to 5e-5
-- Learning rate warmup: linear ramp over first 1-10% of steps
-
-### Optimizer Comparison
-
-```mermaid
-flowchart LR
-    subgraph "Optimization Path"
-        SGD_P["SGD<br/>Oscillates across valley<br/>Slow but finds flat minima"]
-        Mom_P["SGD + Momentum<br/>Smoother path<br/>3x faster than SGD"]
-        Adam_P["Adam<br/>Adapts per-parameter<br/>Fast convergence"]
-        AdamW_P["AdamW<br/>Adam + proper decay<br/>Best generalization"]
-    end
-    SGD_P --> Mom_P --> Adam_P --> AdamW_P
-```
+- SGD + Momentum: `lr = 0.01` to `0.1`
+- Adam / AdamW: `lr = 1e-4` to `3e-4`
+- Fine-tuning pretrained models: `lr = 1e-5` to `5e-5`
+- Warmup: linear ramp over the first 1–10% of steps
 
 ### When Each Optimizer Wins
 
@@ -177,6 +126,8 @@ optimizer-trajectory
 ```
 
 ## Build It
+
+The complete runnable implementations and circle benchmark live in `code/main.py`, with ports in `code/main.ts` (`npx tsx code/main.ts`) and `code/main.jl`.
 
 ### Step 1: Vanilla SGD
 
@@ -267,131 +218,31 @@ class AdamW:
             m_hat = self.m[i] / (1 - self.beta1 ** self.t)
             v_hat = self.v[i] / (1 - self.beta2 ** self.t)
 
+            params[i] *= (1.0 - self.lr * self.weight_decay)  # decoupled decay on pre-update weight
             params[i] -= self.lr * m_hat / (math.sqrt(v_hat) + self.epsilon)
-            params[i] -= self.lr * self.weight_decay * params[i]
 ```
 
-### Step 5: Training Comparison
+### Step 5: Expected Output (Bias Correction, Circle Benchmark, Weight Decay)
 
-Train the same two-layer network on the circle dataset from lesson 05 with all four optimizers. Compare convergence.
+Run `python3 code/main.py` to test all four optimizers on the same 2-8-1 circle classifier (from `OptimizerTestNetwork` in `code/main.py`) and observe bias correction and weight shrinkage:
 
-```python
-import random
+```text
+STEP 2: Bias Correction in Adam (constant g = 1.0)
+  Step 1: m_raw=0.1000 -> m_corrected=1.0000 | v_raw=0.0010 -> v_corrected=1.0000
+  Step 5: m_raw=0.4095 -> m_corrected=1.0000 | v_raw=0.0050 -> v_corrected=1.0000
 
-def sigmoid(x):
-    x = max(-500, min(500, x))
-    return 1.0 / (1.0 + math.exp(-x))
+STEP 3: Circle Classification (300 epochs)
+  SGD (lr=0.05):                   acc=99.0%, loss=0.0179
+  SGD+Momentum (lr=0.05, b=0.9):   acc=93.0%, loss=0.2069 (overshoots at lr=0.05)
+  Adam (lr=0.001):                 acc=99.5%, loss=0.0336
+  AdamW (lr=0.001, wd=0.01):       acc=99.0%, loss=0.0612
 
-def make_circle_data(n=200, seed=42):
-    random.seed(seed)
-    data = []
-    for _ in range(n):
-        x = random.uniform(-2, 2)
-        y = random.uniform(-2, 2)
-        label = 1.0 if x * x + y * y < 1.5 else 0.0
-        data.append(([x, y], label))
-    return data
-
-
-class OptimizerTestNetwork:
-    def __init__(self, optimizer, hidden_size=8):
-        random.seed(0)
-        self.hidden_size = hidden_size
-        self.optimizer = optimizer
-
-        self.w1 = [[random.gauss(0, 0.5) for _ in range(2)] for _ in range(hidden_size)]
-        self.b1 = [0.0] * hidden_size
-        self.w2 = [random.gauss(0, 0.5) for _ in range(hidden_size)]
-        self.b2 = 0.0
-
-    def get_params(self):
-        params = []
-        for row in self.w1:
-            params.extend(row)
-        params.extend(self.b1)
-        params.extend(self.w2)
-        params.append(self.b2)
-        return params
-
-    def set_params(self, params):
-        idx = 0
-        for i in range(self.hidden_size):
-            for j in range(2):
-                self.w1[i][j] = params[idx]
-                idx += 1
-        for i in range(self.hidden_size):
-            self.b1[i] = params[idx]
-            idx += 1
-        for i in range(self.hidden_size):
-            self.w2[i] = params[idx]
-            idx += 1
-        self.b2 = params[idx]
-
-    def forward(self, x):
-        self.x = x
-        self.z1 = []
-        self.h = []
-        for i in range(self.hidden_size):
-            z = self.w1[i][0] * x[0] + self.w1[i][1] * x[1] + self.b1[i]
-            self.z1.append(z)
-            self.h.append(max(0.0, z))
-
-        self.z2 = sum(self.w2[i] * self.h[i] for i in range(self.hidden_size)) + self.b2
-        self.out = sigmoid(self.z2)
-        return self.out
-
-    def compute_grads(self, target):
-        eps = 1e-15
-        p = max(eps, min(1 - eps, self.out))
-        d_loss = -(target / p) + (1 - target) / (1 - p)
-        d_sigmoid = self.out * (1 - self.out)
-        d_out = d_loss * d_sigmoid
-
-        grads = [0.0] * (self.hidden_size * 2 + self.hidden_size + self.hidden_size + 1)
-        idx = 0
-        for i in range(self.hidden_size):
-            d_relu = 1.0 if self.z1[i] > 0 else 0.0
-            d_h = d_out * self.w2[i] * d_relu
-            grads[idx] = d_h * self.x[0]
-            grads[idx + 1] = d_h * self.x[1]
-            idx += 2
-
-        for i in range(self.hidden_size):
-            d_relu = 1.0 if self.z1[i] > 0 else 0.0
-            grads[idx] = d_out * self.w2[i] * d_relu
-            idx += 1
-
-        for i in range(self.hidden_size):
-            grads[idx] = d_out * self.h[i]
-            idx += 1
-
-        grads[idx] = d_out
-        return grads
-
-    def train(self, data, epochs=300):
-        losses = []
-        for epoch in range(epochs):
-            total_loss = 0.0
-            correct = 0
-            for x, y in data:
-                pred = self.forward(x)
-                grads = self.compute_grads(y)
-                params = self.get_params()
-                self.optimizer.step(params, grads)
-                self.set_params(params)
-
-                eps = 1e-15
-                p = max(eps, min(1 - eps, pred))
-                total_loss += -(y * math.log(p) + (1 - y) * math.log(1 - p))
-                if (pred >= 0.5) == (y >= 0.5):
-                    correct += 1
-            avg_loss = total_loss / len(data)
-            accuracy = correct / len(data) * 100
-            losses.append((avg_loss, accuracy))
-            if epoch % 75 == 0 or epoch == epochs - 1:
-                print(f"    Epoch {epoch:3d}: loss={avg_loss:.4f}, accuracy={accuracy:.1f}%")
-        return losses
+STEP 4: Weight Decay Effect (initial L2 norm = 10.0550, 100 steps)
+  Adam  weight L2 norm: 10.0433
+  AdamW weight L2 norm:  9.9434
 ```
+
+Notice two lessons from the output: SGD+Momentum needs a smaller learning rate than vanilla SGD because momentum amplifies consistent gradients, and AdamW shrinks the L2 weight norm steadily even when Adam's adaptive scaling leaves it almost untouched.
 
 ## Use It
 
@@ -428,7 +279,8 @@ For CNNs, many practitioners still prefer SGD + momentum (lr=0.1, momentum=0.9, 
 ## Ship It
 
 This lesson produces:
-- `outputs/prompt-optimizer-selector.md` -- a decision prompt for choosing the right optimizer and learning rate for any architecture
+- `outputs/prompt-optimizer-selector.md` - a decision prompt for choosing the right optimizer and learning rate for any architecture
+- `code/main.py` (and ports `code/main.ts`, `code/main.jl`) - SGD, Momentum, Adam, and AdamW from scratch with benchmarks
 
 ## Exercises
 
@@ -436,7 +288,7 @@ This lesson produces:
 
 2. Implement a learning rate warmup schedule: linear ramp from 0 to max_lr over the first 10% of training steps, then cosine decay to 0. Train with Adam + warmup vs Adam without warmup. Measure how many epochs it takes to reach 90% accuracy on the circle dataset.
 
-3. Track the effective learning rate for each parameter during Adam training. The effective rate is $\text{lr} \cdot \hat{m} / (\sqrt{\hat{v}} + \epsilon)$. Plot the distribution of effective rates after 10, 50, and 200 steps. Are all parameters being updated at the same speed?
+3. Track the effective learning rate for each parameter during Adam training: $\text{lr} / (\sqrt{\hat{v}} + \epsilon)$. Plot the distribution of effective rates after 10, 50, and 200 steps. Are all parameters being updated at the same speed?
 
 4. Implement gradient clipping (clip by global norm). Set the max gradient norm to 1.0. Train with and without clipping using a high learning rate (lr=0.01 for Adam). Count how many runs diverge (loss goes to NaN) with and without clipping over 10 random seeds.
 
