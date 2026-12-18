@@ -4,8 +4,17 @@
 
 ## Start this phase on GitHub
 
-**Prerequisites:** Phase 1 Linear Algebra Intuition. Phase 2 is recommended
-for model evaluation vocabulary.
+**Prerequisites:** Phase 1 foundations—specifically Linear Algebra (01.02), Calculus & Chain Rule (01.05), Gradient Descent (01.08), and Autograd (01.13)—plus Phase 2 evaluation and regularization vocabulary (02.02, 02.03, 02.10).
+
+## Phase 3 Roadmap
+
+| Arc | Lessons | What you build |
+|-----|---------|----------------|
+| **1. Foundations** | [01 Perceptron](01-the-perceptron/) – [03 Backpropagation](03-backpropagation/) | Linear boundaries, multi-layer forward pass, and exact reverse-mode chain rule |
+| **2. Training Mechanics** | [04 Activations](04-activation-functions/) – [07 Regularization](07-regularization/) | Non-linearities, loss functions, Adam/AdamW, dropout, and LayerNorm/RMSNorm |
+| **3. Stability & Frameworks** | [08 Weight Init](08-weight-initialization/) – [13 Debugging](13-debugging-neural-networks/) | Xavier/Kaiming init, LR schedules, your own mini framework, PyTorch, JAX, and silent-bug diagnostics |
+
+Lessons 01–10 are pure standard-library code (with Python, TypeScript, Julia, and Rust ports in each lesson's `code/` directory). Lessons 11–13 transition to PyTorch and JAX.
 
 **First lesson:** [The Perceptron](01-the-perceptron/)
 
