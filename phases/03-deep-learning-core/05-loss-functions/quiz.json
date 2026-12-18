@@ -14,10 +14,10 @@
     "stage": "pre"
   },
   {
-    "question": "What happens if you use MSE loss for binary classification?",
-    "options": ["Gradients explode as soon as the sigmoid output saturates near zero or one", "Training diverges immediately because squared error is unbounded on class labels", "The model trains normally and reaches a lower loss than cross-entropy does", "It can predict 0.5 for everything, reaching MSE=0.25 without learning anything"],
+    "question": "What happens if you use MSE loss with a sigmoid output for binary classification?",
+    "options": ["Gradients explode as soon as the sigmoid output saturates near zero or one", "Training diverges immediately because squared error is unbounded on class labels", "The model trains normally and reaches a lower loss than cross-entropy does", "Confident wrong predictions get a tiny gradient because the sigmoid derivative p(1-p) vanishes near 0 and 1"],
     "correct": 3,
-    "explanation": "With MSE on a balanced binary dataset, predicting 0.5 for every input gives MSE=0.25 -- the minimum achievable without discrimination. The model satisfies the loss without learning any useful patterns.",
+    "explanation": "With MSE + sigmoid, the logit gradient is 2(p - y) * p(1 - p). When the model is confidently wrong (e.g., p=0.01 for y=1), p(1 - p) is tiny (~0.01), stalling learning. BCE cancels p(1 - p) and leaves the clean gradient (p - y).",
     "stage": "post"
   },
   {

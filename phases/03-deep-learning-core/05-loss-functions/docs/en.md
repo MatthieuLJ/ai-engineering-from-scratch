@@ -3,26 +3,22 @@
 > Your network makes a prediction. The ground truth says otherwise. How wrong is it? That number is the loss. Pick the wrong loss function and your model optimizes for the wrong thing entirely.
 
 **Type:** Build
-**Languages:** Python
-**Prerequisites:** Lesson 03.04 (Activation Functions)
+**Languages:** Python, TypeScript, Julia
+**Prerequisites:** Phase 2 Lessons 02–03 (MSE, Cross-Entropy), Lesson 03.04 (Activation Functions)
 **Time:** ~75 minutes
 
 ## Learning Objectives
 
 - Implement MSE, binary cross-entropy, categorical cross-entropy, and contrastive loss (InfoNCE) from scratch with their gradients
-- Explain why MSE fails for classification by demonstrating the "predict 0.5 for everything" failure mode
+- Explain why MSE stalls on confident classification mistakes through sigmoid saturation while cross-entropy preserves a strong gradient
 - Apply label smoothing to cross-entropy and describe how it prevents overconfident predictions
 - Choose the correct loss function for regression, binary classification, multi-class classification, and embedding learning tasks
 
 ## The Problem
 
-A model minimizing MSE on a classification problem will confidently predict 0.5 for everything. It's minimizing loss. It's also useless.
+A classification model trained with MSE makes a confident mistake: true label $y = 1$, predicted probability $p = 0.01$. Through a sigmoid output, the gradient with respect to the logit is $2(p - y) \cdot p(1 - p) = 2(-0.99)(0.0099) \approx -0.0196$. The model is 99% wrong, yet its gradient has nearly vanished! Switch to binary cross-entropy and the sigmoid derivative cancels out completely, leaving $p - y = -0.99$ — **50 times stronger** on the exact same mistake.
 
-The loss function is the only thing your model actually optimizes. Not accuracy. Not F1 score. Not whatever metric you report to your manager. The optimizer takes the gradient of the loss function and adjusts weights to make that number smaller. If the loss function doesn't capture what you care about, the model will find the mathematically cheapest way to satisfy it, and that way is almost never what you wanted.
-
-Here is a concrete example. You have a binary classification task. Two classes, 50/50 split. You use MSE as your loss. The model predicts 0.5 for every single input. The average MSE is 0.25, which is the minimum possible without actually learning anything. The model has zero discriminative ability but it has technically minimized your loss function. Switch to cross-entropy and the same model is forced to push predictions toward 0 or 1, because -log(0.5) = 0.693 is a terrible loss, while -log(0.99) = 0.01 rewards confident correct predictions. The choice of loss function is the difference between a model that learns and a model that games the metric.
-
-It gets worse. In self-supervised learning, you don't even have labels. Contrastive loss defines the learning signal entirely: what counts as similar, what counts as different, and how hard the model should push them apart. Get contrastive loss wrong and your embeddings collapse to a single point -- every input maps to the same vector. Technically zero loss. Completely worthless.
+The loss function is the only thing your model actually optimizes. Not accuracy, not F1 score. The optimizer follows the loss gradient, so a mismatched loss stalls learning or optimizes the wrong objective. In self-supervised learning, where there are no class labels at all, contrastive loss defines the entire learning signal: get temperature or negatives wrong and every embedding collapses to a single point.
 
 ## The Concept
 
@@ -78,25 +74,12 @@ For multi-class classification with one-hot encoded targets.
 
 Only the true class contributes to the loss (because all other $y_i$ are zero). If there are 10 classes and the correct class gets probability 0.1 (random guessing), the loss is $-\log(0.1) = 2.3$. If the correct class gets probability 0.9, the loss is $-\log(0.9) = 0.105$. The model learns to concentrate probability mass on the right answer.
 
-### Why MSE Fails for Classification
+### Why Cross-Entropy Beats MSE on Classification
 
-```mermaid
-graph TD
-    subgraph "MSE on Classification"
-        P1["Predict 0.5 for class 1<br/>MSE = 0.25"]
-        P2["Predict 0.9 for class 1<br/>MSE = 0.01"]
-        P3["Predict 0.1 for class 1<br/>MSE = 0.81"]
-    end
-    subgraph "Cross-Entropy on Classification"
-        C1["Predict 0.5 for class 1<br/>CE = 0.693"]
-        C2["Predict 0.9 for class 1<br/>CE = 0.105"]
-        C3["Predict 0.1 for class 1<br/>CE = 2.303"]
-    end
-    P3 -->|"MSE gradient<br/>flattens near<br/>saturation"| Slow["Slow correction"]
-    C3 -->|"CE gradient<br/>explodes near<br/>wrong answer"| Fast["Fast correction"]
-```
+You already built MSE (Phase 2 Lesson 2), binary cross-entropy (Phase 2 Lesson 3), and softmax + categorical cross-entropy (Phase 1 Lessons 6 & 13). In a neural network, the key difference is the **gradient with respect to the pre-activation logit $z$**:
 
-MSE gradients flatten when predictions are near 0 or 1 (due to sigmoid saturation). Cross-entropy gradients compensate for this -- the $-\log$ cancels the sigmoid's flat regions, giving strong gradients exactly where they are needed most.
+- **MSE + Sigmoid:** $\frac{\partial L}{\partial z} = 2(p - y) \cdot p(1 - p)$. When $p \to 0$ or $p \to 1$, the $p(1-p)$ factor crushes the gradient even when the model is completely wrong.
+- **BCE + Sigmoid (and CCE + Softmax):** $\frac{\partial L}{\partial z} = p - y$. The $1/(p(1-p))$ from $-\log$ cancels the sigmoid derivative, so gradient magnitude is directly proportional to the error.
 
 ### Label Smoothing
 
@@ -173,25 +156,13 @@ flowchart TD
     Emb -->|"Large batch self-supervised"| NCE["Use InfoNCE"]
 ```
 
-### Loss Landscape
-
-```mermaid
-graph LR
-    subgraph "Loss Surface Shape"
-        MSE_S["MSE<br/>Smooth parabola<br/>Single minimum<br/>Easy to optimize"]
-        CE_S["Cross-Entropy<br/>Steep near wrong answers<br/>Flat near correct answers<br/>Strong gradients where needed"]
-        CL_S["Contrastive<br/>Many local minima<br/>Depends on batch composition<br/>Temperature controls sharpness"]
-    end
-    MSE_S -->|"Best for"| Reg2["Regression"]
-    CE_S -->|"Best for"| Cls2["Classification"]
-    CL_S -->|"Best for"| Emb2["Representation learning"]
-```
-
 ```figure
 cross-entropy-loss
 ```
 
 ## Build It
+
+The complete runnable script lives in `code/main.py`, with ports in `code/main.ts` (`npx tsx code/main.ts`) and `code/main.jl`. Steps 1–5 implement each loss and its gradient (note InfoNCE is shown as a forward-loss reference); Step 6 compares MSE vs BCE inside a network.
 
 ### Step 1: MSE and Its Gradient
 
@@ -227,10 +198,11 @@ def binary_cross_entropy(predictions, targets, eps=1e-15):
     return total / n
 
 def bce_gradient(predictions, targets, eps=1e-15):
+    n = len(predictions)
     grads = []
     for p, t in zip(predictions, targets):
         p_clipped = max(eps, min(1 - eps, p))
-        grads.append(-(t / p_clipped) + (1 - t) / (1 - p_clipped))
+        grads.append((-(t / p_clipped) + (1 - t) / (1 - p_clipped)) / n)
     return grads
 ```
 
@@ -300,96 +272,35 @@ def contrastive_loss(anchor, positive, negatives, temperature=0.07):
 
 ### Step 6: MSE vs Cross-Entropy on Classification
 
-Train the same network from lesson 04 (circle dataset) with both loss functions. Watch cross-entropy converge faster.
+Using the same 2-8-1 ReLU circle classifier from Lesson 04 (`LossComparisonNetwork` in `code/main.py`), the only difference between MSE and BCE is the output logit gradient `d_out`:
 
 ```python
-import random
+# Output logit gradient dL/dz2 (notice BCE avoids sigmoid saturation directly):
+if self.loss_type == "mse":
+    d_out = 2.0 * (self.out - target) * self.out * (1 - self.out)
+else:
+    d_out = self.out - target  # exact analytical cancellation of BCE + sigmoid
+```
 
-def sigmoid(x):
-    x = max(-500, min(500, x))
-    return 1.0 / (1.0 + math.exp(-x))
+Never compute `d_loss * d_sigmoid` separately for BCE: when `self.out` saturates to `0.0` or `1.0`, multiplying `1e15 * 0.0` kills the gradient instead of returning `-1.0` or `+1.0`.
 
-def make_circle_data(n=200, seed=42):
-    random.seed(seed)
-    data = []
-    for _ in range(n):
-        x = random.uniform(-2, 2)
-        y = random.uniform(-2, 2)
-        label = 1.0 if x * x + y * y < 1.5 else 0.0
-        data.append(([x, y], label))
-    return data
+### Expected Output
 
+Run `python3 code/main.py` to verify each loss and the MSE vs BCE comparison:
 
-class LossComparisonNetwork:
-    def __init__(self, loss_type="bce", hidden_size=8, lr=0.1):
-        random.seed(0)
-        self.loss_type = loss_type
-        self.lr = lr
-        self.hidden_size = hidden_size
+```text
+CE vs MSE on confident mistake (y=1, p=0.01):
+  CE = 4.6052 | MSE = 0.9801 (4.7x larger loss, 50x larger logit gradient)
 
-        self.w1 = [[random.gauss(0, 0.5) for _ in range(2)] for _ in range(hidden_size)]
-        self.b1 = [0.0] * hidden_size
-        self.w2 = [random.gauss(0, 0.5) for _ in range(hidden_size)]
-        self.b2 = 0.0
+Label Smoothing (5 classes, target=4, alpha=0.1):
+  Hard target loss: 0.4552 -> Smooth target loss: 0.6532
 
-    def forward(self, x):
-        self.x = x
-        self.z1 = []
-        self.h = []
-        for i in range(self.hidden_size):
-            z = self.w1[i][0] * x[0] + self.w1[i][1] * x[1] + self.b1[i]
-            self.z1.append(z)
-            self.h.append(max(0.0, z))
+InfoNCE Contrastive Loss (pos_sim=0.995, 7 negatives):
+  tau=0.07 -> loss=0.0042 | tau=0.50 -> loss=0.9391
 
-        self.z2 = sum(self.w2[i] * self.h[i] for i in range(self.hidden_size)) + self.b2
-        self.out = sigmoid(self.z2)
-        return self.out
-
-    def backward(self, target):
-        if self.loss_type == "mse":
-            d_loss = 2.0 * (self.out - target)
-        else:
-            eps = 1e-15
-            p = max(eps, min(1 - eps, self.out))
-            d_loss = -(target / p) + (1 - target) / (1 - p)
-
-        d_sigmoid = self.out * (1 - self.out)
-        d_out = d_loss * d_sigmoid
-
-        for i in range(self.hidden_size):
-            d_relu = 1.0 if self.z1[i] > 0 else 0.0
-            d_h = d_out * self.w2[i] * d_relu
-            self.w2[i] -= self.lr * d_out * self.h[i]
-            for j in range(2):
-                self.w1[i][j] -= self.lr * d_h * self.x[j]
-            self.b1[i] -= self.lr * d_h
-        self.b2 -= self.lr * d_out
-
-    def compute_loss(self, pred, target):
-        if self.loss_type == "mse":
-            return (pred - target) ** 2
-        else:
-            eps = 1e-15
-            p = max(eps, min(1 - eps, pred))
-            return -(target * math.log(p) + (1 - target) * math.log(1 - p))
-
-    def train(self, data, epochs=200):
-        losses = []
-        for epoch in range(epochs):
-            total_loss = 0.0
-            correct = 0
-            for x, y in data:
-                pred = self.forward(x)
-                self.backward(y)
-                total_loss += self.compute_loss(pred, y)
-                if (pred >= 0.5) == (y >= 0.5):
-                    correct += 1
-            avg_loss = total_loss / len(data)
-            accuracy = correct / len(data) * 100
-            losses.append((avg_loss, accuracy))
-            if epoch % 50 == 0 or epoch == epochs - 1:
-                print(f"    Epoch {epoch:3d}: loss={avg_loss:.4f}, accuracy={accuracy:.1f}%")
-        return losses
+Circle Classification (200 epochs, lr=0.1):
+  MSE: Epoch 0 acc=67.0% -> Epoch 199 acc=99.0% (loss 0.0086)
+  BCE: Epoch 0 acc=68.5% -> Epoch 199 acc=99.0% (loss 0.0219)
 ```
 
 ## Use It
@@ -420,8 +331,9 @@ For contrastive learning, most teams use custom implementations or libraries lik
 ## Ship It
 
 This lesson produces:
-- `outputs/prompt-loss-function-selector.md` -- a reusable prompt for choosing the right loss function
-- `outputs/prompt-loss-debugger.md` -- a diagnostic prompt for when your loss curve looks wrong
+- `outputs/prompt-loss-function-selector.md` - a reusable prompt for choosing the right loss function
+- `outputs/prompt-loss-debugger.md` - a diagnostic prompt for when your loss curve looks wrong
+- `code/main.py` (and ports `code/main.ts`, `code/main.jl`) - MSE, BCE, CCE, label smoothing, InfoNCE, and MSE-vs-BCE benchmark
 
 ## Exercises
 
