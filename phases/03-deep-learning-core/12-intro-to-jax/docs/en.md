@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python
-**Prerequisites:** Phase 03 Lessons 01-10, basic NumPy
+**Prerequisites:** Lesson 03.11 (Introduction to PyTorch), basic NumPy
 **Time:** ~90 minutes
 
 ## Learning Objectives
@@ -36,7 +36,7 @@ JAX is a functional framework. No classes, no mutable state, no `.backward()` me
 | `loss.backward()` | `jax.grad(loss_fn)(params, x, y)` |
 | Eager execution | JIT compilation via XLA |
 | `for x in batch:` manual loop | `jax.vmap(f)` auto-vectorization |
-| `DataParallel` / `FSDP` | `jax.pmap(f)` auto-parallelism |
+| `DataParallel` / `FSDP` | `jax.shard_map` / `jax.pmap` parallelism |
 | Mutable `model.parameters()` | Immutable pytree of arrays |
 
 This is not a style preference. It is a compiler constraint. JIT compilation requires pure functions -- same inputs always produce same outputs, no side effects. That restriction is what makes 100x speedups possible.
@@ -68,7 +68,7 @@ def f(x):
     return x ** 2
 
 df = jax.grad(f)
-df(3.0)
+df(3.0)  # 6.0
 ```
 
 `jax.grad` takes a function and returns a new function that computes the gradient. No `.backward()` call. No computation graph stored on tensors. The gradient is just another function you can call, compose, or JIT-compile.
@@ -77,7 +77,7 @@ This composes arbitrarily:
 
 ```python
 d2f = jax.grad(jax.grad(f))
-d2f(3.0)
+d2f(3.0)  # 2.0
 ```
 
 Second derivatives. Third derivatives. Jacobians. Hessians. All by composing `grad`. PyTorch can do this too (`torch.autograd.functional.hessian`), but it is bolted on. In JAX, it is the foundation.
@@ -91,8 +91,6 @@ The constraint: `grad` only works on pure functions. No print statements inside 
 def train_step(params, x, y):
     loss = loss_fn(params, x, y)
     return loss
-
-fast_step = jax.jit(train_step)
 ```
 
 On the first call, JAX traces the function -- it records which operations happen, without executing them. Then it hands that trace to XLA (Accelerated Linear Algebra), Google's compiler for TPUs and GPUs. XLA fuses operations, eliminates redundant memory copies, and generates optimized machine code.
@@ -117,7 +115,7 @@ You write a function that processes one example:
 
 ```python
 def predict(params, x):
-    return jnp.dot(params['w'], x) + params['b']
+    return jnp.dot(x, params['w']) + params['b']
 ```
 
 `vmap` lifts it to process a batch:
@@ -134,17 +132,15 @@ This is not syntactic sugar. `vmap` generates fused vectorized code that runs 10
 per_example_grads = jax.vmap(jax.grad(loss_fn), in_axes=(None, 0, 0))
 ```
 
-Per-example gradients. One line. This is nearly impossible in PyTorch without hacks.
+Per-example gradients in one line. PyTorch 2.0+ added `torch.func.vmap` and `torch.func.grad` to bring this style over, whereas in JAX composable transforms are the native foundation.
 
-### pmap: Data Parallelism Across Devices
+### Multi-Device Parallelism (`shard_map` and `pmap`)
 
 ```python
 parallel_step = jax.pmap(train_step, axis_name='devices')
 ```
 
-`pmap` replicates the function across all available devices (GPUs/TPUs) and splits the batch. Inside the function, `jax.lax.pmean` and `jax.lax.psum` synchronize gradients across devices.
-
-Google trains Gemini across thousands of TPU v5e chips using `pmap` (and its successor `shard_map`). The programming model: write the single-device version, wrap with `pmap`, done.
+`pmap` replicates a function across all available devices (GPUs/TPUs) and splits the batch, using `jax.lax.pmean` / `jax.lax.psum` to synchronize gradients. In modern JAX, explicit sharding with `jax.jit` and `jax.experimental.shard_map` has largely superseded `pmap` for large-scale training (such as Gemini across thousands of TPU chips), though you will still see `pmap` in many codebases.
 
 ### Pytrees: The Universal Data Structure
 
@@ -213,35 +209,28 @@ optimizer = optax.chain(
 
 | Factor | JAX | PyTorch |
 |--------|-----|---------|
-| TPU support | First-class (Google built both) | Community-maintained (torch_xla) |
-| GPU support | Good (CUDA via XLA) | Best-in-class (native CUDA) |
-| Debugging | Hard (tracing + compilation) | Easy (eager, line-by-line) |
-| Ecosystem | Research-focused (Flax, Equinox) | Massive (HuggingFace, torchvision, etc.) |
-| Hiring | Niche (Google/DeepMind/Anthropic) | Mainstream (everywhere) |
-| Large-scale training | Superior (XLA, pmap, mesh) | Good (FSDP, DeepSpeed) |
-| Prototyping speed | Slower (functional overhead) | Faster (mutate and go) |
-| Production inference | TensorFlow Serving, Vertex AI | TorchServe, Triton, ONNX |
-| Who uses it | DeepMind (Gemini), Anthropic (Claude) | Meta (Llama), OpenAI (GPT), Stability AI |
+| Hardware strength | First-class TPU, strong CUDA via XLA | Best-in-class native CUDA |
+| Debugging & prototyping | Harder (JIT tracing breaks `print()`) | Faster (eager, `pdb` / `print()`) |
+| Ecosystem & hiring | Research-focused (Flax, Optax); DeepMind, Anthropic | Mainstream (Hugging Face, timm); Meta, OpenAI |
+| Large-scale training | XLA compiler + sharding mesh | FSDP, DeepSpeed, `torch.compile` |
 
-The honest answer: use PyTorch unless you have a specific reason to use JAX. Those reasons are -- TPU access, need for per-example gradients, multi-device training at massive scale, or working at Google/DeepMind/Anthropic.
+The honest answer: use PyTorch unless you have a specific reason to use JAX—TPU access, heavy functional transforms (like per-example gradients), or multi-device TPU/XLA training at scale.
 
 ### Random Numbers in JAX
 
-JAX does not have a global random state. Every random operation requires an explicit PRNG key:
+JAX does not have a global random state. Every random operation requires an explicit PRNG key (older code uses `jax.random.PRNGKey(42)`):
 
 ```python
-key = jax.random.PRNGKey(42)
+key = jax.random.key(42)
 key1, key2 = jax.random.split(key)
 w = jax.random.normal(key1, shape=(784, 256))
 ```
 
 This is annoying at first. But it guarantees reproducibility across devices and compilations -- a property that PyTorch's `torch.manual_seed` cannot guarantee in multi-GPU settings.
 
-```figure
-batchnorm-effect
-```
-
 ## Build It
+
+The complete runnable script lives in [`code/jax_intro.py`](../code/jax_intro.py).
 
 ### Step 1: Setup and Data
 
@@ -314,6 +303,8 @@ Pure functions. Params in, prediction out. No `self`, no stored state. `loss_fn`
 ### Step 4: JIT-Compiled Training Step
 
 ```python
+optimizer = optax.adam(learning_rate=1e-3)
+
 @jax.jit
 def train_step(params, opt_state, x, y):
     loss, grads = jax.value_and_grad(loss_fn)(params, x, y)
@@ -333,13 +324,11 @@ def accuracy(params, x, y):
 ### Step 5: Training Loop
 
 ```python
-optimizer = optax.adam(learning_rate=1e-3)
-
 X_train, y_train, X_test, y_test = get_mnist_data()
 X_train, X_test = jnp.array(X_train), jnp.array(X_test)
 y_train, y_test = jnp.array(y_train), jnp.array(y_test)
 
-key = random.PRNGKey(0)
+key = random.key(0)
 params = init_params(key)
 opt_state = optimizer.init(params)
 
@@ -367,7 +356,15 @@ for epoch in range(n_epochs):
           f"Train Acc: {train_acc:.4f} | Test Acc: {test_acc:.4f}")
 ```
 
-10 epochs. ~97% test accuracy. The first epoch is slow (JIT compilation). Epochs 2-10 are fast.
+### What You Should See
+
+Running `python3 code/jax_intro.py` compiles `train_step` on the first call, then runs epochs 2–10 in pure XLA:
+
+```text
+Epoch  1 | Loss: 0.2584 | Train Acc: 0.9612 | Test Acc: 0.9578
+Epoch  5 | Loss: 0.0471 | Train Acc: 0.9896 | Test Acc: 0.9765
+Epoch 10 | Loss: 0.0178 | Train Acc: 0.9964 | Test Acc: 0.9791
+```
 
 Notice what is missing: no `.zero_grad()`, no `.backward()`, no `.step()`. The entire update is one composed function call. Gradients are computed, transformed by Adam, and applied to parameters -- all inside `train_step`.
 
@@ -391,7 +388,7 @@ class MLP(nn.Module):
         return x
 
 model = MLP()
-params = model.init(jax.random.PRNGKey(0), jnp.ones((1, 784)))
+params = model.init(jax.random.key(0), jnp.ones((1, 784)))
 logits = model.apply(params, x_batch)
 ```
 
@@ -406,7 +403,7 @@ import equinox as eqx
 
 model = eqx.nn.MLP(
     in_size=784, out_size=10, width_size=256, depth=2,
-    activation=jax.nn.relu, key=jax.random.PRNGKey(0)
+    activation=jax.nn.relu, key=jax.random.key(0)
 )
 logits = model(x)
 ```
@@ -431,46 +428,19 @@ optimizer = optax.chain(
 
 Gradient clipping, learning rate warmup, weight decay -- all composed as a chain of transforms. Each transform sees the gradients, modifies them, and passes them to the next. No monolithic optimizer class.
 
+### Practical Notes (Install, Gotchas, Checkpointing)
+
+Install with `pip install jax optax flax` (or `jax[cuda12]` on NVIDIA GPUs). Keep three JAX-specific gotchas in mind:
+- **Warm up before benchmarking**: the first `@jax.jit` call pays XLA compilation time.
+- **Debugging inside JIT**: use `jax.debug.print()` instead of `print()`, and replace Python loops over traced arrays with `jax.lax.scan`.
+- **GPU memory**: JAX pre-allocates 75% of VRAM by default (`XLA_PYTHON_CLIENT_PREALLOCATE=false` disables it). For checkpointing pytrees, use Orbax (`orbax.checkpoint.PyTreeCheckpointer`).
+
 ## Ship It
 
-**Installation:**
-
-```bash
-pip install jax jaxlib optax flax
-```
-
-For GPU support:
-
-```bash
-pip install jax[cuda12]
-```
-
-For TPU (Google Cloud):
-
-```bash
-pip install jax[tpu] -f https://storage.googleapis.com/jax-releases/libtpu_releases.html
-```
-
-**Performance gotchas:**
-
-- First JIT call is slow (compilation). Warm up before benchmarking.
-- Avoid Python loops over JAX arrays inside JIT. Use `jax.lax.scan` or `jax.lax.fori_loop`.
-- `jax.debug.print()` works inside JIT. Regular `print()` does not.
-- Profile with `jax.profiler` or TensorBoard. XLA compilation can hide bottlenecks.
-- JAX pre-allocates 75% of GPU memory by default. Set `XLA_PYTHON_CLIENT_PREALLOCATE=false` to disable.
-
-**Checkpointing:**
-
-```python
-import orbax.checkpoint as ocp
-checkpointer = ocp.PyTreeCheckpointer()
-checkpointer.save('/tmp/model', params)
-restored = checkpointer.restore('/tmp/model')
-```
-
-**This lesson produces:**
+This lesson produces:
 - `outputs/prompt-jax-optimizer.md` -- a prompt for choosing the right JAX optimizer configuration
 - `outputs/skill-jax-patterns.md` -- a skill covering functional patterns in JAX
+- [`code/jax_intro.py`](../code/jax_intro.py) -- runnable JAX + Optax MNIST script
 
 ## Exercises
 
