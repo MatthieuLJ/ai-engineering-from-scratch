@@ -3,8 +3,8 @@
 > Backpropagation is the algorithm that makes learning possible. Without it, neural networks are just expensive random number generators.
 
 **Type:** Build
-**Languages:** Python, Julia, Rust
-**Prerequisites:** Lesson 03.02 (Multi-Layer Networks)
+**Languages:** Python, TypeScript, Julia, Rust
+**Prerequisites:** Phase 1 Lesson 5 (Chain Rule & Autodiff), Lesson 03.02 (Multi-Layer Networks)
 **Time:** ~120 minutes
 
 ## Learning Objectives
@@ -26,9 +26,7 @@ Backpropagation solves this. One forward pass, one backward pass, all gradients 
 
 ### The Chain Rule, Applied to Networks
 
-You saw the chain rule in Phase 01, Lesson 05. Quick recap: if $y = f(g(x))$, then $\frac{dy}{dx} = f'(g(x)) \cdot g'(x)$. You multiply derivatives along the chain.
-
-In a neural network, the "chain" is the sequence of operations from input to loss. Each layer applies weights, adds biases, passes through an activation. The loss function compares the final output to the target. Backpropagation traces this chain backward, computing how each operation contributed to the error.
+In Phase 1 Lesson 5 you built a scalar `Value` autograd engine using the chain rule ($\frac{dy}{dx} = f'(g(x)) \cdot g'(x)$). Here we connect that graph directly to the multi-layer matrices from Lesson 02, derive the layer-level backward equations, and see why deep sigmoid networks suffer from vanishing gradients.
 
 ### Computational Graphs
 
@@ -49,56 +47,21 @@ Forward pass: values flow left to right. $x$ and $w$ produce $z_1 = w x$. Add $b
 
 Backward pass: gradients flow right to left. Start with $\partial L/\partial a$ (how loss changes with the activation). Multiply by $\partial a/\partial z_2$ (sigmoid derivative). That gives $\partial L/\partial z_2$. Split into $\partial L/\partial b$ (which equals $\partial L/\partial z_2$, since $z_2 = z_1 + b$) and $\partial L/\partial z_1$. Then $\partial L/\partial w = \partial L/\partial z_1 \cdot x$ and $\partial L/\partial x = \partial L/\partial z_1 \cdot w$.
 
-Every node in the graph has one job during the backward pass: take the gradient coming from above, multiply by its local derivative, and pass it down.
-
-### Forward vs Backward
-
-```mermaid
-graph TB
-    subgraph Forward["Forward Pass"]
-        direction LR
-        f1["Input x"] --> f2["z = Wx + b"]
-        f2 --> f3["a = sigmoid(z)"]
-        f3 --> f4["Loss = (a - y)^2"]
-    end
-    subgraph Backward["Backward Pass"]
-        direction RL
-        b4["dL/dL = 1"] --> b3["dL/da = 2(a-y)"]
-        b3 --> b2["dL/dz = dL/da * a(1-a)"]
-        b2 --> b1["dL/dW = dL/dz * x\ndL/db = dL/dz"]
-    end
-    Forward --> Backward
-```
-
-The forward pass stores every intermediate value: z, a, the inputs to each layer. The backward pass needs these stored values to compute gradients. This is the memory-computation tradeoff at the heart of backprop. You trade memory (storing activations) for speed (one pass instead of millions).
-
-### Gradient Flow Through a Network
-
-For a 3-layer network, gradients chain through every layer:
-
-```mermaid
-graph RL
-    L["Loss"] -- "dL/da3" --> L3["Layer 3\na3 = sigmoid(z3)"]
-    L3 -- "dL/dz3 = dL/da3 * sigmoid'(z3)" --> L2["Layer 2\na2 = sigmoid(z2)"]
-    L2 -- "dL/dz2 = dL/da2 * sigmoid'(z2)" --> L1["Layer 1\na1 = sigmoid(z1)"]
-    L1 -- "dL/dz1 = dL/da1 * sigmoid'(z1)" --> I["Input"]
-```
-
-At each layer, the gradient gets multiplied by the sigmoid derivative. The sigmoid derivative is $a(1 - a)$, which maxes out at 0.25 (when $a = 0.5$). Three layers deep, the gradient has been multiplied by at most $0.25^3 = 0.0156$. Ten layers deep: $0.25^{10} = 0.000001$.
+Every node in the graph has one job during the backward pass: take the gradient coming from above, multiply by its local derivative, and pass it down. The forward pass stores every intermediate value ($z$ and $a$) so the backward pass can reuse them — trading memory for speed.
 
 ### Vanishing Gradients
 
-This is the vanishing gradient problem. Sigmoid squashes its output between 0 and 1. Its derivative is always less than 0.25. Stack enough sigmoid layers and gradients shrink to nothing. Early layers barely learn because they receive near-zero gradients.
+At each sigmoid layer, the backward gradient is multiplied by $\sigma'(z) = a(1 - a)$, whose maximum value is `0.25` (at $a = 0.5$). Stack enough sigmoid layers and gradients shrink exponentially:
 
-```
-sigmoid(z):     Output range [0, 1]
+```text
+sigmoid(z):     Output range (0, 1)
 sigmoid'(z):    Max value 0.25 (at z = 0)
 
-After 5 layers:   gradient * 0.25^5 = 0.001x original
+After 5 layers:   gradient * 0.25^5  = 0.00098x original
 After 10 layers:  gradient * 0.25^10 = 0.000001x original
 ```
 
-This is why deep sigmoid networks are nearly impossible to train. The fix -- ReLU and its variants -- is the subject of Lesson 04. For now, understand that backprop works perfectly. The problem is what it's working through.
+Early layers barely learn because they receive near-zero gradients. The fix — ReLU and modern activations — is Lesson 04. Backprop itself works; the problem is the saturating activation it multiplies through.
 
 ### Deriving Gradients for a 2-Layer Network
 
@@ -116,24 +79,25 @@ L &= (a_2 - y)^2
 \end{aligned}
 ```
 
-Backward pass (applying chain rule step by step):
+Backward pass in matrix form (note the transposes matching the `(out, in)` weight shapes from Lesson 02):
 
 ```math
 \begin{aligned}
 \frac{\partial L}{\partial a_2} &= 2(a_2 - y) \\
-\frac{\partial a_2}{\partial z_2} &= a_2 (1 - a_2) \\
-\frac{\partial L}{\partial z_2} &= \frac{\partial L}{\partial a_2} \cdot \frac{\partial a_2}{\partial z_2} = 2(a_2 - y) \cdot a_2 (1 - a_2) \\[6pt]
-\frac{\partial L}{\partial W_2} &= \frac{\partial L}{\partial z_2} \cdot a_1 \\
-\frac{\partial L}{\partial b_2} &= \frac{\partial L}{\partial z_2} \\[6pt]
-\frac{\partial L}{\partial a_1} &= \frac{\partial L}{\partial z_2} \cdot W_2 \\
-\frac{\partial a_1}{\partial z_1} &= a_1 (1 - a_1) \\
-\frac{\partial L}{\partial z_1} &= \frac{\partial L}{\partial a_1} \cdot \frac{\partial a_1}{\partial z_1} \\[6pt]
-\frac{\partial L}{\partial W_1} &= \frac{\partial L}{\partial z_1} \cdot x \\
-\frac{\partial L}{\partial b_1} &= \frac{\partial L}{\partial z_1}
+\frac{\partial L}{\partial z_2} &= \frac{\partial L}{\partial a_2} \odot a_2 (1 - a_2) \\[6pt]
+\frac{\partial L}{\partial W_2} &= \frac{\partial L}{\partial z_2} \, a_1^\top, \qquad
+\frac{\partial L}{\partial b_2} = \frac{\partial L}{\partial z_2} \\[6pt]
+\frac{\partial L}{\partial a_1} &= W_2^\top \frac{\partial L}{\partial z_2} \\
+\frac{\partial L}{\partial z_1} &= \frac{\partial L}{\partial a_1} \odot a_1 (1 - a_1) \\[6pt]
+\frac{\partial L}{\partial W_1} &= \frac{\partial L}{\partial z_1} \, x^\top, \qquad
+\frac{\partial L}{\partial b_1} = \frac{\partial L}{\partial z_1}
 \end{aligned}
 ```
 
-Every gradient is a product of local derivatives traced back from the loss. That's all backpropagation is.
+Trace a single neuron with $x = 2.0, w = 0.5, b = 0.0, y = 1.0$:
+- **Forward:** $z = 0.5(2.0) + 0 = 1.0 \implies a = \sigma(1.0) = 0.731 \implies L = (0.731 - 1.0)^2 = 0.072$.
+- **Backward:** $\frac{\partial L}{\partial a} = 2(0.731 - 1.0) = -0.538$, $\sigma'(1.0) = 0.731(0.269) = 0.197 \implies \frac{\partial L}{\partial z} = -0.106$.
+- **Parameter gradients:** $\frac{\partial L}{\partial w} = -0.106 \cdot 2.0 = -0.212$, $\frac{\partial L}{\partial b} = -0.106$. Negative gradients tell SGD to *increase* $w$ and $b$, pushing $a$ closer to `1.0`.
 
 ```figure
 backprop-vanishing
@@ -141,261 +105,79 @@ backprop-vanishing
 
 ## Build It
 
-### Step 1: The Value Node
+The complete runnable autograd engine and demos live in `code/main.py`, with ports in `code/main.ts` (`npx tsx code/main.ts`), `code/main.jl`, and `code/main.rs`. Since you built `+`, `*`, and topological-sort `backward()` on `Value` in Phase 1 Lesson 5, we focus on the sigmoid node, network wrapper, and training loops.
 
-Every number in our computation becomes a Value. It stores its data, its gradient, and how it was created (so it knows how to compute gradients backward).
+### Step 1: Sigmoid Node and Topological Backward Pass
 
-```python
-class Value:
-    def __init__(self, data, children=(), op=''):
-        self.data = data
-        self.grad = 0.0
-        self._backward = lambda: None
-        self._children = set(children)
-        self._op = op
-
-    def __repr__(self):
-        return f"Value(data={self.data:.4f}, grad={self.grad:.4f})"
-```
-
-No gradient yet (0.0). No backward function yet (no-op). The `_children` track which Values produced this one, so we can topologically sort the graph later.
-
-### Step 2: Operations with Backward Functions
-
-Each operation creates a new Value and defines how gradients flow backward through it.
-
-```python
-def __add__(self, other):
-    other = other if isinstance(other, Value) else Value(other)
-    out = Value(self.data + other.data, (self, other), '+')
-
-    def _backward():
-        self.grad += out.grad
-        other.grad += out.grad
-
-    out._backward = _backward
-    return out
-
-def __mul__(self, other):
-    other = other if isinstance(other, Value) else Value(other)
-    out = Value(self.data * other.data, (self, other), '*')
-
-    def _backward():
-        self.grad += other.data * out.grad
-        other.grad += self.data * out.grad
-
-    out._backward = _backward
-    return out
-```
-
-For addition: $\partial(a+b)/\partial a = 1$, $\partial(a+b)/\partial b = 1$. So both inputs get the output's gradient directly.
-
-For multiplication: $\partial(ab)/\partial a = b$, $\partial(ab)/\partial b = a$. Each input gets the other's value times the output gradient.
-
-The `+=` is critical. A Value might be used in multiple operations. Its gradient is the sum of gradients from all paths.
-
-### Step 3: Sigmoid and Loss
+Each `Value` stores `data`, `grad`, `_children`, and `_backward`. Using `+=` accumulates gradients when a value feeds multiple branches:
 
 ```python
 import math
 
-def sigmoid(self):
-    x = self.data
-    x = max(-500, min(500, x))
-    s = 1.0 / (1.0 + math.exp(-x))
-    out = Value(s, (self,), 'sigmoid')
+class Value:
+    # __add__ and __mul__ follow Phase 1 Lesson 5 (see code/main.py)
+    def sigmoid(self):
+        s = 1.0 / (1.0 + math.exp(-max(-500, min(500, self.data))))
+        out = Value(s, (self,), "sigmoid")
+        def _backward():
+            self.grad += (s * (1 - s)) * out.grad
+        out._backward = _backward
+        return out
 
-    def _backward():
-        self.grad += (s * (1 - s)) * out.grad
-
-    out._backward = _backward
-    return out
+    def backward(self):
+        # Topological sort ensures each node's gradient is fully accumulated
+        # from all downstream paths before propagating to its children.
+        topo, visited = [], set()
+        def build_topo(v):
+            if v not in visited:
+                visited.add(v)
+                for child in v._children:
+                    build_topo(child)
+                topo.append(v)
+        build_topo(self)
+        self.grad = 1.0
+        for v in reversed(topo):
+            v._backward()
 ```
 
-Sigmoid derivative: $\text{sigmoid}(x) \cdot (1 - \text{sigmoid}(x))$. We computed $\text{sigmoid}(x) = s$ during the forward pass. Reuse it. No extra work.
+### Step 2: `Neuron`, `Layer`, and `Network`
+
+`Network([2, 4, 1])` composes `Layer` objects whose `Neuron` weights are `Value` nodes (see `code/main.py` for the full classes; Lesson 08 covers optimal Xavier/He initialization scales). Calling `net.zero_grad()` resets every parameter's `.grad` to `0.0` before each `loss.backward()` so gradients do not accumulate across steps.
+
+### Step 3: Train on XOR and Circle Classification
+
+In Lesson 02, the 2-8-1 circle network ran with random weights and scored `17.5%`. With backpropagation and online SGD (updating after each shuffled sample to break symmetry faster), both XOR and the curved circle boundary converge cleanly:
 
 ```python
-def mse_loss(predicted, target):
-    diff = predicted + Value(-target)
-    return diff * diff
-```
-
-MSE for a single output: $(\text{predicted} - \text{target})^2$. We express subtraction as addition with a negated Value.
-
-### Step 4: Backward Pass
-
-Topological sort ensures we process nodes in the right order -- a node's gradient is fully accumulated before we propagate through it.
-
-```python
-def backward(self):
-    topo = []
-    visited = set()
-
-    def build_topo(v):
-        if v not in visited:
-            visited.add(v)
-            for child in v._children:
-                build_topo(child)
-            topo.append(v)
-
-    build_topo(self)
-    self.grad = 1.0
-    for v in reversed(topo):
-        v._backward()
-```
-
-Start at the loss (gradient = 1.0, since $dL/dL = 1$). Walk backward through the sorted graph. Each node's `_backward` pushes gradients to its children.
-
-### Step 5: Layer and Network
-
-```python
-import random
-
-class Neuron:
-    def __init__(self, n_inputs):
-        scale = (2.0 / n_inputs) ** 0.5
-        self.weights = [Value(random.uniform(-scale, scale)) for _ in range(n_inputs)]
-        self.bias = Value(0.0)
-
-    def __call__(self, x):
-        act = sum((wi * xi for wi, xi in zip(self.weights, x)), self.bias)
-        return act.sigmoid()
-
-    def parameters(self):
-        return self.weights + [self.bias]
-
-
-class Layer:
-    def __init__(self, n_inputs, n_outputs):
-        self.neurons = [Neuron(n_inputs) for _ in range(n_outputs)]
-
-    def __call__(self, x):
-        out = [n(x) for n in self.neurons]
-        return out[0] if len(out) == 1 else out
-
-    def parameters(self):
-        params = []
-        for n in self.neurons:
-            params.extend(n.parameters())
-        return params
-
-
-class Network:
-    def __init__(self, sizes):
-        self.layers = []
-        for i in range(len(sizes) - 1):
-            self.layers.append(Layer(sizes[i], sizes[i + 1]))
-
-    def __call__(self, x):
-        for layer in self.layers:
-            x = layer(x)
-            if not isinstance(x, list):
-                x = [x]
-        return x[0] if len(x) == 1 else x
-
-    def parameters(self):
-        params = []
-        for layer in self.layers:
-            params.extend(layer.parameters())
-        return params
-
-    def zero_grad(self):
-        for p in self.parameters():
-            p.grad = 0.0
-```
-
-A Neuron takes inputs, computes weighted sum + bias, and applies sigmoid. Weight initialization scales by $\sqrt{2/n_{\text{inputs}}}$ to prevent sigmoid saturation in deeper networks. A Layer is a list of Neurons. A Network is a list of Layers. The `parameters()` method collects all learnable Values so we can update them.
-
-### Step 6: Train on XOR
-
-```python
-random.seed(42)
-net = Network([2, 4, 1])
-
-xor_data = [
-    ([0.0, 0.0], 0.0),
-    ([0.0, 1.0], 1.0),
-    ([1.0, 0.0], 1.0),
-    ([1.0, 1.0], 0.0),
-]
-
-learning_rate = 1.0
-
-for epoch in range(1000):
-    total_loss = Value(0.0)
-    for inputs, target in xor_data:
-        x = [Value(i) for i in inputs]
-        pred = net(x)
-        loss = mse_loss(pred, target)
-        total_loss = total_loss + loss
-
-    net.zero_grad()
-    total_loss.backward()
-
-    for p in net.parameters():
-        p.data -= learning_rate * p.grad
-
-    if epoch % 100 == 0:
-        print(f"Epoch {epoch:4d} | Loss: {total_loss.data:.6f}")
-
-print("\nXOR Results:")
-for inputs, target in xor_data:
-    x = [Value(i) for i in inputs]
-    pred = net(x)
-    print(f"  {inputs} -> {pred.data:.4f} (expected {target})")
-```
-
-Watch the loss decrease. From random predictions to correct XOR outputs, driven entirely by backpropagation computing gradients and nudging weights in the right direction.
-
-### Step 7: Circle Classification
-
-In Lesson 02, you hand-tuned weights for circle classification. Now let the network learn them.
-
-```python
-random.seed(7)
-
-def generate_circle_data(n=100):
-    data = []
-    for _ in range(n):
-        x1 = random.uniform(-1.5, 1.5)
-        x2 = random.uniform(-1.5, 1.5)
-        label = 1.0 if x1 * x1 + x2 * x2 < 1.0 else 0.0
-        data.append(([x1, x2], label))
-    return data
-
-circle_data = generate_circle_data(80)
-
-circle_net = Network([2, 8, 1])
-learning_rate = 0.5
-
 for epoch in range(2000):
     random.shuffle(circle_data)
-    total_loss_val = 0.0
     for inputs, target in circle_data:
-        x = [Value(i) for i in inputs]
-        pred = circle_net(x)
-        loss = mse_loss(pred, target)
+        pred = circle_net([Value(i) for i in inputs])
+        loss = (pred + Value(-target)) * (pred + Value(-target))
         circle_net.zero_grad()
         loss.backward()
         for p in circle_net.parameters():
             p.data -= learning_rate * p.grad
-        total_loss_val += loss.data
-
-    if epoch % 200 == 0:
-        correct = 0
-        for inputs, target in circle_data:
-            x = [Value(i) for i in inputs]
-            pred = circle_net(x)
-            predicted_class = 1.0 if pred.data > 0.5 else 0.0
-            if predicted_class == target:
-                correct += 1
-        accuracy = correct / len(circle_data) * 100
-        print(f"Epoch {epoch:4d} | Loss: {total_loss_val:.4f} | Accuracy: {accuracy:.1f}%")
 ```
 
-We use online SGD here -- update weights after each sample instead of accumulating the full batch. This breaks symmetry faster and avoids sigmoid saturation on the full loss landscape. Shuffling the data each epoch prevents the network from memorizing the order.
+### Expected Output
 
-No hand-tuning. The network discovers the circular decision boundary on its own. That's the power of backpropagation: you define the architecture, the loss function, and the data. The algorithm figures out the weights.
+Run `python3 code/main.py` to watch both tasks converge:
+
+```text
+XOR (Network [2, 4, 1], lr=1.0)
+  Epoch    0 | Loss: 1.067385
+  Epoch  400 | Loss: 0.015281
+  Epoch  900 | Loss: 0.003385
+  [0,0]->0.025 | [0,1]->0.968 | [1,0]->0.980 | [1,1]->0.029
+
+Circle Classification (Network [2, 8, 1], 80 points, online SGD lr=0.5)
+  Epoch    0 | Loss: 17.1256 | Accuracy:  70.0%
+  Epoch  200 | Loss:  0.3585 | Accuracy: 100.0%
+  Epoch 1200 | Loss:  0.0236 | Accuracy: 100.0%
+```
+
+No hand-tuning. The network discovers the circular decision boundary on its own. That is the power of backpropagation: you define the architecture, the loss function, and the data, and the chain rule computes every weight update.
 
 ## Use It
 
@@ -431,14 +213,15 @@ with torch.no_grad():
         print(f"  {X[i].tolist()} -> {pred.item():.4f} (expected {y[i].item()})")
 ```
 
-`loss.backward()` is your `total_loss.backward()`. `optimizer.step()` is your manual `p.data -= lr * p.grad`. `optimizer.zero_grad()` is your `net.zero_grad()`. Same algorithm, industrial-strength implementation. PyTorch handles GPU acceleration, mixed precision, gradient checkpointing, and hundreds of layer types. But the backward pass is the same chain rule applied to the same computational graph.
+`loss.backward()` is your `total_loss.backward()` (from the XOR loop in `code/main.py`). `optimizer.step()` is your manual `p.data -= lr * p.grad`. `optimizer.zero_grad()` is your `net.zero_grad()`. Same algorithm, industrial-strength implementation. PyTorch handles GPU acceleration, mixed precision, gradient checkpointing, and hundreds of layer types. But the backward pass is the same chain rule applied to the same computational graph.
 
 Training runs the forward pass, then the backward pass, then updates weights. Inference runs only the forward pass. No gradients, no updates. This distinction matters because inference is what happens in production. When you call an API like Claude or GPT, you're running inference -- your prompt flows forward through the network, and tokens come out the other end. No weights change. Understanding backprop matters because it shaped every weight in that network.
 
 ## Ship It
 
 This lesson produces:
-- `outputs/prompt-gradient-debugger.md` -- a reusable prompt for diagnosing gradient problems (vanishing, exploding, NaN) in any neural network
+- `outputs/prompt-gradient-debugger.md` - a reusable prompt for diagnosing gradient problems (vanishing, exploding, NaN) in any neural network
+- `code/main.py` (and ports `code/main.ts`, `code/main.jl`, `code/main.rs`) - scalar autograd engine, XOR, and circle classification from scratch
 
 ## Exercises
 
@@ -446,7 +229,7 @@ This lesson produces:
 
 2. Add a `relu` method to Value (output $\max(0, x)$, derivative is 1 if $x \gt 0$, else 0). Replace sigmoid with relu in the hidden layers and train on XOR again. Compare convergence speed. You should see faster training -- this previews Lesson 04.
 
-3. Implement a `__pow__` method on Value for integer powers. Use it to replace `mse_loss` with a proper `(predicted - target) ** 2` expression. Verify gradients match the original implementation.
+3. Implement a `__pow__` method on Value for integer powers. Use it to replace `mse_loss` (in `code/main.py`) with a proper `(predicted - target) ** 2` expression. Verify gradients match the original implementation.
 
 4. Add gradient clipping to the training loop: after calling `backward()`, clip all gradients to [-1, 1]. Train a deeper network (4+ layers with sigmoid) and compare loss curves with and without clipping. This is your first defense against exploding gradients.
 
