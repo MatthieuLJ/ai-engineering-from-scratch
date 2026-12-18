@@ -3,7 +3,7 @@
 > One neuron draws a line. Stack them, and you can draw anything.
 
 **Type:** Build
-**Languages:** Python, TypeScript
+**Languages:** Python, TypeScript, Julia
 **Prerequisites:** Phase 01 (Math Foundations), Lesson 03.01 (The Perceptron)
 **Time:** ~90 minutes
 
@@ -16,13 +16,9 @@
 
 ## The Problem
 
-A single neuron is a line drawer. That's it. One straight line through your data. Every real problem in AI -- image recognition, language understanding, playing Go -- requires curves. Stacking neurons into layers is how you get curves.
+A single perceptron from Lesson 01 can only draw one straight line. In Phase 1 Lesson 2 you implemented one dense layer as `W @ x + b`; here we stack multiple layers into a `Network` class so the first layer carves the input space into new features and later layers combine them into curved decision boundaries.
 
-In 1969, Minsky and Papert proved this limitation was fatal: a single-layer network cannot learn XOR. Not "struggles to learn" -- mathematically cannot. The XOR truth table places [0,1] and [1,0] on one side, [0,0] and [1,1] on the other. No single line separates them.
-
-This killed neural network funding for over a decade. The fix was obvious in hindsight: stop using one layer. Stack neurons into layers. Let the first layer carve the input space into new features, and let the second layer combine those features into decisions no single line could make.
-
-That stack is the multi-layer network. It is the foundation of every deep learning model in production today. The forward pass -- data flowing from input through hidden layers to output -- is the first thing you need to build before anything else works.
+The forward pass — data flowing from input through hidden layers to output — is the first thing you need to build and shape-check before backpropagation can train it.
 
 ## The Concept
 
@@ -87,11 +83,11 @@ The forward pass pushes input data through the network, layer by layer, until it
 
 ```mermaid
 graph TD
-    X["Input: [x1, x2]"] --> WH["Multiply by Weight Matrix W1 (2x3)"]
+    X["Input: [x1, x2]"] --> WH["Multiply by Weight Matrix W1 (3x2)"]
     WH --> BH["Add Bias Vector b1 (3,)"]
     BH --> AH["Apply sigmoid to each element"]
     AH --> H["Hidden Output: [h1, h2, h3]"]
-    H --> WO["Multiply by Weight Matrix W2 (3x1)"]
+    H --> WO["Multiply by Weight Matrix W2 (1x3)"]
     WO --> BO["Add Bias Vector b2 (1,)"]
     BO --> AO["Apply sigmoid"]
     AO --> Y["Output: y"]
@@ -130,31 +126,13 @@ This does not mean one hidden layer is always best. It means the architecture is
 
 The intuition: each neuron in the hidden layer learns one "bump" or feature. Enough bumps placed in the right locations can approximate any smooth curve. More neurons, more bumps, better approximation.
 
-```mermaid
-graph LR
-    subgraph FewNeurons["4 Hidden Neurons"]
-        A["Rough approximation"]
-    end
-    subgraph MoreNeurons["16 Hidden Neurons"]
-        B["Close approximation"]
-    end
-    subgraph ManyNeurons["64 Hidden Neurons"]
-        C["Near-perfect fit"]
-    end
-    FewNeurons --> MoreNeurons --> ManyNeurons
-```
-
-### Composability
-
-Neural networks are composable. You can stack them, chain them, run them in parallel. A Whisper model uses an encoder network to process audio and a separate decoder network to generate text. Modern LLMs are decoder-only. BERT is encoder-only. T5 is encoder-decoder. The architecture choice defines what the model can do.
-
 ```figure
 mlp-forward
 ```
 
 ## Build It
 
-Pure Python. No numpy. Every matrix operation written from scratch.
+Pure Python (no NumPy). The full runnable script lives in `code/main.py`, with ports in `code/main.ts` (`npx tsx code/main.ts`) and `code/main.jl`.
 
 ### Step 1: Sigmoid Activation
 
@@ -256,7 +234,10 @@ for inputs, expected in xor_data:
     print(f"  {inputs} -> {result[0]:.6f} (rounded: {predicted}, expected: {expected})")
 ```
 
-The large weights (20, -20) make sigmoid act like a step function. The first hidden neuron approximates OR. The second approximates NAND. The output neuron combines them into AND, which is XOR.
+The large weights (`20`, `-20`) make sigmoid act like a smooth step function. Trace `x = [1, 0]` through the two layers:
+- Hidden pre-activation: $z_1 = [20(1)+20(0)-10,\; -20(1)-20(0)+30] = [10, 10]$.
+- Hidden output: $h = [\sigma(10), \sigma(10)] = [0.999955, 0.999955]$ (both OR and NAND fire).
+- Output pre-activation: $z_2 = 20(0.999955) + 20(0.999955) - 30 \approx 9.998 \implies \hat{y} = \sigma(9.998) = 0.999955 \approx 1$.
 
 ### Step 5: Circle Classification
 
@@ -264,7 +245,6 @@ A harder problem: classify 2D points as inside or outside a circle of radius 0.5
 
 ```python
 import random
-import math
 
 random.seed(42)
 
@@ -294,7 +274,18 @@ for inputs, expected in data:
 print(f"Accuracy with random weights: {correct}/{len(data)} ({100*correct/len(data):.1f}%)")
 ```
 
-Random weights give poor accuracy -- often worse than guessing the majority class. After training (Lesson 03), this same architecture with 8 hidden neurons will draw a curved boundary that separates inside from outside.
+Run `python3 code/main.py` to see both demos:
+
+```text
+DEMO 1: XOR (2-2-1, 9 parameters)
+  [0, 0] -> 0.000045 (0) OK | [0, 1] -> 0.999955 (1) OK
+  [1, 0] -> 0.999955 (1) OK | [1, 1] -> 0.000045 (0) OK
+
+DEMO 2: Circle classification (2-8-1, 33 parameters, random weights)
+  Accuracy with random weights: 35/200 (17.5%)
+```
+
+Random weights give poor accuracy (17.5%) because the network has not learned yet. After training in Lesson 03, this same 2-8-1 architecture learns a curved boundary that separates inside from outside.
 
 ## Use It
 
@@ -322,11 +313,9 @@ The difference is speed and scale. PyTorch runs on GPUs, handles batches of mill
 
 ## Ship It
 
-This lesson produces a reusable prompt for designing network architectures:
-
-- `outputs/prompt-network-architect.md`
-
-Use it when you need to decide how many layers, how many neurons per layer, and which activation functions to use for a given problem.
+This lesson produces:
+- `outputs/prompt-network-architect.md` - a reusable prompt for designing network architectures (layers, widths, and activations)
+- `code/main.py` (and ports `code/main.ts`, `code/main.jl`) - `Layer` and `Network` forward pass from scratch
 
 ## Exercises
 
