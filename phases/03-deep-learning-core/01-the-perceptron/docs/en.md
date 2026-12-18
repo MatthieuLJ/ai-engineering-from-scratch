@@ -3,7 +3,7 @@
 > The perceptron is the atom of neural networks. Split it open and you find weights, a bias, and a decision.
 
 **Type:** Build
-**Languages:** Python, Julia, Rust
+**Languages:** Python, TypeScript, Julia, Rust
 **Prerequisites:** Phase 1 (Linear Algebra Intuition)
 **Time:** ~60 minutes
 
@@ -12,7 +12,7 @@
 - Implement a perceptron from scratch in Python, including the weight update rule and step activation function
 - Explain why a single perceptron can only solve linearly separable problems and demonstrate the XOR failure case
 - Construct a multi-layer perceptron by composing OR, NAND, and AND gates to solve XOR
-- Train a two-layer network with sigmoid activation and backpropagation to learn XOR automatically
+- Explain why smooth activations and backpropagation are needed to train multi-layer networks automatically
 
 ## The Problem
 
@@ -53,12 +53,12 @@ For two inputs, the perceptron draws a line through 2D space:
 ```
   x2
   ┤
-  │  Class 1        /
+  │  Class 0        /
   │    (0)          /
   │                /
   │               / w1·x1 + w2·x2 + b = 0
   │              /
-  │             /     Class 2
+  │             /     Class 1
   │            /        (1)
   ┼───────────/──────────── x1
 ```
@@ -67,19 +67,17 @@ Everything on one side of the line outputs 0. Everything on the other side outpu
 
 ### The Learning Rule
 
-The perceptron learning rule is simple:
+For each training example $(x, y_{\text{true}})$, compute $\text{error} = y_{\text{true}} - y_{\text{pred}}$ and update $w_i \leftarrow w_i + \eta \cdot \text{error} \cdot x_i$ and $b \leftarrow b + \eta \cdot \text{error}$.
 
-```
-For each training example (x, y_true):
-    y_pred = predict(x)
-    error = y_true - y_pred
+Trace two updates on the AND gate starting from $w = [0, 0], b = 0$ with $\eta = 0.1$:
 
-    For each weight:
-        w_i = w_i + learning_rate * error * x_i
-    bias = bias + learning_rate * error
-```
+| Input $x$ | Target $y$ | $z = w \cdot x + b$ | Pred $\hat{y}$ | Error | Updated $(w, b)$ |
+|---|---|---|---|---|---|
+| `[0, 0]` | `0` | `0.0` | `1` | `-1` | `w = [0.0, 0.0], b = -0.1` |
+| `[0, 1]` | `0` | `-0.1` | `0` | `0` | unchanged |
+| `[1, 1]` | `1` | `-0.1` | `0` | `+1` | `w = [0.1, 0.1], b = 0.0` |
 
-If the prediction is correct, $\text{error} = 0$, nothing changes. If it predicts 0 but should be 1, weights increase. If it predicts 1 but should be 0, weights decrease. The learning rate controls how big each adjustment is.
+When the prediction is right, $\text{error} = 0$ and nothing moves. When it misses, the boundary shifts toward the misclassified point.
 
 ### The XOR Problem
 
@@ -116,6 +114,8 @@ perceptron-boundary
 ```
 
 ## Build It
+
+The complete runnable script lives in `code/perceptron.py`, with ports in `code/perceptron.ts` (`npx tsx code/perceptron.ts`), `code/main.jl`, and `code/main.rs`.
 
 ### Step 1: The Perceptron class
 
@@ -253,75 +253,25 @@ for inputs, expected in xor_data:
 
 All four cases correct. Stacking perceptrons into layers creates decision boundaries that no single perceptron can produce.
 
-### Step 5: Train a Two-Layer Network
+### Expected Output
 
-Step 4 hand-wired the weights. That works for XOR, but not for real problems where you don't know the right weights in advance. The fix: replace the step function with sigmoid and learn the weights automatically through backpropagation.
+Run `python3 code/perceptron.py`:
 
-```python
-class TwoLayerNetwork:
-    def __init__(self, learning_rate=0.5):
-        import random
-        random.seed(0)
-        self.w_hidden = [[random.uniform(-1, 1), random.uniform(-1, 1)] for _ in range(2)]
-        self.b_hidden = [random.uniform(-1, 1), random.uniform(-1, 1)]
-        self.w_output = [random.uniform(-1, 1), random.uniform(-1, 1)]
-        self.b_output = random.uniform(-1, 1)
-        self.lr = learning_rate
+```text
+=== AND Gate ===
+Converged at epoch 4 | Weights: [0.2, 0.1], Bias: -0.2
 
-    def sigmoid(self, x):
-        import math
-        x = max(-500, min(500, x))
-        return 1.0 / (1.0 + math.exp(-x))
+=== XOR Gate (single perceptron) ===
+Did not converge after 1000 epochs
+  [0, 0] -> 1 (expected 0) WRONG  |  [1, 0] -> 0 (expected 1) WRONG
 
-    def forward(self, inputs):
-        self.inputs = inputs
-        self.hidden_outputs = []
-        for i in range(2):
-            z = sum(w * x for w, x in zip(self.w_hidden[i], inputs)) + self.b_hidden[i]
-            self.hidden_outputs.append(self.sigmoid(z))
-        z_out = sum(w * h for w, h in zip(self.w_output, self.hidden_outputs)) + self.b_output
-        self.output = self.sigmoid(z_out)
-        return self.output
-
-    def train(self, training_data, epochs=10000):
-        for epoch in range(epochs):
-            total_error = 0
-            for inputs, target in training_data:
-                output = self.forward(inputs)
-                error = target - output
-                total_error += error ** 2
-
-                d_output = error * output * (1 - output)
-
-                saved_w_output = self.w_output[:]
-                hidden_deltas = []
-                for i in range(2):
-                    h = self.hidden_outputs[i]
-                    hd = d_output * saved_w_output[i] * h * (1 - h)
-                    hidden_deltas.append(hd)
-
-                for i in range(2):
-                    self.w_output[i] += self.lr * d_output * self.hidden_outputs[i]
-                self.b_output += self.lr * d_output
-
-                for i in range(2):
-                    for j in range(len(inputs)):
-                        self.w_hidden[i][j] += self.lr * hidden_deltas[i] * inputs[j]
-                    self.b_hidden[i] += self.lr * hidden_deltas[i]
+=== XOR Gate (multi-layer OR + NAND + AND) ===
+  [0, 0] -> 0 OK | [0, 1] -> 1 OK | [1, 0] -> 1 OK | [1, 1] -> 0 OK
 ```
 
-```python
-net = TwoLayerNetwork(learning_rate=2.0)
-net.train(xor_data, epochs=10000)
-for inputs, expected in xor_data:
-    result = net.forward(inputs)
-    predicted = 1 if result >= 0.5 else 0
-    print(f"  {inputs} -> {result:.4f} (rounded: {predicted}, expected {expected})")
-```
+### Why Hand-Wiring Does Not Scale
 
-Two key differences from Step 4. First, sigmoid replaces the step function -- it's smooth, so gradients exist. Second, the `train` method propagates error backward from output to hidden layer, adjusting every weight proportionally to its contribution to the error. That's backpropagation in 20 lines.
-
-This is the bridge to Lesson 03. The math behind `d_output` and `hidden_deltas` is the chain rule applied to the network graph. We'll derive it properly there.
+Step 4 hand-wired the weights because we already knew the logic gates. For real data, we need the network to learn multi-layer weights automatically — which requires replacing the flat step function with a smooth, differentiable activation (like sigmoid) and applying the chain rule (backpropagation). `code/perceptron.py` includes a preview `TwoLayerNetwork` that learns XOR automatically; Lessons 02 and 03 formalize multi-layer matrix passes and backpropagation in full.
 
 ## Use It
 
@@ -354,6 +304,7 @@ A single perceptron can only draw straight lines. Stack them, and you can draw a
 
 This lesson produces:
 - `outputs/skill-perceptron.md` - a skill covering when single-layer vs multi-layer architectures are needed
+- `code/perceptron.py` (and ports `code/perceptron.ts`, `code/main.jl`, `code/main.rs`) - perceptron, XOR failure, and multi-layer composition from scratch
 
 ## Exercises
 
