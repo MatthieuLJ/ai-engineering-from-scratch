@@ -3,7 +3,7 @@
 > Initialize wrong and training never starts. Initialize right and 50 layers train as smoothly as 3.
 
 **Type:** Build
-**Languages:** Python, TypeScript
+**Languages:** Python, TypeScript, Julia
 **Prerequisites:** Lesson 03.04 (Activation Functions), Lesson 03.07 (Regularization)
 **Time:** ~90 minutes
 
@@ -50,9 +50,14 @@ If each weight $w_i$ is drawn from a distribution with variance $\mathrm{Var}(w)
 
 If $\mathrm{Var}(w) = 1$ and $\text{fan}_{\text{in}} = 512$, the output variance is 512x the input variance. After 10 layers: $512^{10} = 1.2 \times 10^{27}$. Your signal has exploded.
 
-If $\mathrm{Var}(w) = 0.001$, the output variance shrinks by $0.001 \cdot 512 = 0.512$ per layer. After 10 layers: $0.512^{10} = 0.00013$. Your signal has vanished.
+If $\mathrm{Var}(w) = 0.001$, the output variance shrinks by $0.001 \cdot 512 = 0.512$ per layer. After 10 layers: $0.512^{10} \approx 0.00124$. Your signal has vanished.
 
 The goal: choose $\mathrm{Var}(w)$ so that $\mathrm{Var}(z) = \mathrm{Var}(x)$. Signal magnitude stays constant across layers.
+
+For a quick numerical check, take a single layer with $\text{fan}_{\text{in}} = 4$ and unit-variance inputs $\mathrm{Var}(x) = 1$:
+- If $\mathrm{Var}(w) = 1$, then $\mathrm{Var}(z) = 4 \cdot 1 \cdot 1 = 4$ (quadruples every layer).
+- If $\mathrm{Var}(w) = 1/4 = 0.25$, then $\mathrm{Var}(z) = 4 \cdot 0.25 \cdot 1 = 1$ (preserved for linear / `tanh`).
+- If $\mathrm{Var}(w) = 2/4 = 0.5$, then $\mathrm{Var}(z) = 2$ before ReLU, and ReLU zeroes the negative half so post-ReLU second moment returns to `1`.
 
 ### Xavier/Glorot Initialization
 
@@ -68,13 +73,15 @@ In practice, weights are drawn from:
 w \sim \text{Uniform}(-\text{limit}, \text{limit}) \quad \text{where } \text{limit} = \sqrt{\frac{6}{\text{fan}_{\text{in}} + \text{fan}_{\text{out}}}}
 ```
 
+(Because $\mathrm{Var}(\text{Uniform}(-a, a)) = a^2 / 3$, setting $a^2 / 3 = 2 / (\text{fan}_{\text{in}} + \text{fan}_{\text{out}})$ yields $a = \sqrt{6 / (\text{fan}_{\text{in}} + \text{fan}_{\text{out}})}$.)
+
 or:
 
 ```math
 w \sim \text{Normal}\left(0, \sqrt{\frac{2}{\text{fan}_{\text{in}} + \text{fan}_{\text{out}}}}\right)
 ```
 
-This works because sigmoid and tanh are roughly linear near zero, where properly initialized activations live. The variance stays stable through dozens of layers.
+This works best for `tanh`, which is zero-centered with slope `1` at the origin so variance stays usable through dozens of layers. Sigmoid is also linear near zero, but its slope is only `0.25` and its output centers on `0.5`, so deep sigmoid stacks still lose variance across layers.
 
 ### Kaiming/He Initialization
 
@@ -106,44 +113,6 @@ Each addition increases variance. With $N$ residual layers, variance grows propo
 
 Llama 3 (405B parameters, 126 layers) uses a similar scheme. Without this scaling, the residual stream would grow unbounded through 126 layers of attention and feedforward blocks.
 
-```mermaid
-flowchart TD
-    subgraph "Zero Init"
-        Z1["Layer 1<br/>All weights = 0"] --> Z2["Layer 2<br/>All neurons identical"]
-        Z2 --> Z3["Layer 3<br/>Still identical"]
-        Z3 --> ZR["Result: 1 effective neuron<br/>regardless of width"]
-    end
-
-    subgraph "Xavier Init"
-        X1["Layer 1<br/>Var = 2/(fan_in+fan_out)"] --> X2["Layer 2<br/>Signal stable"]
-        X2 --> X3["Layer 50<br/>Signal stable"]
-        X3 --> XR["Result: Trains with<br/>sigmoid/tanh"]
-    end
-
-    subgraph "Kaiming Init"
-        K1["Layer 1<br/>Var = 2/fan_in"] --> K2["Layer 2<br/>Signal stable"]
-        K2 --> K3["Layer 50<br/>Signal stable"]
-        K3 --> KR["Result: Trains with<br/>ReLU/GELU"]
-    end
-```
-
-### Activation Magnitude Through 50 Layers
-
-```mermaid
-graph LR
-    subgraph "Mean Activation Magnitude"
-        direction LR
-        L1["Layer 1"] --> L10["Layer 10"] --> L25["Layer 25"] --> L50["Layer 50"]
-    end
-
-    subgraph "Results"
-        R1["Random N(0,1): EXPLODES by layer 5"]
-        R2["Random N(0,0.01): Vanishes by layer 10"]
-        R3["Xavier + Sigmoid: ~1.0 at layer 50"]
-        R4["Kaiming + ReLU: ~1.0 at layer 50"]
-    end
-```
-
 ### Choosing the Right Init
 
 ```mermaid
@@ -166,6 +135,8 @@ weight-init-variance
 ```
 
 ## Build It
+
+The complete runnable experiments—including single-layer variance analysis, the 50-layer forward pass, and a 300-epoch training comparison—live in [`code/main.py`](../code/main.py) (with ports in [`code/main.ts`](../code/main.ts) and [`code/main.jl`](../code/main.jl)). Below are the core building blocks.
 
 ### Step 1: Initialization Strategies
 
@@ -194,27 +165,9 @@ def kaiming_init(fan_in, fan_out):
     return [[random.gauss(0, std) for _ in range(fan_in)] for _ in range(fan_out)]
 ```
 
-### Step 2: Activation Functions
+### Step 2: Forward Pass Through 50 Layers
 
-We need sigmoid, tanh, and ReLU to test each init strategy with its intended activation.
-
-```python
-def sigmoid(x):
-    x = max(-500, min(500, x))
-    return 1.0 / (1.0 + math.exp(-x))
-
-
-def tanh_act(x):
-    return math.tanh(x)
-
-
-def relu(x):
-    return max(0.0, x)
-```
-
-### Step 3: Forward Pass Through 50 Layers
-
-Pass random data through a deep network and measure mean activation magnitude at each layer.
+Reuse `sigmoid`, `math.tanh`, and `relu` from Lesson 03.04, pass random unit-variance data through 50 layers, and track the mean activation magnitude at each layer.
 
 ```python
 def forward_deep(init_fn, activation_fn, n_layers=50, width=64, n_samples=100):
@@ -245,7 +198,7 @@ def forward_deep(init_fn, activation_fn, n_layers=50, width=64, n_samples=100):
     return layer_magnitudes
 ```
 
-### Step 4: The Experiment
+### Step 3: The Experiment
 
 Run all combinations: zero init, random N(0,1), random N(0,0.01), Xavier with sigmoid, Xavier with tanh, Kaiming with ReLU. Print the magnitude at key layers.
 
@@ -277,7 +230,7 @@ def run_experiment():
         print(row)
 ```
 
-### Step 5: Symmetry Demonstration
+### Step 4: Symmetry Demonstration
 
 Show that zero init produces identical neurons.
 
@@ -301,24 +254,30 @@ def symmetry_demo():
     print(f"  Effective parameters: 1 (not {len(weights) * len(weights[0])})")
 ```
 
-### Step 6: Layer-by-Layer Magnitude Report
+### What You Should See
 
-Print a visual bar chart of activation magnitudes through 50 layers.
+Running `python3 code/main.py` prints the single-layer variance ratios and the 50-layer forward pass table:
 
-```python
-def magnitude_report(name, magnitudes):
-    print(f"\n{name}:")
-    for i, mag in enumerate(magnitudes):
-        if i % 5 == 0 or i == len(magnitudes) - 1:
-            if mag > 1e6:
-                bar = "X" * 50 + " EXPLODED"
-            elif mag < 1e-6:
-                bar = "." + " VANISHED"
-            else:
-                bar_len = min(50, max(1, int(mag * 10)))
-                bar = "#" * bar_len
-            print(f"  Layer {i+1:3d}: {bar} ({mag:.6f})")
+```text
+Variance Analysis (fan_in=64, single layer):
+  Strategy                    Weight Var   Output Var      Ratio
+  ------------------------------------------------------------
+  Random N(0,1)                 1.000000      63.1933    63.1933
+  Random N(0,0.01)              0.000100       0.0063     0.0063
+  Xavier std                    0.015625       0.9874     0.9874
+  Kaiming std                   0.031250       1.9748     1.9748
+
+Strategy                               L1         L5        L10        L25        L50
+--------------------------------------------------------------------------------
+Zero + Sigmoid                     0.5000     0.5000     0.5000     0.5000     0.5000
+Random N(0,1) + ReLU               3.1305  3614.0573   EXPLODED   EXPLODED   EXPLODED
+Random N(0,0.01) + ReLU            0.0313   VANISHED   VANISHED   VANISHED   VANISHED
+Xavier + Sigmoid                   0.4994     0.5036     0.5029     0.5037     0.4982
+Xavier + Tanh                      0.5465     0.2692     0.1967     0.1494     0.0576
+Kaiming + ReLU                     0.5534     0.6239     0.4946     0.3603     0.0971
 ```
+
+Look closely at the `Zero + Sigmoid` row: `mean(|a|)` stays at `0.5000` through all 50 layers, which looks "stable" at a glance—but every single neuron outputs the exact constant `sigmoid(0) = 0.5` with zero variance! That is why measuring **standard deviation** across neurons (not just mean magnitude) is essential when debugging non-zero-centered activations. Meanwhile, `Random N(0,1)` explodes past `1e6` before layer 10, `Random N(0,0.01)` vanishes before layer 5, and `Xavier + Tanh` / `Kaiming + ReLU` keep a non-zero, non-exploding signal all the way to layer 50.
 
 ## Use It
 
@@ -341,12 +300,13 @@ nn.init.zeros_(layer.bias)
 
 When you call `nn.Linear(512, 256)`, PyTorch defaults to Kaiming uniform initialization. That's why most simple networks "just work" -- PyTorch already made the right choice. But when you build custom architectures or go deeper than 20 layers, you need to understand what's happening and potentially override the default.
 
-For transformers, HuggingFace models typically handle initialization in their `_init_weights` method. GPT-2's implementation scales residual projections by $1/\sqrt{N}$. If you're building a transformer from scratch, you need to add this yourself.
+For transformers, HuggingFace models typically handle initialization in their `_init_weights` method. GPT-2's implementation scales residual projections by $1/\sqrt{2N}$, where $N$ is the number of layers. If you're building a transformer from scratch, you need to add this yourself.
 
 ## Ship It
 
 This lesson produces:
 - `outputs/prompt-init-strategy.md` -- a prompt that diagnoses weight initialization problems and recommends the right strategy
+- Runnable implementations in [`code/main.py`](../code/main.py), [`code/main.ts`](../code/main.ts), and [`code/main.jl`](../code/main.jl)
 
 ## Exercises
 
