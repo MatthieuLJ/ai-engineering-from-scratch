@@ -3,8 +3,8 @@
 > Your model gets 99% on training data and 60% on test data. It memorized instead of learning. Regularization is the tax you impose on complexity to force generalization.
 
 **Type:** Build
-**Languages:** Python, TypeScript
-**Prerequisites:** Lesson 03.06 (Optimizers)
+**Languages:** Python, TypeScript, Julia
+**Prerequisites:** Phase 2 Lesson 10 (Bias-Variance), Lesson 03.06 (Optimizers)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -64,25 +64,13 @@ This is cleaner because test code doesn't need to know about dropout at all.
 
 Default rates: p = 0.1 for transformers, p = 0.5 for MLPs, p = 0.2-0.3 for CNNs. Higher dropout = stronger regularization = more underfitting risk.
 
-### Weight Decay (L2 Regularization)
-
-Add the squared magnitude of all weights to the loss:
-
-```math
-\text{total\_loss} = \text{task\_loss} + \frac{\lambda}{2} \sum_i w_i^2
+```figure
+dropout-mask
 ```
 
-The gradient of the regularization term is $\lambda w$. This means at every step, each weight is shrunk toward zero by a fraction proportional to its magnitude. Large weights get penalized more. The model is pushed toward solutions where no single weight dominates.
+### Weight Decay (L2 Regularization)
 
-Why this helps generalization: overfit models tend to have large weights that amplify noise in the training data. Weight decay keeps weights small, which limits the model's effective capacity and forces it to rely on robust, generalizable features rather than memorized quirks.
-
-The $\lambda$ hyperparameter controls the strength. Typical values:
-
-- 0.01 for AdamW on transformers
-- 1e-4 for SGD on CNNs
-- 0.1 for heavily overfit models
-
-As discussed in lesson 06: weight decay and L2 regularization are equivalent in SGD but not in Adam. Always use AdamW (decoupled weight decay) when training with Adam.
+You already built L2 regularization in Phase 2 Lesson 2 and decoupled weight decay (`AdamW`) in Lesson 06. Shrinking weights by $\lambda w$ each step prevents any single weight from growing large enough to memorize training noise. Typical values: `0.01` for AdamW on transformers, `1e-4` for SGD on CNNs, and up to `0.1` for heavily overfit models.
 
 ### Batch Normalization
 
@@ -106,6 +94,10 @@ Gamma and beta are learnable parameters that let the network undo the normalizat
 Why BatchNorm works is still debated. The original paper claimed it reduces "internal covariate shift" (the distribution of layer inputs changing as earlier layers update). Santurkar et al. (2018) showed this explanation is wrong. The actual reason: BatchNorm makes the loss landscape smoother. The gradients are more predictive, the Lipschitz constants are smaller, and the optimizer can take larger steps safely. This is why BatchNorm lets you use higher learning rates and converge faster.
 
 BatchNorm has a fundamental limitation: it depends on batch statistics. With batch size 1, the mean and variance are meaningless. With small batches (< 32), the statistics are noisy and hurt performance. This matters for tasks like object detection (where memory limits batch size) and language modeling (where sequence lengths vary).
+
+```figure
+batchnorm-effect
+```
 
 ### Layer Normalization
 
@@ -141,24 +133,13 @@ LLaMA, LLaMA 2, LLaMA 3, Mistral, and most modern LLMs use RMSNorm instead of La
 
 ### Normalization Comparison
 
-```mermaid
-graph TD
-    subgraph "Batch Normalization"
-        BN_D["Normalize across BATCH<br/>for each feature"]
-        BN_S["Batch: [x1, x2, x3, x4]<br/>Feature 1: normalize [x1f1, x2f1, x3f1, x4f1]"]
-        BN_P["Needs batch > 32<br/>Different train vs eval<br/>Used in CNNs"]
-    end
-    subgraph "Layer Normalization"
-        LN_D["Normalize across FEATURES<br/>for each sample"]
-        LN_S["Sample x1: normalize [f1, f2, f3, f4]"]
-        LN_P["Batch-independent<br/>Same train vs eval<br/>Used in Transformers"]
-    end
-    subgraph "RMS Normalization"
-        RN_D["Like LayerNorm<br/>but skip mean subtraction"]
-        RN_S["Just divide by RMS<br/>No centering"]
-        RN_P["10% faster than LayerNorm<br/>Same accuracy<br/>Used in LLaMA, Mistral"]
-    end
-```
+| Method | Normalizes Across | Train vs Eval | Best For |
+|---|---|---|---|
+| **BatchNorm** | Batch (per feature) | Batch stats vs running EMA | CNNs with batch size $\ge 32$ |
+| **LayerNorm** | Features (per sample) | Identical | Transformers & small batches |
+| **RMSNorm** | Features (scale only, no mean) | Identical (~10% faster) | Modern LLMs (LLaMA, Mistral) |
+
+On one sample `[4.71, 4.65, 4.78, 6.40]`, **LayerNorm** centers and scales it to `[-0.58, -0.66, -0.49, 1.73]` (`mean = 0`, `std = 1`), whereas **RMSNorm** scales by RMS alone to `[0.91, 0.90, 0.92, 1.23]` (`rms = 1`, no centering).
 
 ### Data Augmentation as Regularization
 
@@ -200,6 +181,8 @@ l2-regularization
 ```
 
 ## Build It
+
+The complete runnable implementations (including Dropout, BatchNorm, LayerNorm, RMSNorm, and the regularization comparison) live in `code/main.py`, with ports in `code/main.ts` (`npx tsx code/main.ts`) and `code/main.jl`.
 
 ### Step 1: Dropout (Train and Eval Mode)
 
@@ -341,109 +324,38 @@ class RMSNorm:
         return output
 ```
 
-### Step 6: Training With and Without Regularization
+### Step 6: Regularized Backward Pass and Expected Output
+
+In `RegularizedNetwork` (see `code/main.py` for the full circle-dataset harness), two details matter during backpropagation: apply `self.dropout.backward()` so dropped neurons receive zero gradient while surviving neurons keep the `1 / (1 - p)` scale, and add weight decay to the weight updates (never the bias):
 
 ```python
-def sigmoid(x):
-    x = max(-500, min(500, x))
-    return 1.0 / (1.0 + math.exp(-x))
+def backward(self, target):
+    d_out = self.out - target  # exact BCE + sigmoid logit gradient
+    d_h_post = [d_out * self.w2[i] for i in range(self.hidden_size)]
+    if self.dropout and self.dropout.training:
+        d_h_post = self.dropout.backward(d_h_post)
 
-
-def make_circle_data(n=200, seed=42):
-    random.seed(seed)
-    data = []
-    for _ in range(n):
-        x = random.uniform(-2, 2)
-        y = random.uniform(-2, 2)
-        label = 1.0 if x * x + y * y < 1.5 else 0.0
-        data.append(([x, y], label))
-    return data
-
-
-class RegularizedNetwork:
-    def __init__(self, hidden_size=16, lr=0.05, dropout_p=0.0, weight_decay=0.0):
-        random.seed(0)
-        self.hidden_size = hidden_size
-        self.lr = lr
-        self.dropout_p = dropout_p
-        self.weight_decay = weight_decay
-        self.dropout = Dropout(p=dropout_p) if dropout_p > 0 else None
-
-        self.w1 = [[random.gauss(0, 0.5) for _ in range(2)] for _ in range(hidden_size)]
-        self.b1 = [0.0] * hidden_size
-        self.w2 = [random.gauss(0, 0.5) for _ in range(hidden_size)]
-        self.b2 = 0.0
-
-    def forward(self, x, training=True):
-        self.x = x
-        self.z1 = []
-        self.h = []
-        for i in range(self.hidden_size):
-            z = self.w1[i][0] * x[0] + self.w1[i][1] * x[1] + self.b1[i]
-            self.z1.append(z)
-            self.h.append(max(0.0, z))
-
-        if self.dropout and training:
-            self.dropout.training = True
-            self.h = self.dropout.forward(self.h)
-        elif self.dropout:
-            self.dropout.training = False
-            self.h = self.dropout.forward(self.h)
-
-        self.z2 = sum(self.w2[i] * self.h[i] for i in range(self.hidden_size)) + self.b2
-        self.out = sigmoid(self.z2)
-        return self.out
-
-    def backward(self, target):
-        eps = 1e-15
-        p = max(eps, min(1 - eps, self.out))
-        d_loss = -(target / p) + (1 - target) / (1 - p)
-        d_sigmoid = self.out * (1 - self.out)
-        d_out = d_loss * d_sigmoid
-
-        for i in range(self.hidden_size):
-            d_relu = 1.0 if self.z1[i] > 0 else 0.0
-            d_h = d_out * self.w2[i] * d_relu
-            self.w2[i] -= self.lr * (d_out * self.h[i] + self.weight_decay * self.w2[i])
-            for j in range(2):
-                self.w1[i][j] -= self.lr * (d_h * self.x[j] + self.weight_decay * self.w1[i][j])
-            self.b1[i] -= self.lr * d_h
-        self.b2 -= self.lr * d_out
-
-    def evaluate(self, data):
-        correct = 0
-        total_loss = 0.0
-        for x, y in data:
-            pred = self.forward(x, training=False)
-            eps = 1e-15
-            p = max(eps, min(1 - eps, pred))
-            total_loss += -(y * math.log(p) + (1 - y) * math.log(1 - p))
-            if (pred >= 0.5) == (y >= 0.5):
-                correct += 1
-        return total_loss / len(data), correct / len(data) * 100
-
-    def train_model(self, train_data, test_data, epochs=300):
-        history = []
-        for epoch in range(epochs):
-            total_loss = 0.0
-            correct = 0
-            for x, y in train_data:
-                pred = self.forward(x, training=True)
-                self.backward(y)
-                eps = 1e-15
-                p = max(eps, min(1 - eps, pred))
-                total_loss += -(y * math.log(p) + (1 - y) * math.log(1 - p))
-                if (pred >= 0.5) == (y >= 0.5):
-                    correct += 1
-            train_loss = total_loss / len(train_data)
-            train_acc = correct / len(train_data) * 100
-            test_loss, test_acc = self.evaluate(test_data)
-            history.append((train_loss, train_acc, test_loss, test_acc))
-            if epoch % 75 == 0 or epoch == epochs - 1:
-                gap = train_acc - test_acc
-                print(f"    Epoch {epoch:3d}: train_acc={train_acc:.1f}%, test_acc={test_acc:.1f}%, gap={gap:.1f}%")
-        return history
+    for i in range(self.hidden_size):
+        d_h = d_h_post[i] * (1.0 if self.z1[i] > 0 else 0.0)
+        self.w2[i] -= self.lr * (d_out * self.h[i] + self.weight_decay * self.w2[i])
+        for j in range(2):
+            self.w1[i][j] -= self.lr * (d_h * self.x[j] + self.weight_decay * self.w1[i][j])
+        self.b1[i] -= self.lr * d_h
+    self.b2 -= self.lr * d_out
 ```
+
+Run `python3 code/main.py` to compare train/test accuracy gaps across four regularization settings (300 epochs):
+
+```text
+Config                     Train Acc   Test Acc      Gap
+--------------------------------------------------------
+No regularization              99.3%      97.3%    +2.0%
+Dropout p=0.3                  96.0%      98.0%    -2.0%  <-- best test accuracy
+Weight decay 0.01              96.7%      94.0%    +2.7%
+Dropout + weight decay         87.3%      90.7%    -3.3%  <-- over-regularized
+```
+
+Notice the tradeoff: `Dropout p=0.3` improves test accuracy (`98.0%`), while stacking strong dropout *and* strong weight decay on a small 16-neuron model underfits (`90.7%`).
 
 ## Use It
 
@@ -474,36 +386,23 @@ out_test = model(torch.randn(1, 784))
 
 The `model.train()` / `model.eval()` toggle is critical. It switches dropout on/off and tells BatchNorm to use batch statistics vs running statistics. Forgetting `model.eval()` before inference is one of the most common bugs in deep learning. Your test accuracy will fluctuate randomly because dropout is still active and BatchNorm is using mini-batch statistics.
 
-For transformers, the pattern is different:
+For small-batch or sequence models, swap `BatchNorm1d` for `LayerNorm` or `RMSNorm` (identical in train and eval mode):
 
 ```python
-class TransformerBlock(nn.Module):
-    def __init__(self, d_model=512, nhead=8, dropout=0.1):
-        super().__init__()
-        self.attention = nn.MultiheadAttention(d_model, nhead, dropout=dropout)
-        self.norm1 = nn.LayerNorm(d_model)
-        self.ff = nn.Sequential(
-            nn.Linear(d_model, d_model * 4),
-            nn.GELU(),
-            nn.Linear(d_model * 4, d_model),
-            nn.Dropout(dropout),
-        )
-        self.norm2 = nn.LayerNorm(d_model)
-        self.dropout = nn.Dropout(dropout)
-
-    def forward(self, x):
-        attended, _ = self.attention(x, x, x)
-        x = self.norm1(x + self.dropout(attended))
-        x = self.norm2(x + self.ff(x))
-        return x
+block = nn.Sequential(
+    nn.Linear(512, 2048),
+    nn.RMSNorm(2048),      # or nn.LayerNorm(2048)
+    nn.GELU(),
+    nn.Dropout(0.1),
+    nn.Linear(2048, 512),
+)
 ```
-
-LayerNorm, not BatchNorm. Dropout p=0.1, not p=0.5. These are the transformer defaults.
 
 ## Ship It
 
 This lesson produces:
-- `outputs/prompt-regularization-advisor.md` -- a prompt that diagnoses overfitting and recommends the right regularization strategy
+- `outputs/prompt-regularization-advisor.md` - a prompt that diagnoses overfitting and recommends the right regularization strategy
+- `code/main.py` (and ports `code/main.ts`, `code/main.jl`) - Dropout, BatchNorm, LayerNorm, RMSNorm, and regularization comparison from scratch
 
 ## Exercises
 
@@ -513,7 +412,7 @@ This lesson produces:
 
 3. Add a BatchNorm layer between the hidden layer and the activation in your circle-dataset network. Train with and without BatchNorm at learning rates 0.01, 0.05, and 0.1. BatchNorm should allow stable training at higher learning rates where the vanilla network diverges.
 
-4. Implement early stopping: track test loss each epoch, save the best weights, and stop if test loss hasn't improved for 20 epochs. Run the regularized network for 1000 epochs. Report which epoch had the best test accuracy and how many epochs of computation you saved.
+4. Implement early stopping: split off a validation set, track **validation loss** each epoch, save the best weights, and stop if validation loss has not improved for 20 epochs. Run for up to 1000 epochs, then evaluate the best checkpoint once on the held-out test set.
 
 5. Compare LayerNorm vs RMSNorm on a 4-layer network (not just 2). Initialize both with the same weights. Train for 200 epochs and compare final accuracy, training speed (time per epoch), and gradient magnitudes at the first layer. Verify that RMSNorm is faster with the same accuracy.
 
