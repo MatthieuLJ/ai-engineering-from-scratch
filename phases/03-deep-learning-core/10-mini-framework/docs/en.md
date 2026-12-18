@@ -3,7 +3,7 @@
 > You have built neurons, layers, networks, backprop, activations, loss functions, optimizers, regularization, initialization, and LR schedules. All as separate pieces. Now wire them together into a framework. Not PyTorch. Not TensorFlow. Yours.
 
 **Type:** Build
-**Languages:** Python, TypeScript
+**Languages:** Python, TypeScript, Julia
 **Prerequisites:** All of Phase 03 (Lessons 01-09)
 **Time:** ~120 minutes
 
@@ -51,43 +51,6 @@ The optimizer updates parameters using their gradients. SGD: `param -= lr * grad
 ### DataLoader
 
 Batching matters for two reasons. First, you cannot fit the entire dataset in memory for large problems. Second, mini-batch gradient descent provides noise that helps escape local minima. The DataLoader splits data into batches and optionally shuffles between epochs.
-
-### Framework Architecture
-
-```mermaid
-graph TD
-    subgraph "Modules"
-        Linear["Linear<br/>W*x + b"]
-        ReLU["ReLU<br/>max(0, x)"]
-        Sigmoid["Sigmoid<br/>1/(1+e^-x)"]
-        Dropout["Dropout<br/>random zero mask"]
-        BatchNorm["BatchNorm<br/>normalize activations"]
-    end
-
-    subgraph "Containers"
-        Sequential["Sequential<br/>chains modules"]
-    end
-
-    subgraph "Loss Functions"
-        MSE["MSELoss<br/>(pred - target)^2"]
-        BCE["BCELoss<br/>binary cross-entropy"]
-    end
-
-    subgraph "Optimizers"
-        SGD["SGD<br/>param -= lr * grad"]
-        Adam["Adam<br/>adaptive moments"]
-    end
-
-    subgraph "Data"
-        DataLoader["DataLoader<br/>batching + shuffle"]
-    end
-
-    Sequential --> |"contains"| Linear
-    Sequential --> |"contains"| ReLU
-    Sequential --> |"forward/backward"| MSE
-    SGD --> |"updates"| Sequential
-    DataLoader --> |"feeds"| Sequential
-```
 
 ### Training Loop
 
@@ -147,11 +110,9 @@ classDiagram
     Sequential *-- Module
 ```
 
-```figure
-gradient-clipping
-```
-
 ## Build It
+
+The complete ~500-line runnable framework—including `Sigmoid`, `Tanh`, `BatchNorm`, `MSELoss`, `BCELoss`, `Adam`, `DataLoader`, and three training experiments—lives in [`code/main.py`](../code/main.py) (with ports in [`code/main.ts`](../code/main.ts) and [`code/main.jl`](../code/main.jl)). Below we build the core architectural pieces that define the framework's contracts.
 
 ### Step 1: Module Base Class
 
@@ -227,9 +188,9 @@ class Linear(Module):
         return params
 ```
 
-### Step 3: Activation Modules
+### Step 3: Activation and Regularization Modules
 
-ReLU, Sigmoid, and Tanh as Modules. Each caches what it needs for the backward pass.
+Every layer caches only what its backward pass needs. `ReLU` caches a binary mask; `Dropout` caches the scaled keep-mask and bypasses it in eval mode:
 
 ```python
 class ReLU(Module):
@@ -245,40 +206,6 @@ class ReLU(Module):
         return [g * m for g, m in zip(grad, self.mask)]
 
 
-class Sigmoid(Module):
-    def __init__(self):
-        super().__init__()
-        self.output = None
-
-    def forward(self, x):
-        self.output = []
-        for v in x:
-            v = max(-500, min(500, v))
-            self.output.append(1.0 / (1.0 + math.exp(-v)))
-        return self.output
-
-    def backward(self, grad):
-        return [g * o * (1 - o) for g, o in zip(grad, self.output)]
-
-
-class Tanh(Module):
-    def __init__(self):
-        super().__init__()
-        self.output = None
-
-    def forward(self, x):
-        self.output = [math.tanh(v) for v in x]
-        return self.output
-
-    def backward(self, grad):
-        return [g * (1 - o * o) for g, o in zip(grad, self.output)]
-```
-
-### Step 4: Dropout Module
-
-Randomly zeroes elements during training. Scales remaining elements by 1/(1-p) so expected values stay the same. Does nothing during eval.
-
-```python
 class Dropout(Module):
     def __init__(self, p=0.5):
         super().__init__()
@@ -292,92 +219,14 @@ class Dropout(Module):
         return [v * m for v, m in zip(x, self.mask)]
 
     def backward(self, grad):
-        if self.mask is None:
+        if not self.training or self.mask is None:
             return grad
         return [g * m for g, m in zip(grad, self.mask)]
 ```
 
-### Step 5: BatchNorm Module
+`Sigmoid`, `Tanh`, and `BatchNorm` follow the exact same `Module` contract in [`code/main.py`](../code/main.py) (reusing the formulas from Lessons 03.04 and 03.07). Note one subtlety with `BatchNorm`: normalizing a single sample gives zero variance, so `BatchNorm` exposes `forward_batch(batch)` and must be called on mini-batches of size `> 1` during training.
 
-Normalizes activations to zero mean and unit variance per feature across the batch. Maintains running statistics for eval mode.
-
-```python
-class BatchNorm(Module):
-    def __init__(self, size, momentum=0.1, eps=1e-5):
-        super().__init__()
-        self.size = size
-        self.gamma = [1.0] * size
-        self.beta = [0.0] * size
-        self.gamma_grads = [0.0] * size
-        self.beta_grads = [0.0] * size
-        self.running_mean = [0.0] * size
-        self.running_var = [1.0] * size
-        self.momentum = momentum
-        self.eps = eps
-        self.x_norm = None
-        self.std_inv = None
-        self.batch_input = None
-
-    def forward_batch(self, batch):
-        batch_size = len(batch)
-        output_batch = []
-
-        if self.training:
-            mean = [0.0] * self.size
-            for sample in batch:
-                for j in range(self.size):
-                    mean[j] += sample[j]
-            mean = [m / batch_size for m in mean]
-
-            var = [0.0] * self.size
-            for sample in batch:
-                for j in range(self.size):
-                    var[j] += (sample[j] - mean[j]) ** 2
-            var = [v / batch_size for v in var]
-
-            self.std_inv = [1.0 / math.sqrt(v + self.eps) for v in var]
-
-            self.x_norm = []
-            self.batch_input = batch
-            for sample in batch:
-                normed = [(sample[j] - mean[j]) * self.std_inv[j] for j in range(self.size)]
-                self.x_norm.append(normed)
-                output = [self.gamma[j] * normed[j] + self.beta[j] for j in range(self.size)]
-                output_batch.append(output)
-
-            for j in range(self.size):
-                self.running_mean[j] = (1 - self.momentum) * self.running_mean[j] + self.momentum * mean[j]
-                self.running_var[j] = (1 - self.momentum) * self.running_var[j] + self.momentum * var[j]
-        else:
-            std_inv = [1.0 / math.sqrt(v + self.eps) for v in self.running_var]
-            for sample in batch:
-                normed = [(sample[j] - self.running_mean[j]) * std_inv[j] for j in range(self.size)]
-                output = [self.gamma[j] * normed[j] + self.beta[j] for j in range(self.size)]
-                output_batch.append(output)
-
-        return output_batch
-
-    def forward(self, x):
-        result = self.forward_batch([x])
-        return result[0]
-
-    def backward(self, grad):
-        if self.x_norm is None:
-            return grad
-        for j in range(self.size):
-            self.gamma_grads[j] += self.x_norm[0][j] * grad[j]
-            self.beta_grads[j] += grad[j]
-        return [grad[j] * self.gamma[j] * self.std_inv[j] for j in range(self.size)]
-
-    def parameters(self):
-        params = []
-        for j in range(self.size):
-            params.append((self.gamma, j, None, self.gamma_grads))
-            params.append((self.beta, j, None, self.beta_grads))
-        return params
-```
-
-### Step 6: Sequential Container
+### Step 4: Sequential Container
 
 Chains modules. Forward goes left-to-right, backward goes right-to-left.
 
@@ -414,50 +263,9 @@ class Sequential(Module):
             module.eval()
 ```
 
-### Step 7: Loss Functions
+### Step 5: Decoupled Losses, Optimizers, and DataLoader
 
-MSE and Binary Cross-Entropy. Each returns the loss value and provides a backward() that returns the gradient.
-
-```python
-class MSELoss:
-    def __call__(self, predicted, target):
-        self.predicted = predicted
-        self.target = target
-        n = len(predicted)
-        self.loss = sum((p - t) ** 2 for p, t in zip(predicted, target)) / n
-        return self.loss
-
-    def backward(self):
-        n = len(self.predicted)
-        return [2 * (p - t) / n for p, t in zip(self.predicted, self.target)]
-
-
-class BCELoss:
-    def __call__(self, predicted, target):
-        self.predicted = predicted
-        self.target = target
-        eps = 1e-7
-        n = len(predicted)
-        self.loss = 0
-        for p, t in zip(predicted, target):
-            p = max(eps, min(1 - eps, p))
-            self.loss += -(t * math.log(p) + (1 - t) * math.log(1 - p))
-        self.loss /= n
-        return self.loss
-
-    def backward(self):
-        eps = 1e-7
-        n = len(self.predicted)
-        grads = []
-        for p, t in zip(self.predicted, self.target):
-            p = max(eps, min(1 - eps, p))
-            grads.append((-t / p + (1 - t) / (1 - p)) / n)
-        return grads
-```
-
-### Step 8: SGD and Adam Optimizers
-
-Both take a parameter list and update weights using gradients.
+Notice how `Linear.parameters()` returns tuples `(container, i, j, grad_container)`. That single convention decouples every optimizer from every layer architecture:
 
 ```python
 class SGD:
@@ -478,90 +286,27 @@ class SGD:
                 grad_container[i][j] = 0.0
             else:
                 grad_container[i] = 0.0
-
-
-class Adam:
-    def __init__(self, parameters, lr=0.001, beta1=0.9, beta2=0.999, eps=1e-8):
-        self.params = parameters
-        self.lr = lr
-        self.beta1 = beta1
-        self.beta2 = beta2
-        self.eps = eps
-        self.t = 0
-        self.m = [0.0] * len(parameters)
-        self.v = [0.0] * len(parameters)
-
-    def step(self):
-        self.t += 1
-        for idx, (container, i, j, grad_container) in enumerate(self.params):
-            if j is not None:
-                g = grad_container[i][j]
-            else:
-                g = grad_container[i]
-
-            self.m[idx] = self.beta1 * self.m[idx] + (1 - self.beta1) * g
-            self.v[idx] = self.beta2 * self.v[idx] + (1 - self.beta2) * g * g
-
-            m_hat = self.m[idx] / (1 - self.beta1 ** self.t)
-            v_hat = self.v[idx] / (1 - self.beta2 ** self.t)
-
-            update = self.lr * m_hat / (math.sqrt(v_hat) + self.eps)
-
-            if j is not None:
-                container[i][j] -= update
-            else:
-                container[i] -= update
-
-    def zero_grad(self):
-        for container, i, j, grad_container in self.params:
-            if j is not None:
-                grad_container[i][j] = 0.0
-            else:
-                grad_container[i] = 0.0
 ```
 
-### Step 9: DataLoader
+The remaining components—all using the formulas you built in Lessons 03.05–03.06—are implemented in [`code/main.py`](../code/main.py):
 
-Splits data into batches, optionally shuffles each epoch.
+| Component | Interface | Role |
+|-----------|-----------|------|
+| `MSELoss`, `BCELoss` | `__call__(pred, target)` -> float, `backward()` -> `list[float]` | Compute scalar loss and output-layer gradient |
+| `Adam` | `step()`, `zero_grad()` | Maintains per-parameter `m[idx]`, `v[idx]` over `model.parameters()` |
+| `DataLoader` | `__iter__()` -> `(batch_inputs, batch_targets)` | Shuffles indices each epoch and slices mini-batches |
 
-```python
-class DataLoader:
-    def __init__(self, data, batch_size=32, shuffle=True):
-        self.data = data
-        self.batch_size = batch_size
-        self.shuffle = shuffle
+To verify how data and gradients flow through the abstractions, trace one step on `Sequential(Linear(2, 1), ReLU())` with `x = [1.0, -2.0]`, `W = [[0.5, -0.5]]`, `b = [0.0]`, and upstream gradient `grad = [0.4]`:
+1. `Linear.forward([1.0, -2.0])` -> `[0.5*1.0 + (-0.5)*(-2.0)] = [1.5]`, caching `input = [1.0, -2.0]`.
+2. `ReLU.forward([1.5])` -> `[1.5]`, caching `mask = [1.0]`.
+3. `ReLU.backward([0.4])` -> `[0.4 * 1.0] = [0.4]`.
+4. `Linear.backward([0.4])` accumulates `weight_grads += [[0.4, -0.8]]`, `bias_grads += [0.4]`, and returns `input_grad = [0.2, -0.2]`.
 
-    def __iter__(self):
-        indices = list(range(len(self.data)))
-        if self.shuffle:
-            random.shuffle(indices)
-        for start in range(0, len(indices), self.batch_size):
-            batch_indices = indices[start:start + self.batch_size]
-            batch = [self.data[i] for i in batch_indices]
-            inputs = [item[0] for item in batch]
-            targets = [item[1] for item in batch]
-            yield inputs, targets
+### Step 6: Train a 4-Layer Network on Circle Classification
 
-    def __len__(self):
-        return (len(self.data) + self.batch_size - 1) // self.batch_size
-```
-
-### Step 10: Train a 4-Layer Network on Circle Classification
-
-Wire everything together. Define a model, pick a loss, pick an optimizer, run the training loop.
+Wire everything together. Define a model, pick a loss, pick an optimizer, and run the training loop (using `make_circle_data` from [`code/main.py`](../code/main.py)). Note that for clarity this loop steps once per sample inside each batch; Exercise 5 converts it to true mini-batch gradient accumulation.
 
 ```python
-def make_circle_data(n=500, seed=42):
-    random.seed(seed)
-    data = []
-    for _ in range(n):
-        x = random.uniform(-2, 2)
-        y = random.uniform(-2, 2)
-        label = 1.0 if x * x + y * y < 1.5 else 0.0
-        data.append(([x, y], [label]))
-    return data
-
-
 def train():
     random.seed(42)
 
@@ -631,6 +376,25 @@ def train():
     return model, test_accuracy
 ```
 
+### What You Should See
+
+Running `python3 code/main.py` trains the 465-parameter 4-layer network across three configurations:
+
+```text
+  Epoch   0 | Loss: 0.445426 | Train Accuracy: 77.0%
+  Epoch  10 | Loss: 0.092734 | Train Accuracy: 96.5%
+  Epoch  60 | Loss: 0.031912 | Train Accuracy: 99.0%
+  Epoch  99 | Loss: 0.078514 | Train Accuracy: 97.8%
+
+  Test Accuracy: 94.0% (94/100)
+
+COMPARISON
+======================================================================
+  Adam (no dropout):     94.0%
+  SGD (no dropout):      95.0%
+  Adam + Dropout(0.3):   98.0%
+```
+
 ## Use It
 
 Here is the PyTorch equivalent of what you just built:
@@ -676,6 +440,7 @@ Now when you see PyTorch code, you know exactly what is happening at every line.
 
 This lesson produces:
 - `outputs/prompt-framework-architect.md` -- a prompt for designing neural network architectures using framework abstractions
+- Runnable implementations in [`code/main.py`](../code/main.py), [`code/main.ts`](../code/main.ts), and [`code/main.jl`](../code/main.jl)
 
 ## Exercises
 
