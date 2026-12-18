@@ -40,48 +40,24 @@ The lesson: developer experience compounds. A framework that is 10% slower but 5
 
 ### Tensors
 
-A tensor is a multi-dimensional array with three critical properties: shape, dtype, and device.
+In Phase 01 (Lessons 12–13) you worked with raw matrices and scalars. A PyTorch **tensor** generalizes that to an $N$-dimensional array with three critical properties: **shape** (e.g., `(batch, channels, height, width)`), **dtype**, and **device**:
 
 ```python
 import torch
 
-x = torch.zeros(3, 4)           # shape: (3, 4), dtype: float32, device: cpu
-x = torch.randn(2, 3, 224, 224) # batch of 2 RGB images, 224x224
-x = torch.tensor([1, 2, 3])     # from a Python list
-```
-
-**Shape** is the dimensionality. A scalar is shape (), a vector is (n,), a matrix is (m, n), a batch of images is (batch, channels, height, width).
-
-**Dtype** controls precision and memory.
-
-| dtype | Bits | Range | Use case |
-|-------|------|-------|----------|
-| float32 | 32 | ~7 decimal digits | Default training |
-| float16 | 16 | ~3.3 decimal digits | Mixed precision |
-| bfloat16 | 16 | Same range as float32, less precision | LLM training |
-| int8 | 8 | -128 to 127 | Quantized inference |
-
-**Device** determines where computation happens.
-
-```python
+x = torch.randn(2, 3, 224, 224)  # float32 on cpu
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-x = torch.randn(3, 4, device=device)
-x = x.to("cuda")
-x = x.cpu()
+x = x.to(device)
 ```
 
-Every operation requires all tensors on the same device. This is the #1 PyTorch error beginners hit: `RuntimeError: Expected all tensors to be on the same device`. Fix it by moving everything to the same device before computation.
+| dtype | Bits | Use case |
+|-------|------|----------|
+| `float32` | 32 | Default training (~7 decimal digits) |
+| `float16` | 16 | Mixed precision (~3.3 decimal digits) |
+| `bfloat16` | 16 | LLM training (float32 range, less precision) |
+| `int8` | 8 | Quantized inference (`-128` to `127`) |
 
-**Reshaping** is constant-time -- it changes the metadata, not the data.
-
-```python
-x = torch.randn(2, 3, 4)
-x.view(2, 12)      # reshape to (2, 12) -- must be contiguous
-x.reshape(6, 4)    # reshape to (6, 4) -- works always
-x.permute(2, 0, 1) # reorder dimensions
-x.unsqueeze(0)     # add dimension: (1, 2, 3, 4)
-x.squeeze()        # remove size-1 dimensions
-```
+Every operation requires all input tensors to live on the same device—the #1 beginner error (`RuntimeError: Expected all tensors to be on the same device`). Shape operations (`reshape`, `permute`, `unsqueeze`, `squeeze`) are cheap metadata views rather than data copies.
 
 ### Autograd
 
@@ -179,26 +155,7 @@ Note: `CrossEntropyLoss` combines `LogSoftmax` + `NLLLoss` internally. Pass raw 
 
 ### The Training Loop
 
-Every PyTorch training loop follows the same 5-step pattern. You already know this from Lesson 10.
-
-```mermaid
-sequenceDiagram
-    participant D as DataLoader
-    participant M as Model
-    participant L as Loss fn
-    participant O as Optimizer
-
-    loop Each Epoch
-        D->>M: batch = next(dataloader)
-        M->>L: predictions = model(batch)
-        L->>L: loss = criterion(predictions, targets)
-        L->>M: loss.backward()
-        O->>M: optimizer.step()
-        O->>O: optimizer.zero_grad()
-    end
-```
-
-The canonical pattern:
+Every PyTorch training loop follows the same 5-step pattern you built in Lesson 03.10:
 
 ```python
 for epoch in range(num_epochs):
@@ -252,85 +209,15 @@ This recursively moves every parameter and buffer to the GPU. Then move each bat
 inputs, targets = inputs.to(device), targets.to(device)
 ```
 
-**Mixed precision** halves memory usage and doubles throughput on modern GPUs (A100, H100, RTX 4090) by running forward/backward in float16 while keeping the master weights in float32:
-
-```python
-from torch.amp import autocast, GradScaler
-
-scaler = GradScaler()
-for inputs, targets in loader:
-    with autocast(device_type="cuda"):
-        outputs = model(inputs)
-        loss = criterion(outputs, targets)
-    scaler.scale(loss).backward()
-    scaler.step(optimizer)
-    scaler.update()
-    optimizer.zero_grad()
-```
-
-### Comparison: Mini Framework vs PyTorch vs JAX
-
-| Feature | Mini Framework (L10) | PyTorch | JAX |
-|---------|---------------------|---------|-----|
-| Autodiff | Manual backward() | Tape-based autograd | Functional transforms |
-| Execution | Eager (Python loops) | Eager (C++ kernels) | Traced + JIT compiled |
-| GPU support | No | Yes (CUDA, ROCm, MPS) | Yes (CUDA, TPU) |
-| Speed (MNIST MLP) | ~300s/epoch | ~0.5s/epoch | ~0.3s/epoch |
-| Module system | Custom Module class | nn.Module | Stateless functions (Flax/Equinox) |
-| Debugging | print() | print(), pdb, breakpoint() | Harder (JIT tracing breaks print) |
-| Ecosystem | None | Hugging Face, Lightning, timm | Flax, Optax, Orbax |
-| Learning curve | You built it | Moderate | Steep (functional paradigm) |
-| Production use | Toy problems | Meta, OpenAI, Anthropic, HF | Google DeepMind, Midjourney |
-
-```figure
-dropout-mask
-```
+On modern GPUs (A100, H100, RTX 4090), **mixed precision** (`torch.amp.autocast` + `GradScaler`) runs forward/backward in `float16`/`bfloat16` while keeping `float32` master weights to halve memory and roughly double throughput—we cover mixed-precision training in detail in Phase 08.
 
 ## Build It
 
-A 3-layer MLP trained on MNIST using only PyTorch primitives. No high-level wrappers. No `torchvision.datasets`. We download and parse the raw data ourselves.
+A 3-layer MLP trained on MNIST using only PyTorch primitives (no `torchvision.datasets`). The complete runnable script lives in [`code/pytorch_intro.py`](../code/pytorch_intro.py).
 
 ### Step 1: Load MNIST From Raw Files
 
-MNIST ships as 4 gzipped files: training images (60,000 x 28 x 28), training labels, test images (10,000 x 28 x 28), test labels. We download them and parse the binary format.
-
-```python
-import torch
-import torch.nn as nn
-import struct
-import gzip
-import urllib.request
-import os
-
-def download_mnist(path="./mnist_data"):
-    base_url = "https://storage.googleapis.com/cvdf-datasets/mnist/"
-    files = [
-        "train-images-idx3-ubyte.gz",
-        "train-labels-idx1-ubyte.gz",
-        "t10k-images-idx3-ubyte.gz",
-        "t10k-labels-idx1-ubyte.gz",
-    ]
-    os.makedirs(path, exist_ok=True)
-    for f in files:
-        filepath = os.path.join(path, f)
-        if not os.path.exists(filepath):
-            urllib.request.urlretrieve(base_url + f, filepath)
-
-def load_images(filepath):
-    with gzip.open(filepath, "rb") as f:
-        magic, num, rows, cols = struct.unpack(">IIII", f.read(16))
-        data = f.read()
-        images = torch.frombuffer(bytearray(data), dtype=torch.uint8)
-        images = images.reshape(num, rows * cols).float() / 255.0
-    return images
-
-def load_labels(filepath):
-    with gzip.open(filepath, "rb") as f:
-        magic, num = struct.unpack(">II", f.read(8))
-        data = f.read()
-        labels = torch.frombuffer(bytearray(data), dtype=torch.uint8).long()
-    return labels
-```
+MNIST ships as 4 gzipped IDX binary files (60,000 training and 10,000 test `28x28` grayscale images). In [`code/pytorch_intro.py`](../code/pytorch_intro.py), `download_mnist()`, `load_images()`, and `load_labels()` fetch the archives from `storage.googleapis.com/cvdf-datasets/mnist/`, unpack the big-endian headers with `struct.unpack`, and return normalized `float32` image tensors of shape `(N, 784)` alongside `int64` label tensors.
 
 ### Step 2: Define the Model
 
@@ -451,7 +338,23 @@ def main():
     print(f"Final test accuracy: {test_acc:.4f}")
 ```
 
-Expected output after 10 epochs: ~97.8% test accuracy. Training time on CPU: ~30 seconds. On GPU: ~5 seconds. On your mini framework with the same architecture: ~45 minutes.
+### What You Should See
+
+Running `python3 code/pytorch_intro.py` trains the 235,146-parameter MLP in ~30 seconds on CPU (~5 seconds on GPU) compared to ~45 minutes on the pure-Python mini framework:
+
+```text
+Device: cpu
+Parameters: 235,146
+Train samples: 60,000
+Test samples: 10,000
+
+Epoch  1 | Train Loss: 0.3012 | Train Acc: 0.9104 | Test Loss: 0.1328 | Test Acc: 0.9591
+Epoch  5 | Train Loss: 0.0724 | Train Acc: 0.9773 | Test Loss: 0.0741 | Test Acc: 0.9774
+Epoch 10 | Train Loss: 0.0441 | Train Acc: 0.9858 | Test Loss: 0.0715 | Test Acc: 0.9802
+
+Model saved to mnist_mlp.pt
+Final test accuracy: 0.9802
+```
 
 ## Use It
 
@@ -496,10 +399,11 @@ PyTorch ships 15+ schedulers: StepLR, ExponentialLR, CosineAnnealingLR, OneCycle
 
 ## Ship It
 
-This lesson produces two artifacts:
+This lesson produces two artifacts and a runnable script:
 
 - `outputs/prompt-pytorch-debugger.md` -- a prompt for diagnosing common PyTorch training failures
 - `outputs/skill-pytorch-patterns.md` -- a skill reference for PyTorch training patterns
+- [`code/pytorch_intro.py`](../code/pytorch_intro.py) -- runnable MNIST MLP script
 
 ## Exercises
 
