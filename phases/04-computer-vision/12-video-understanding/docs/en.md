@@ -4,7 +4,7 @@
 
 **Type:** Learn + Build
 **Languages:** Python
-**Prerequisites:** Phase 4 Lesson 03 (CNNs), Phase 4 Lesson 04 (Image Classification)
+**Prerequisites:** [Phase 4 Lesson 03](../../03-cnns-lenet-to-resnet/docs/en.md) (CNNs), [Phase 4 Lesson 04](../../04-image-classification/docs/en.md) (Image Classification)
 **Time:** ~45 minutes
 
 ## Learning Objectives
@@ -123,33 +123,15 @@ v4-video-temporal
 
 ## Build It
 
+The complete runnable video primitives—`sample_uniform`, `sample_dense`, `FramePool`, `inflate_2d_to_3d`, and `Conv2Plus1D`—live in [`code/main.py`](../code/main.py). Below are the key temporal building blocks.
+
 ### Step 1: Frame sampler
 
-Uniform and dense samplers that work on a list of frames (or a video tensor).
-
-```python
-import numpy as np
-
-def sample_uniform(num_frames_total, T):
-    if num_frames_total <= T:
-        return list(range(num_frames_total)) + [num_frames_total - 1] * (T - num_frames_total)
-    step = num_frames_total / T
-    return [int(i * step) for i in range(T)]
-
-
-def sample_dense(num_frames_total, T, rng=None):
-    rng = rng or np.random.default_rng()
-    if num_frames_total <= T:
-        return list(range(num_frames_total)) + [num_frames_total - 1] * (T - num_frames_total)
-    start = int(rng.integers(0, num_frames_total - T + 1))
-    return list(range(start, start + T))
-```
-
-Both return `T` indices that you use to slice the video tensor.
+Uniform and dense samplers (`sample_uniform`, `sample_dense` in [`code/main.py`](../code/main.py), with a `num_frames_total <= 0` guard) slice `T` indices from any clip length, padding short clips by repeating the final frame (e.g., `sample_uniform(5, 8) -> [0, 1, 2, 3, 4, 4, 4, 4]`).
 
 ### Step 2: A 2D+pool baseline
 
-Run a 2D ResNet-18 over every frame, average-pool features, classify.
+Run a 2D ResNet-18 over every frame, average-pool features, classify. Use `.reshape(...)` instead of `.view(...)` so non-contiguous video slices never fail:
 
 ```python
 import torch
@@ -157,81 +139,53 @@ import torch.nn as nn
 from torchvision.models import resnet18, ResNet18_Weights
 
 class FramePool(nn.Module):
-    def __init__(self, num_classes=400, pretrained=True):
+    def __init__(self, num_classes=400, pretrained=False):
         super().__init__()
         weights = ResNet18_Weights.IMAGENET1K_V1 if pretrained else None
         backbone = resnet18(weights=weights)
-        self.features = nn.Sequential(*(list(backbone.children())[:-1]))  # global avg pool kept
+        self.features = nn.Sequential(*(list(backbone.children())[:-1]))
         self.head = nn.Linear(512, num_classes)
 
     def forward(self, x):
         # x: (N, T, 3, H, W)
         N, T = x.shape[:2]
-        x = x.view(N * T, *x.shape[2:])
-        feats = self.features(x).view(N, T, -1)
-        pooled = feats.mean(dim=1)
-        return self.head(pooled)
-
-model = FramePool(num_classes=10)
-x = torch.randn(2, 8, 3, 224, 224)
-print(f"output: {model(x).shape}")
-print(f"params: {sum(p.numel() for p in model.parameters()):,}")
+        feats = self.features(x.reshape(N * T, *x.shape[2:])).reshape(N, T, -1)
+        return self.head(feats.mean(dim=1))
 ```
 
-Eleven million parameters, ImageNet pretrained, runs per-frame, averages, classifies. This baseline is often within 5-10 points of proper 3D models on appearance-heavy tasks — sometimes better, because it reuses a stronger ImageNet backbone.
+### Step 3: Inflating 2D weights to 3D and Factorised `(2+1)D` Conv
 
-### Step 3: An I3D-style inflated 3D conv
+`inflate_2d_to_3d(conv2d, time_kernel=3)` in [`code/main.py`](../code/main.py) repeats a 2D kernel along time, divides by `time_kernel` to preserve activation scale, and preserves any 2D bias and integer/tuple stride/padding.
 
-Turn a single 2D conv into a 3D conv by repeating weights along a new time axis.
-
-```python
-def inflate_2d_to_3d(conv2d, time_kernel=3):
-    out_c, in_c, kh, kw = conv2d.weight.shape
-    weight_3d = conv2d.weight.data.unsqueeze(2)  # (out, in, 1, kh, kw)
-    weight_3d = weight_3d.repeat(1, 1, time_kernel, 1, 1) / time_kernel
-    conv3d = nn.Conv3d(in_c, out_c, kernel_size=(time_kernel, kh, kw),
-                        padding=(time_kernel // 2, conv2d.padding[0], conv2d.padding[1]),
-                        stride=(1, conv2d.stride[0], conv2d.stride[1]),
-                        bias=False)
-    conv3d.weight.data = weight_3d
-    return conv3d
-
-conv2d = nn.Conv2d(3, 64, kernel_size=3, padding=1, bias=False)
-conv3d = inflate_2d_to_3d(conv2d, time_kernel=3)
-print(f"2D weight shape:  {tuple(conv2d.weight.shape)}")
-print(f"3D weight shape:  {tuple(conv3d.weight.shape)}")
-x = torch.randn(1, 3, 8, 56, 56)
-print(f"3D output shape:  {tuple(conv3d(x).shape)}")
-```
-
-The division by `time_kernel` keeps the activation magnitudes roughly constant — important for not breaking batch-norm statistics on the first pass.
-
-### Step 4: Factorised (2+1)D conv
-
-Split a 3D conv into a 2D (spatial) and a 1D (temporal) conv. Same receptive field, fewer parameters, better accuracy on some benchmarks.
+`Conv2Plus1D` splits a 3D conv into a 2D spatial conv + BN + ReLU + 1D temporal conv. Notice the `mid_c` formula is chosen to **match** a full 3D conv's parameter budget while inserting an extra ReLU non-linearity between space and time:
 
 ```python
 class Conv2Plus1D(nn.Module):
     def __init__(self, in_c, out_c, kernel_size=3):
         super().__init__()
-        mid_c = (in_c * out_c * kernel_size * kernel_size * kernel_size) \
-                // (in_c * kernel_size * kernel_size + out_c * kernel_size)
-        self.spatial = nn.Conv3d(in_c, mid_c, kernel_size=(1, kernel_size, kernel_size),
-                                 padding=(0, kernel_size // 2, kernel_size // 2), bias=False)
+        mid_c = max(8, (in_c * out_c * kernel_size ** 3) // (in_c * kernel_size ** 2 + out_c * kernel_size))
+        self.spatial = nn.Conv3d(in_c, mid_c, (1, kernel_size, kernel_size), padding=(0, kernel_size // 2, kernel_size // 2), bias=False)
         self.bn = nn.BatchNorm3d(mid_c)
         self.act = nn.ReLU(inplace=True)
-        self.temporal = nn.Conv3d(mid_c, out_c, kernel_size=(kernel_size, 1, 1),
-                                  padding=(kernel_size // 2, 0, 0), bias=False)
+        self.temporal = nn.Conv3d(mid_c, out_c, (kernel_size, 1, 1), padding=(kernel_size // 2, 0, 0), bias=False)
 
     def forward(self, x):
         return self.temporal(self.act(self.bn(self.spatial(x))))
-
-c = Conv2Plus1D(3, 64)
-x = torch.randn(1, 3, 8, 56, 56)
-print(f"(2+1)D output: {tuple(c(x).shape)}")
 ```
 
-A full R(2+1)D network is the same as a ResNet-18 with every 3x3 conv replaced by `Conv2Plus1D`.
+For `in_c = 3, out_c = 64, K = 3`: a `3×3` 2D conv has `1,728` weights, a `3×3×3` 3D conv has `5,184`, and `(2+1)D` (`mid_c = 23`) has `23×27 + 23×192 = 5,037` weights plus an extra ReLU.
+
+### What You Should See
+
+Running `python3 code/main.py`:
+
+```text
+uniform(100, 8): [0, 12, 25, 37, 50, 62, 75, 87]
+uniform(5, 8):   [0, 1, 2, 3, 4, 4, 4, 4]
+FramePool(10)    output=(2, 10)   params=11,181,642
+inflated 3D conv (64, 3, 3, 3, 3) output=(1, 64, 8, 56, 56)
+Conv2Plus1D(3,64) mid_c=23        output=(1, 64, 8, 56, 56)
+```
 
 ## Use It
 
@@ -248,6 +202,7 @@ This lesson produces:
 
 - `outputs/prompt-video-architecture-picker.md` — a prompt that picks 2D+pool / I3D / (2+1)D / transformer based on appearance-vs-motion, dataset size, and compute budget.
 - `outputs/skill-frame-sampler-auditor.md` — a skill that inspects a video pipeline's sampler and flags common bugs: off-by-one index, uneven sampling when `num_frames < T`, lack of aspect-preserving crop, etc.
+- Runnable PyTorch video primitives in [`code/main.py`](../code/main.py).
 
 ## Exercises
 
@@ -262,7 +217,7 @@ This lesson produces:
 | 2D + pool | "Per-frame classifier" | Run a 2D CNN on every sampled frame, average-pool features across time, classify |
 | 3D convolution | "Spatio-temporal kernel" | Kernel that convolves over (T, H, W); can model motion natively |
 | Inflation | "Lift 2D weights to 3D" | Initialise 3D conv weights by repeating a 2D conv's weights along the new time axis, then divide by kernel_T to preserve activation scale |
-| (2+1)D | "Factorised conv" | Split 3D into 2D spatial + 1D temporal; fewer parameters, extra non-linearity between |
+| (2+1)D | "Factorised conv" | Split 3D into 2D spatial + 1D temporal at the same parameter budget, adding an extra ReLU non-linearity between them |
 | Divided attention | "Time then space" | Transformer block with two attentions per layer: one over tokens at the same frame, one over tokens at the same position |
 | Clip | "T-frame window" | A sampled subsequence of T frames; the unit a video model consumes |
 | Clip vs video accuracy | "Two eval settings" | Clip = one sample per video, video = average across multiple sampled clips |
