@@ -3,8 +3,8 @@
 > An image is a tensor of light samples. Every vision model you will ever use starts from this one fact.
 
 **Type:** Build
-**Languages:** Python
-**Prerequisites:** Phase 1 Lesson 12 (Tensor Operations), Phase 3 Lesson 11 (Intro to PyTorch)
+**Languages:** Python, Julia
+**Prerequisites:** [Phase 1 Lesson 12](../../../01-math-foundations/12-tensor-operations/docs/en.md) (Tensor Operations), [Phase 3 Lesson 11](../../../03-deep-learning-core/11-intro-to-pytorch/docs/en.md) (Intro to PyTorch)
 **Time:** ~45 minutes
 
 ## Learning Objectives
@@ -111,27 +111,9 @@ CHW exists because convolution kernels slide across H and W. Keeping the channel
 
 The one-line conversion you will type a thousand times:
 
-```
+```python
 img_chw = img_hwc.transpose(2, 0, 1)      # NumPy
 img_chw = img_hwc.permute(2, 0, 1)        # PyTorch tensor
-```
-
-Memory layout, visualised:
-
-```mermaid
-flowchart TB
-    subgraph HWC["HWC — pixels stored interleaved (PIL, OpenCV, JPEG)"]
-        H1["row 0: R G B | R G B | R G B ..."]
-        H2["row 1: R G B | R G B | R G B ..."]
-        H3["row 2: R G B | R G B | R G B ..."]
-    end
-    subgraph CHW["CHW — channels stored as stacked planes (PyTorch, cuDNN)"]
-        C1["plane R: entire H x W of red values"]
-        C2["plane G: entire H x W of green values"]
-        C3["plane B: entire H x W of blue values"]
-    end
-    HWC -->|"transpose(2, 0, 1)"| CHW
-    CHW -->|"transpose(1, 2, 0)"| HWC
 ```
 
 ### Byte ranges and dtype
@@ -145,6 +127,11 @@ Three conventions dominate:
 | Standardized | `float32` | roughly [-2, +2] | After subtracting mean and dividing by std |
 
 Convolutional networks were trained on standardized inputs. ImageNet stats `mean=[0.485, 0.456, 0.406]`, `std=[0.229, 0.224, 0.225]` are the arithmetic mean and standard deviation of the three channels over the full ImageNet training set, computed on [0, 1] normalized pixels. Feeding raw `uint8` into a model that expects standardized float is the single most common silent failure in applied vision.
+
+**One-pixel hand trace** for RGB `(210, 140, 30)`:
+1. **Normalize to `[0, 1]`:** `[210/255, 140/255, 30/255] = [0.824, 0.549, 0.118]`.
+2. **Standardize (ImageNet):** `[(0.824 - 0.485)/0.229, (0.549 - 0.456)/0.224, (0.118 - 0.406)/0.225] = [+1.48, +0.42, -1.28]`.
+3. **BT.601 Grayscale:** `0.299(210) + 0.587(140) + 0.114(30) = 62.79 + 82.18 + 3.42 = 148.4` (`148` in `uint8`).
 
 ### Color spaces and why they exist
 
@@ -196,20 +183,18 @@ Lanczos               slowest, best quality, used for final display
 
 Rule of thumb: bilinear for training, bicubic or lanczos for assets you will look at, nearest for anything containing integer class IDs.
 
-```figure
-conv-output-size
-```
-
 ## Build It
+
+The complete runnable script—including `synthetic_image()`, `rgb_to_hsv()`, nearest/bilinear/bicubic resize, and roughness benchmarks—lives in [`code/main.py`](../code/main.py) (with a Julia port in [`code/main.jl`](../code/main.jl)). Below are the core tensor operations.
 
 ### Step 1: Build an image tensor and inspect its shape
 
-Start with a deterministic synthetic image so the first lab runs offline with only NumPy. File decoding is a separate boundary: once a JPEG or PNG decoder returns RGB bytes, every tensor operation below is the same.
+Start with a deterministic synthetic image (`synthetic_image` in [`code/main.py`](../code/main.py)) so the first lab runs offline with only NumPy. File decoding is a separate boundary: once a JPEG or PNG decoder returns RGB bytes, every tensor operation below is the same.
 
 ```python
 import numpy as np
 
-def synthetic_rgb(h=128, w=192, seed=0):
+def synthetic_image(h=128, w=192, seed=0):
     rng = np.random.default_rng(seed)
     yy, xx = np.meshgrid(np.linspace(0, 1, h), np.linspace(0, 1, w), indexing="ij")
     r = (np.sin(xx * 6) * 0.5 + 0.5) * 255
@@ -218,80 +203,23 @@ def synthetic_rgb(h=128, w=192, seed=0):
     rgb = np.stack([r, g, b], axis=-1) + rng.normal(0, 6, (h, w, 3))
     return np.clip(rgb, 0, 255).astype(np.uint8)
 
-arr = synthetic_rgb()
-
-print(f"type:   {type(arr).__name__}")
-print(f"dtype:  {arr.dtype}")
-print(f"shape:  {arr.shape}     # (H, W, C)")
-print(f"min:    {arr.min()}")
-print(f"max:    {arr.max()}")
-print(f"pixel at (0, 0): {arr[0, 0]}")
+arr = synthetic_image()
+print(f"dtype={arr.dtype} shape={arr.shape} range=[{arr.min()}, {arr.max()}]")
 ```
 
-Expected output: `shape: (H, W, 3)`, `dtype: uint8`, range `[0, 255]`. That is the canonical decoded representation whether the bytes came from a camera, an image decoder, or this synthetic generator.
-
-### Step 2: Split channels and re-order layout
-
-Pull out R, G, B separately, then convert from HWC to CHW for PyTorch.
+### Step 2: Split channels, convert layout, and grayscale
 
 ```python
-R = arr[:, :, 0]
-G = arr[:, :, 1]
-B = arr[:, :, 2]
-print(f"R shape: {R.shape}, mean: {R.mean():.1f}")
-print(f"G shape: {G.shape}, mean: {G.mean():.1f}")
-print(f"B shape: {B.shape}, mean: {B.mean():.1f}")
+arr_chw = arr.transpose(2, 0, 1)  # (3, H, W)
 
-arr_chw = arr.transpose(2, 0, 1)
-print(f"\nHWC shape: {arr.shape}")
-print(f"CHW shape: {arr_chw.shape}")
-```
-
-Three grayscale planes, one per channel. CHW just reorders the axes; no data copy is strictly required when the memory layout allows it.
-
-### Step 3: Grayscale and HSV conversions
-
-Weighted-sum grayscale, then a manual RGB-to-HSV.
-
-```python
 def rgb_to_grayscale(rgb):
     weights = np.array([0.299, 0.587, 0.114], dtype=np.float32)
     return (rgb.astype(np.float32) @ weights).astype(np.uint8)
-
-def rgb_to_hsv(rgb):
-    rgb_f = rgb.astype(np.float32) / 255.0
-    r, g, b = rgb_f[..., 0], rgb_f[..., 1], rgb_f[..., 2]
-    cmax = np.max(rgb_f, axis=-1)
-    cmin = np.min(rgb_f, axis=-1)
-    delta = cmax - cmin
-
-    h = np.zeros_like(cmax)
-    mask = delta > 0
-    argmax = np.argmax(rgb_f, axis=-1)
-    rmax = mask & (argmax == 0)
-    gmax = mask & (argmax == 1)
-    bmax = mask & (argmax == 2)
-    h[rmax] = ((g[rmax] - b[rmax]) / delta[rmax]) % 6
-    h[gmax] = ((b[gmax] - r[gmax]) / delta[gmax]) + 2
-    h[bmax] = ((r[bmax] - g[bmax]) / delta[bmax]) + 4
-    h = h * 60.0
-
-    s = np.divide(delta, cmax, out=np.zeros_like(delta), where=cmax > 0)
-    v = cmax
-    return np.stack([h, s, v], axis=-1)
-
-gray = rgb_to_grayscale(arr)
-hsv = rgb_to_hsv(arr)
-print(f"gray shape: {gray.shape}, range: [{gray.min()}, {gray.max()}]")
-print(f"hsv   shape: {hsv.shape}")
-print(f"hue range: [{hsv[..., 0].min():.1f}, {hsv[..., 0].max():.1f}] degrees")
-print(f"sat range: [{hsv[..., 1].min():.2f}, {hsv[..., 1].max():.2f}]")
-print(f"val range: [{hsv[..., 2].min():.2f}, {hsv[..., 2].max():.2f}]")
 ```
 
-Hue comes out in degrees, saturation and value in [0, 1]. That matches the OpenCV `hsv_full` convention.
+[`code/main.py`](../code/main.py) also implements `rgb_to_hsv(rgb)` in NumPy, returning hue in degrees `[0, 360)` and saturation/value in `[0, 1]` (matching OpenCV's `float32` `COLOR_BGR2HSV` convention; OpenCV's `uint8` `COLOR_BGR2HSV_FULL` rescales all three channels to `[0, 255]`).
 
-### Step 4: Normalize, standardize, and reverse it
+### Step 3: Normalize, standardize, and reverse it
 
 Go from raw bytes to the exact tensor a pretrained ImageNet model expects, then back.
 
@@ -302,76 +230,39 @@ std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 def preprocess_imagenet(rgb_uint8):
     x = rgb_uint8.astype(np.float32) / 255.0
     x = (x - mean) / std
-    x = x.transpose(2, 0, 1)
-    return x
+    return x.transpose(2, 0, 1)
 
 def deprocess_imagenet(chw_float32):
-    x = chw_float32.transpose(1, 2, 0)
-    x = x * std + mean
-    x = np.clip(x * 255.0, 0, 255).astype(np.uint8)
-    return x
-
-x = preprocess_imagenet(arr)
-print(f"preprocessed shape: {x.shape}     # (C, H, W)")
-print(f"preprocessed dtype: {x.dtype}")
-print(f"preprocessed mean per channel:  {x.mean(axis=(1, 2)).round(3)}")
-print(f"preprocessed std  per channel:  {x.std(axis=(1, 2)).round(3)}")
-
-roundtrip = deprocess_imagenet(x)
-max_diff = np.abs(roundtrip.astype(int) - arr.astype(int)).max()
-print(f"roundtrip max pixel diff: {max_diff}    # should be 0 or 1")
+    x = chw_float32.transpose(1, 2, 0) * std + mean
+    return np.clip(x * 255.0, 0, 255).astype(np.uint8)
 ```
 
-Per-channel mean should be close to zero, std close to one. The preprocess/deprocess pair is exactly what every torchvision `transforms.Normalize` call is doing under the hood.
+On natural ImageNet-like photos, per-channel mean lands near `0` and std near `1`. On our synthetic gradient (whose blue channel averages ~`63/255 = 0.25`), the standardized blue mean is `-0.70`, which is expected—the stats normalize relative to ImageNet, not to the single image.
 
-### Step 5: Resize from scratch
+### Step 4: Resize from scratch (nearest vs bilinear vs bicubic)
 
-Nearest neighbor rounds each output coordinate to one source pixel. Bilinear interpolation finds the four surrounding pixels and blends them by distance. Both implementations below use endpoint-aligned coordinates so the first and last source pixels stay fixed.
+Nearest neighbor rounds each output coordinate to one source pixel; bilinear interpolation blends the four surrounding pixels by fractional distance `wx, wy` (`nearest_resize`, `bilinear_resize`, and Catmull-Rom `bicubic_resize` are implemented in [`code/main.py`](../code/main.py)).
 
-```python
-def resize_coordinates(source_length, target_length):
-    if target_length == 1:
-        return np.zeros(1, dtype=np.float32)
-    return np.linspace(0, source_length - 1, target_length, dtype=np.float32)
+### What You Should See
 
-def nearest_resize(image, target_height, target_width):
-    y = np.rint(resize_coordinates(image.shape[0], target_height)).astype(int)
-    x = np.rint(resize_coordinates(image.shape[1], target_width)).astype(int)
-    return image[y[:, None], x[None, :]]
+Running `python3 code/main.py`:
 
-def bilinear_resize(image, target_height, target_width):
-    y = resize_coordinates(image.shape[0], target_height)
-    x = resize_coordinates(image.shape[1], target_width)
-    y0 = np.floor(y).astype(int)
-    x0 = np.floor(x).astype(int)
-    y1 = np.minimum(y0 + 1, image.shape[0] - 1)
-    x1 = np.minimum(x0 + 1, image.shape[1] - 1)
-    wy = (y - y0)[:, None, None]
-    wx = (x - x0)[None, :, None]
-
-    source = image.astype(np.float32)
-    top = source[y0[:, None], x0[None, :]] * (1 - wx)
-    top += source[y0[:, None], x1[None, :]] * wx
-    bottom = source[y1[:, None], x0[None, :]] * (1 - wx)
-    bottom += source[y1[:, None], x1[None, :]] * wx
-    result = top * (1 - wy) + bottom * wy
-    return np.clip(np.rint(result), 0, 255).astype(image.dtype)
-
-target_height = arr.shape[0] * 3
-target_width = arr.shape[1] * 3
-nearest = nearest_resize(arr, target_height, target_width)
-bilinear = bilinear_resize(arr, target_height, target_width)
-
-def local_roughness(x):
-    gy = np.diff(x.astype(float), axis=0)
-    gx = np.diff(x.astype(float), axis=1)
-    return float(np.abs(gy).mean() + np.abs(gx).mean())
-
-for name, out in [("nearest", nearest), ("bilinear", bilinear)]:
-    print(f"{name:>8}  shape={out.shape}  roughness={local_roughness(out):6.2f}")
+```text
+source: deterministic synthetic RGB image (offline)
+[raw] dtype=uint8 shape=(128, 192, 3) min=0 max=255 per-channel mean=[127.8, 126.99, 63.48]
+HWC shape: (128, 192, 3)   CHW shape: (3, 128, 192)
+grayscale shape: (128, 192)
+hsv hue range:   [0.0, 359.7] deg
+preprocessed shape: (3, 128, 192)  dtype: float32
+per-channel mean: [0.071, 0.188, -0.698]
+per-channel std:  [1.570, 1.300, 0.988]
+roundtrip max pixel diff: 1
+ nearest  shape=(384, 576, 3)  roughness=  4.34
+bilinear  shape=(384, 576, 3)  roughness=  3.23
+ bicubic  shape=(384, 576, 3)  roughness=  3.98
 ```
 
-Nearest scores highest on roughness because it keeps hard edges. Bilinear is smoother because every new pixel blends two positions on each axis. The runnable companion extends the same separable idea to four neighbors per axis with a Catmull-Rom cubic kernel, then prints all three results without an image library.
+Nearest scores highest on roughness because it keeps blocky stair-step edges; bilinear is smoothest; bicubic sits in between with sharper transitions.
 
 ## Use It
 
@@ -381,7 +272,7 @@ PyTorch performs the same operations on batched, device-aware tensors. The code 
 import torch
 import torch.nn.functional as F
 
-image_hwc = torch.from_numpy(synthetic_rgb(256, 320))
+image_hwc = torch.from_numpy(synthetic_image(256, 320))
 batch = image_hwc.permute(2, 0, 1).unsqueeze(0).float() / 255.0
 
 height, width = batch.shape[-2:]
@@ -418,12 +309,13 @@ This lesson produces:
 
 - `outputs/prompt-vision-preprocessing-audit.md` — a prompt that turns any model card or dataset card into a checklist of the exact preprocessing invariants a team must honour.
 - `outputs/skill-image-tensor-inspector.md` — a skill that, given any image-shaped tensor or array, reports dtype, layout, range, and whether it looks raw, normalized, or standardized.
+- Runnable implementations in [`code/main.py`](../code/main.py) and [`code/main.jl`](../code/main.jl).
 
 ## Exercises
 
 1. **(Easy)** Create a 2x2 RGB `uint8` array with four distinct colors. Convert HWC to CHW and back, print both shapes, and prove the round trip preserves every value.
 2. **(Medium)** Write `standardize(img, mean, std)` and its inverse that together pass a `roundtrip_max_diff <= 1` test on any uint8 image. Your functions must work on a single image in HWC and on a batch in NCHW with the same call.
-3. **(Hard)** Take a 3-channel ImageNet-standardized tensor and run it through a 1x1 conv that learns a weighted mixture of RGB into a single grayscale channel. Initialize the weights to `[0.299, 0.587, 0.114]`, freeze them, and verify the output matches your manual `rgb_to_grayscale` to within floating-point error. What other classical color-space transforms can be written as 1x1 convolutions?
+3. **(Hard)** Take a 3-channel normalized `[0, 1]` RGB tensor and run it through a 1x1 conv with frozen weights `[0.299, 0.587, 0.114]` (and `bias=False`), verifying the output matches `rgb_to_grayscale` (divided by 255) to within floating-point error. Then derive the adjusted 1x1 conv weights and bias needed to get the same grayscale output directly from an **ImageNet-standardized** tensor. What other classical color-space transforms can be written as 1x1 convolutions?
 
 ## Key Terms
 
