@@ -4,7 +4,7 @@
 
 **Type:** Learn + Use
 **Languages:** Python
-**Prerequisites:** Phase 4 Lesson 14 (ViT), Phase 4 Lesson 18 (CLIP), Phase 7 Lesson 02 (Self-Attention)
+**Prerequisites:** [Phase 4 Lesson 14](../../14-vision-transformers/docs/en.md) (ViT), [Phase 4 Lesson 18](../../18-open-vocab-clip/docs/en.md) (CLIP), [Phase 7 Lesson 02](../../../07-transformers-and-llms/02-self-attention/docs/en.md) (Self-Attention, optional preview)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -16,7 +16,7 @@
 
 ## The Problem
 
-CLIP (Phase 4 Lesson 18) gives you a shared embedding space for images and text, which is enough for zero-shot classification and retrieval. It cannot answer "how many red cars are in this image?" because CLIP does not generate text — it only scores similarities.
+CLIP ([Lesson 04.18](../../18-open-vocab-clip/docs/en.md)) gives you a shared embedding space for images and text, which is enough for zero-shot classification and retrieval. It cannot answer "how many red cars are in this image?" because CLIP does not generate text — it only scores similarities.
 
 Vision-Language Models (VLMs) — Qwen3-VL, InternVL3.5, LLaVA-Next, GLM-4.6V — bolt a CLIP-family image encoder to a full language model. The model sees an image plus a question and generates an answer. In 2026 open-source VLMs rival or beat GPT-5 and Gemini-2.5-Pro on multimodal benchmarks (MMMU, MMBench, DocVQA, ChartQA, MathVista, OSWorld).
 
@@ -26,29 +26,11 @@ The trio of pieces (ViT, projector, LLM) is the standard. The differences betwee
 
 ### The ViT-MLP-LLM architecture
 
-```mermaid
-flowchart LR
-    IMG["Image<br/>(H x W x 3)"] --> ViT["Vision encoder<br/>(ViT, CLIP-L,<br/>SigLIP, DINOv3)"]
-    ViT --> FEATS["Image tokens<br/>(N, d_vit)"]
-    FEATS --> PROJ["Projector<br/>(2-4 layer MLP<br/>or Q-former)"]
-    PROJ --> VTOK["Image tokens<br/>in LLM space<br/>(N, d_llm)"]
-    TXT["Text prompt"] --> TOK["LLM tokenizer"]
-    TOK --> TTOK["Text tokens<br/>(M, d_llm)"]
-    VTOK --> CONCAT["Interleave<br/>or concat"]
-    TTOK --> CONCAT
-    CONCAT --> LLM["Decoder LLM<br/>(Qwen3, LLaMA, etc.)"]
-    LLM --> OUT["Text answer"]
+1. **Vision encoder** — a pretrained ViT (CLIP-L/14, SigLIP, DINOv3, or a fine-tuned variant) producing `N` patch tokens of dim `d_vit` (e.g., a `336×336` image with `patch=14` yields `(336/14)² = 576` tokens).
+2. **Projector** — a 2–4 layer MLP (or Q-former) mapping `(B, N, d_vit) → (B, N, d_llm)`. For `d_vit = 768` and `d_llm = 4096`, a 2-layer MLP (`768→4096→4096`) is only `768×4096 + 4096×4096 ≈ 19.9M` parameters (~0.25% of an 8B LLM).
+3. **LLM** — a decoder-only language model (Qwen3, Llama, Mistral, GLM, InternLM) that reads the interleaved vision + text tokens and generates text.
 
-    style ViT fill:#dbeafe,stroke:#2563eb
-    style PROJ fill:#fef3c7,stroke:#d97706
-    style LLM fill:#dcfce7,stroke:#16a34a
-```
-
-1. **Vision encoder** — a pretrained ViT (CLIP-L/14, SigLIP, DINOv3, or a fine-tuned variant). Produces patch tokens.
-2. **Projector** — a small module (2-4 layer MLP, or a Q-former) that maps vision tokens into the LLM's embedding dimension. This is where most of the fine-tuning happens.
-3. **LLM** — a decoder-only language model (Qwen3, Llama, Mistral, GLM, InternLM). Reads the vision + text tokens in sequence, generates text.
-
-All three pieces are trainable in principle. In practice, the vision encoder and LLM stay mostly frozen while the projector trains — a few billion parameters of signal for cheap.
+All three pieces are trainable in principle. In stage 1, the vision encoder and LLM stay frozen while only the ~20M-parameter projector trains — aligning vision and language for a tiny fraction of full pretraining cost.
 
 ### DeepStack
 
@@ -71,7 +53,7 @@ Most LoRA fine-tunes target stage 3 with a small labelled dataset.
 | Qwen3-VL-235B-A22B (MoE) | 235B (22B active) | custom ViT + DeepStack | Qwen3 | 256K | General SOTA, GUI agent |
 | Qwen3-VL-30B-A3B (MoE) | 30B (3B active) | custom ViT + DeepStack | Qwen3 | 256K | Smaller MoE alternative |
 | Qwen3-VL-8B (dense) | 8B | custom ViT | Qwen3 | 128K | Production dense default |
-| InternVL3.5-38B | 38B | InternViT-6B | Qwen3 + GPT-OSS | 128K | Strong MMBench / MMVet |
+| InternVL3.5-38B | 38B | InternViT-6B | Qwen3-32B | 128K | Strong MMBench / MMVet |
 | InternVL3.5-241B-A28B | 241B (28B active) | InternViT-6B | Qwen3 | 128K | Competitive with GPT-4o |
 | LLaVA-Next 72B | 72B | SigLIP | Llama-3 | 32K | Open, easy to fine-tune |
 | GLM-4.6V | ~70B | custom | GLM | 64K | Open-source, strong OCR |
@@ -111,33 +93,11 @@ v4-vlm-projector
 
 ## Build It
 
-### Step 1: The projector
+The complete runnable projector trainer—`Projector`, `deepstack_features`, `ToyVLM`, 200-step synthetic training loop, and `cross_modal_error_rate`—lives in [`code/main.py`](../code/main.py). Below are the projector, `<image>` token merge, and CMER monitor.
 
-The part you will train most often. 2-4 layer MLP with GELU.
+### Step 1: Projector and `<image>` token merge
 
-```python
-import torch
-import torch.nn as nn
-
-
-class Projector(nn.Module):
-    def __init__(self, vit_dim=768, llm_dim=4096, hidden=4096):
-        super().__init__()
-        self.net = nn.Sequential(
-            nn.Linear(vit_dim, hidden),
-            nn.GELU(),
-            nn.Linear(hidden, llm_dim),
-        )
-
-    def forward(self, x):
-        return self.net(x)
-```
-
-Input is a `(N_patches, d_vit)` token tensor. Output is `(N_patches, d_llm)`. The LLM treats every output row as just another token.
-
-### Step 2: Assemble ViT-MLP-LLM end-to-end
-
-Skeleton of the forward pass for a minimal VLM. Real code uses `transformers`; this is the conceptual layout.
+A 2-layer GELU MLP maps `(B, N_patches, d_vit) → (B, N_patches, d_llm)` (`Projector(32, 64)` in [`code/main.py`](../code/main.py), or `Projector(768, 4096)` at production width). `MinimalVLM` replaces every `<image>` placeholder token in `input_ids` with the projected vision embeddings before calling `llm(inputs_embeds=...)`:
 
 ```python
 class MinimalVLM(nn.Module):
@@ -177,47 +137,30 @@ class MinimalVLM(nn.Module):
 
 The `<image>` placeholder token in the text gets replaced with real image embeddings — same pattern LLaVA, Qwen-VL, and InternVL use.
 
-### Step 3: CMER computation
-
-A lightweight runtime check.
+### Step 2: CMER computation and `ToyVLM`
 
 ```python
 import torch.nn.functional as F
 
-
 def cross_modal_error_rate(image_emb, text_emb, text_confidence, sim_threshold=0.25, conf_threshold=0.8):
-    """
-    image_emb, text_emb: embeddings of image and generated text (normalised internally)
-    text_confidence:     mean per-token probability in [0, 1]
-    Returns:             fraction of high-confidence outputs with low image-text alignment
-    """
     image_emb = F.normalize(image_emb, dim=-1)
     text_emb = F.normalize(text_emb, dim=-1)
-    sim = (image_emb * text_emb).sum(dim=-1)        # cosine similarity
-    high_conf_low_sim = (text_confidence > conf_threshold) & (sim < sim_threshold)
-    return high_conf_low_sim.float().mean().item()
+    sim = (image_emb * text_emb).sum(dim=-1)
+    return ((text_confidence > conf_threshold) & (sim < sim_threshold)).float().mean().item()
 ```
 
-Treat CMER as a production KPI. Monitor it per endpoint, per prompt type, per customer. Rising CMER indicates the model is starting to hallucinate on some input distribution.
+[`code/main.py`](../code/main.py) also demonstrates `deepstack_features()` (concatenating shallow + middle + deep ViT layer maps) and trains `ToyVLM` for 200 steps on synthetic vision tokens.
 
-### Step 4: Toy VLM classifier (runnable)
+### What You Should See
 
-Demonstrate the projector trains. Fake "ViT features" go in; a tiny LLM-style token predicts a class.
+Running `python3 code/main.py`:
 
-```python
-class ToyVLM(nn.Module):
-    def __init__(self, vit_dim=32, llm_dim=64, num_classes=5):
-        super().__init__()
-        self.projector = Projector(vit_dim, llm_dim, hidden=64)
-        self.head = nn.Linear(llm_dim, num_classes)
-
-    def forward(self, vision_tokens):
-        projected = self.projector(vision_tokens)
-        pooled = projected.mean(dim=1)
-        return self.head(pooled)
+```text
+ToyVLM step   0  loss=1.621  acc=0.22
+ToyVLM step 199  loss=0.042  acc=1.00
+CMER (grounded batch):     0.00
+CMER (hallucinated batch): 0.75
 ```
-
-One can fit this on synthetic (feature, class) pairs in under 200 steps — enough to show the projector pattern works.
 
 ## Use It
 
@@ -228,13 +171,13 @@ Three ways production teams use VLMs in 2026:
 - **Fine-tune on domain** — load Qwen2.5-VL-7B or LLaVA-1.6-7B, LoRA on 5k-50k custom examples, serve with `vllm` or `TGI`.
 
 ```python
-from transformers import AutoProcessor, AutoModelForVision2Seq
+from transformers import AutoProcessor, AutoModelForImageTextToText
 import torch
 from PIL import Image
 
 model_id = "Qwen/Qwen3-VL-8B-Instruct"
 processor = AutoProcessor.from_pretrained(model_id)
-model = AutoModelForVision2Seq.from_pretrained(model_id, torch_dtype=torch.bfloat16, device_map="auto")
+model = AutoModelForImageTextToText.from_pretrained(model_id, torch_dtype=torch.bfloat16, device_map="auto")
 
 messages = [{
     "role": "user",
@@ -256,6 +199,7 @@ This lesson produces:
 
 - `outputs/prompt-vlm-selector.md` — picks Qwen3-VL / InternVL3.5 / LLaVA-Next / API given accuracy, latency, context length, and budget.
 - `outputs/skill-cmer-monitor.md` — emits the code to instrument a production VLM endpoint with cross-modal error rate, per-endpoint dashboards, and alerting thresholds.
+- Runnable PyTorch projector, DeepStack, and CMER demo in [`code/main.py`](../code/main.py).
 
 ## Exercises
 
