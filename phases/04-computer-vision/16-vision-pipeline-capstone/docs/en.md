@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python
-**Prerequisites:** Phase 4 Lessons 01-15
+**Prerequisites:** Phase 4 Lessons [01](../../01-image-fundamentals/docs/en.md)–[15](../../15-real-time-edge/docs/en.md)
 **Time:** ~120 minutes
 
 ## Learning Objectives
@@ -24,58 +24,21 @@ This capstone sets up the minimum viable pipeline: detection + classification + 
 
 ## The Concept
 
-### The pipeline
+### The pipeline and data contracts
 
-```mermaid
-flowchart LR
-    REQ["HTTP request<br/>+ image bytes"] --> LOAD["Decode<br/>+ preprocess"]
-    LOAD --> DET["Detector<br/>(YOLO / Mask R-CNN)"]
-    DET --> CROP["Crop + resize<br/>each detection"]
-    CROP --> CLS["Classifier<br/>(ConvNeXt-Tiny)"]
-    CLS --> AGG["Aggregate<br/>detections + classes"]
-    AGG --> SCHEMA["Pydantic<br/>validation"]
-    SCHEMA --> RESP["JSON response"]
+Every production vision service is a seven-stage chain (see the interactive diagram below): decode/preprocess → detector → crop/resize → classifier → aggregate → Pydantic validation → JSON response. The two model stages dominate GPU time, while the five boundary stages are where silent integration bugs live.
 
-    REQ -.->|error| RESP
-
-    style DET fill:#fef3c7,stroke:#d97706
-    style CLS fill:#dbeafe,stroke:#2563eb
-    style SCHEMA fill:#dcfce7,stroke:#16a34a
-```
-
-Seven stages. The two model stages are expensive; the five other stages are where the bugs live.
-
-### Data contracts with Pydantic
-
-Every model boundary becomes a typed object. This turns silent failures into loud ones.
-
-```
-Detection(
-    box: tuple[float, float, float, float],   # (x1, y1, x2, y2), absolute pixels
-    score: float,                              # [0, 1]
-    class_id: int,                             # from detector's label map
-    mask_rle: Optional[str],                   # RLE string if present
-)
-
-PipelineResult(
-    image_id: str,
-    detections: list[Detection],
-    classifications: list[Classification],
-    inference_ms: float,
-)
-```
-
-When a detector returns boxes in `(cx, cy, w, h)` instead of `(x1, y1, x2, y2)`, Pydantic's validation fails at the boundary and you find out immediately instead of debugging a downstream crop that silently returns empty regions.
+Typing every model boundary with Pydantic turns silent failures into loud ones—for example, adding a `@field_validator` on `Detection.box` that checks `x2 > x1` and `y2 > y1` catches `(cx, cy, w, h)` vs `(x1, y1, x2, y2)` mix-ups immediately at the boundary.
 
 ### Where latency goes
 
-Three truths hold in nearly every vision pipeline:
+A typical **33.3 ms (30 fps) GPU budget** breaks down roughly as:
+- **Decode + preprocess (CPU):** ~3–5 ms (JPEG decode, colour conversion, resize).
+- **Detector (GPU):** ~18–22 ms (70–90% of GPU time).
+- **Crop + batched classifier (GPU):** ~4–6 ms.
+- **Postprocess + JSON (CPU):** ~1–2 ms (NMS, RLE encode, serialization).
 
-1. **Preprocessing is often the biggest single block.** Decoding JPEGs, converting colour spaces, resizing — these are CPU-bound and easy to forget.
-2. **The detector dominates GPU time.** 70-90% of GPU time is in the detection forward pass.
-3. **Postprocessing (NMS, RLE encode/decode) is cheap on GPU, expensive on CPU.** Always profile with the actual target.
-
-Knowing the distribution is what turns optimisation into a prioritised list.
+Knowing this distribution turns optimisation into a prioritised list instead of guesswork.
 
 ### Failure modes
 
@@ -97,10 +60,12 @@ v4-vision-pipeline
 
 ## Build It
 
-### Step 1: Data contracts
+The complete offline runnable capstone—with `StubDetector`, `StubClassifier`, `VisionPipeline`, and GPU-synchronised per-stage benchmarking—lives in [`code/main.py`](../code/main.py). Below are the validated data contracts, the production crop/normalisation logic, and a FastAPI serving wrapper.
+
+### Step 1: Data contracts (with box-order validation)
 
 ```python
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from typing import List, Optional, Tuple
 
 class Detection(BaseModel):
@@ -109,13 +74,19 @@ class Detection(BaseModel):
     class_id: int = Field(ge=0)
     mask_rle: Optional[str] = None
 
+    @field_validator("box")
+    @classmethod
+    def check_xyxy(cls, b):
+        x1, y1, x2, y2 = b
+        if x2 < x1 or y2 < y1:
+            raise ValueError(f"Expected (x1, y1, x2, y2) with x2>=x1, y2>=y1, got {b}")
+        return b
 
 class Classification(BaseModel):
     detection_index: int
     class_id: int
     class_name: str
     score: float = Field(ge=0, le=1)
-
 
 class PipelineResult(BaseModel):
     image_id: str
@@ -124,189 +95,77 @@ class PipelineResult(BaseModel):
     inference_ms: float
 ```
 
-Five seconds of code saves an hour of debugging on any serious pipeline.
+### Step 2: Crop clamping and ImageNet normalisation
 
-### Step 2: A minimal Pipeline class
+In [`code/main.py`](../code/main.py), `VisionPipeline.run()` clamps every box coordinate cleanly to `[0, W]` / `[0, H]` (preventing inverted boxes when `x1 > W`), skips tiny boxes below `min_crop`, resizes each crop, and applies ImageNet mean/std normalisation before feeding an ImageNet-pretrained classifier like `convnext_tiny`:
 
 ```python
-import time
-import numpy as np
-import torch
-from PIL import Image
+IMAGENET_MEAN = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
+IMAGENET_STD = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
 
-class VisionPipeline:
-    def __init__(self, detector, classifier, class_names,
-                 device="cpu", min_crop=32):
-        self.detector = detector.to(device).eval()
-        self.classifier = classifier.to(device).eval()
-        self.class_names = class_names
-        self.device = device
-        self.min_crop = min_crop
-
-    def preprocess(self, image):
-        """
-        image: PIL.Image or np.ndarray (H, W, 3) uint8
-        returns: CHW float tensor on device
-        """
-        if isinstance(image, Image.Image):
-            image = np.asarray(image.convert("RGB"))
-        tensor = torch.from_numpy(image).permute(2, 0, 1).float() / 255.0
-        return tensor.to(self.device)
-
-    @torch.no_grad()
-    def detect(self, image_tensor):
-        return self.detector([image_tensor])[0]
-
-    @torch.no_grad()
-    def classify(self, crops):
-        if len(crops) == 0:
-            return []
-        batch = torch.stack(crops).to(self.device)
-        logits = self.classifier(batch)
-        probs = logits.softmax(-1)
-        scores, cls = probs.max(-1)
-        return list(zip(cls.tolist(), scores.tolist()))
-
-    def run(self, image, image_id="anonymous"):
-        t0 = time.perf_counter()
-        tensor = self.preprocess(image)
-        det = self.detect(tensor)
-
-        crops = []
-        detections = []
-        valid_indices = []
-        for i, (box, score, cls) in enumerate(zip(det["boxes"], det["scores"], det["labels"])):
-            x1, y1, x2, y2 = [max(0, int(b)) for b in box.tolist()]
-            x2 = min(x2, tensor.shape[-1])
-            y2 = min(y2, tensor.shape[-2])
-            detections.append(Detection(
-                box=(x1, y1, x2, y2),
-                score=float(score),
-                class_id=int(cls),
-            ))
-            if (x2 - x1) < self.min_crop or (y2 - y1) < self.min_crop:
-                continue
-            crop = tensor[:, y1:y2, x1:x2]
-            crop = torch.nn.functional.interpolate(
-                crop.unsqueeze(0),
-                size=(224, 224),
-                mode="bilinear",
-                align_corners=False,
-            )[0]
-            crops.append(crop)
-            valid_indices.append(i)
-
-        class_preds = self.classify(crops)
-
-        classifications = []
-        for valid_idx, (cls_id, cls_score) in zip(valid_indices, class_preds):
-            classifications.append(Classification(
-                detection_index=valid_idx,
-                class_id=int(cls_id),
-                class_name=self.class_names[cls_id],
-                score=float(cls_score),
-            ))
-
-        return PipelineResult(
-            image_id=image_id,
-            detections=detections,
-            classifications=classifications,
-            inference_ms=(time.perf_counter() - t0) * 1000,
-        )
+# Inside VisionPipeline.run():
+H, W = tensor.shape[-2:]
+x1, y1 = max(0, min(W, int(box[0]))), max(0, min(H, int(box[1])))
+x2, y2 = max(x1, min(W, int(box[2]))), max(y1, min(H, int(box[3])))
+if (x2 - x1) >= self.min_crop and (y2 - y1) >= self.min_crop:
+    crop = F.interpolate(tensor[:, y1:y2, x1:x2].unsqueeze(0), size=(224, 224),
+                         mode="bilinear", align_corners=False)
+    crop = (crop - IMAGENET_MEAN.to(self.device)) / IMAGENET_STD.to(self.device)
+    crops.append(crop[0])
 ```
 
-Every interface is typed. Every failure path has a specific handling decision.
+When benchmarking on GPU/MPS (as [`code/main.py`](../code/main.py) does), always call `torch.cuda.synchronize()` / `torch.mps.synchronize()` between stage timers (matching [Lesson 04.15](../../15-real-time-edge/docs/en.md)).
 
-### Step 3: Wire a detector and a classifier
+### Step 3: FastAPI service (with modern `lifespan`)
 
-```python
-from torchvision.models.detection import maskrcnn_resnet50_fpn_v2
-from torchvision.models import convnext_tiny
-
-# Use ImageNet-pretrained weights for a realistic pipeline without training
-detector = maskrcnn_resnet50_fpn_v2(weights="DEFAULT")
-classifier = convnext_tiny(weights="DEFAULT")
-class_names = [f"imagenet_class_{i}" for i in range(1000)]
-
-pipe = VisionPipeline(detector, classifier, class_names)
-
-# Smoke test with a synthetic image
-test_image = (np.random.rand(400, 600, 3) * 255).astype(np.uint8)
-result = pipe.run(test_image, image_id="demo")
-print(result.model_dump_json(indent=2)[:500])
-```
-
-### Step 4: FastAPI service
+Swap `StubDetector`/`StubClassifier` for `maskrcnn_resnet50_fpn_v2(weights="DEFAULT")` + `convnext_tiny(weights="DEFAULT")` inside FastAPI's `lifespan` context manager (which replaced the deprecated `@app.on_event("startup")`):
 
 ```python
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, UploadFile, HTTPException
 from io import BytesIO
+from PIL import Image
+import torch
+from torchvision.models import convnext_tiny
+from torchvision.models.detection import maskrcnn_resnet50_fpn_v2
 
-app = FastAPI()
-pipe = None  # initialised on startup
+pipe = None
 
-@app.on_event("startup")
-def load():
+@asynccontextmanager
+async def lifespan(app: FastAPI):
     global pipe
-    detector = maskrcnn_resnet50_fpn_v2(weights="DEFAULT").eval()
-    classifier = convnext_tiny(weights="DEFAULT").eval()
-    pipe = VisionPipeline(detector, classifier, class_names=[f"c{i}" for i in range(1000)])
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    det = maskrcnn_resnet50_fpn_v2(weights="DEFAULT").to(device).eval()
+    cls = convnext_tiny(weights="DEFAULT").to(device).eval()
+    pipe = VisionPipeline(det, cls, device=device)  # load once at startup
+    yield
+
+app = FastAPI(lifespan=lifespan)
 
 @app.post("/detect")
 async def detect_endpoint(file: UploadFile):
     if file.content_type not in {"image/jpeg", "image/png", "image/webp"}:
         raise HTTPException(status_code=400, detail="unsupported image type")
-    data = await file.read()
     try:
-        img = Image.open(BytesIO(data)).convert("RGB")
+        img = Image.open(BytesIO(await file.read())).convert("RGB")
     except Exception:
         raise HTTPException(status_code=400, detail="cannot decode image")
-    result = pipe.run(img, image_id=file.filename or "upload")
-    return result.model_dump()
+    return pipe.run(img, image_id=file.filename or "upload").model_dump()
 ```
 
-Run with `uvicorn main:app --host 0.0.0.0 --port 8000`. Test with `curl -F 'file=@dog.jpg' http://localhost:8000/detect`.
+### What You Should See
 
-### Step 5: Benchmark the pipeline
+Running `python3 code/main.py` executes the offline stub pipeline and prints per-stage p50/p95 timings:
 
-```python
-import time
-
-def benchmark(pipe, num_runs=20, image_size=(400, 600)):
-    img = (np.random.rand(*image_size, 3) * 255).astype(np.uint8)
-    pipe.run(img)  # warm up
-
-    stages = {"preprocess": [], "detect": [], "classify": [], "total": []}
-    for _ in range(num_runs):
-        t0 = time.perf_counter()
-        tensor = pipe.preprocess(img)
-        t1 = time.perf_counter()
-        det = pipe.detect(tensor)
-        t2 = time.perf_counter()
-        crops = []
-        for box in det["boxes"]:
-            x1, y1, x2, y2 = [max(0, int(b)) for b in box.tolist()]
-            x2 = min(x2, tensor.shape[-1])
-            y2 = min(y2, tensor.shape[-2])
-            if (x2 - x1) >= pipe.min_crop and (y2 - y1) >= pipe.min_crop:
-                crop = tensor[:, y1:y2, x1:x2]
-                crop = torch.nn.functional.interpolate(
-                    crop.unsqueeze(0), size=(224, 224), mode="bilinear", align_corners=False
-                )[0]
-                crops.append(crop)
-        pipe.classify(crops)
-        t3 = time.perf_counter()
-        stages["preprocess"].append((t1 - t0) * 1000)
-        stages["detect"].append((t2 - t1) * 1000)
-        stages["classify"].append((t3 - t2) * 1000)
-        stages["total"].append((t3 - t0) * 1000)
-
-    for stage, times in stages.items():
-        times.sort()
-        print(f"{stage:12s}  p50={times[len(times)//2]:7.1f} ms  p95={times[int(len(times)*0.95)]:7.1f} ms")
+```text
+PipelineResult: detections=3  classifications=3  inference_ms=4.82
+preprocess    p50=   0.4 ms  p95=   0.7 ms
+detect        p50=   2.1 ms  p95=   2.8 ms
+classify      p50=   1.6 ms  p95=   2.2 ms
+total         p50=   4.3 ms  p95=   5.4 ms
 ```
 
-Typical output on CPU: preprocess ~3 ms, detect 300-500 ms, classify 20-40 ms, total 350-550 ms. On GPU, detect is 20-40 ms and the preprocess + classify start to matter more in relative terms.
+With full `maskrcnn_resnet50_fpn_v2` + `convnext_tiny`, typical latency on CPU is ~350–550 ms (detect 300–500 ms); on GPU, detect drops to ~20–40 ms so preprocess and classify become a much larger share.
 
 ## Use It
 
@@ -326,6 +185,7 @@ This lesson produces:
 
 - `outputs/prompt-vision-service-shape-reviewer.md` — a prompt that reviews a vision service's code for contract/response shape violations and names the first breaking bug.
 - `outputs/skill-pipeline-budget-planner.md` — a skill that, given target latency and throughput, assigns a time budget to every pipeline stage and flags which stage will miss its budget first.
+- Runnable offline pipeline & stage benchmark in [`code/main.py`](../code/main.py).
 
 ## Exercises
 
