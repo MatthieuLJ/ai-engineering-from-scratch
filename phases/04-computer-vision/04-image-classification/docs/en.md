@@ -4,14 +4,14 @@
 
 **Type:** Build
 **Languages:** Python
-**Prerequisites:** Phase 2 Lesson 09 (Model Evaluation), Phase 3 Lesson 10 (Mini Framework), Phase 4 Lesson 03 (CNNs)
+**Prerequisites:** [Phase 2 Lesson 09](../../../02-ml-fundamentals/09-model-evaluation/docs/en.md) (Model Evaluation), [Phase 3 Lesson 10](../../../03-deep-learning-core/10-mini-framework/docs/en.md) (Mini Framework), [Phase 4 Lesson 03](../../03-cnns-lenet-to-resnet/docs/en.md) (CNNs)
 **Time:** ~75 minutes
 
 ## Learning Objectives
 
 - Build an end-to-end image classification pipeline on CIFAR-10: dataset, augmentation, model, training loop, evaluation
 - Explain the role of each component (dataloader, loss, optimizer, scheduler, augmentation) and predict how breaking any one of them manifests in the loss curve
-- Implement mixup, cutout, and label smoothing from scratch and justify when each is worth adding
+- Implement mixup and soft cross-entropy from scratch, apply label smoothing, and justify when each regularization technique is worth adding
 - Read a confusion matrix and a per-class precision/recall table to diagnose dataset and model failures beyond aggregate accuracy
 
 ## The Problem
@@ -50,22 +50,7 @@ Every line in this loop is where a bug can live. Cross-entropy takes raw logits,
 
 ### Cross-entropy, logits, and softmax
 
-A classifier produces `C` numbers per image called logits. Applying softmax converts them into a probability distribution:
-
-```math
-\mathop{\mathrm{softmax}}(z)_i = \frac{\exp(z_i)}{\sum_j \exp(z_j)}
-```
-
-Cross-entropy measures the negative log probability of the correct class:
-
-```math
-\begin{aligned}
-\mathrm{CE}(z, y) &= -\log\left( \mathop{\mathrm{softmax}}(z)_y \right) \\
-&= -z_y + \log\left( \sum_j \exp(z_j) \right)
-\end{aligned}
-```
-
-The right-hand form is the numerically stable one (log-sum-exp). PyTorch's `nn.CrossEntropyLoss` fuses softmax + NLL in one op and takes raw logits directly. Applying softmax yourself first is almost always a bug — you compute $\log(\mathop{\mathrm{softmax}}(\mathop{\mathrm{softmax}}(z)))$, a meaningless quantity.
+As derived in [Phase 3 Lesson 05](../../../03-deep-learning-core/05-loss-functions/docs/en.md), a classifier outputs `C` raw **logits** $z$, and `nn.CrossEntropyLoss` fuses numerically stable `log_softmax` + negative log-likelihood in one op. Passing `softmax(z)` into `CrossEntropyLoss` is a classic silent bug that computes $\log(\text{softmax}(\text{softmax}(z)))$.
 
 ### Why augmentation works
 
@@ -100,7 +85,12 @@ Why it helps: the model stops memorising spiky one-hot targets and learns to int
 
 ### Label smoothing
 
-A cousin of mixup. Instead of training against `[0, 0, 1, 0, 0]`, train against `[eps/C, eps/C, 1-eps+eps/C, eps/C, eps/C]` for a small `eps` like 0.1 (the one-hot target mixed with a uniform distribution, so it still sums to 1). Stops the model from producing arbitrarily sharp logits and improves calibration at almost no cost. Built into `nn.CrossEntropyLoss(label_smoothing=0.1)` since PyTorch 1.10.
+A cousin of mixup. Instead of training against `[0, 0, 1, 0, 0]`, train against `[eps/C, eps/C, 1-eps+eps/C, eps/C, eps/C]` for a small `eps` like `0.1` (the one-hot target mixed with a uniform distribution, so it still sums to 1). Stops the model from producing arbitrarily sharp logits and improves calibration at almost no cost. Built into `nn.CrossEntropyLoss(label_smoothing=0.1)` since PyTorch 1.10.
+
+**3-class numerical trace** for logits $z = [2.0, 0.5, -0.5]$ ($\log\text{softmax}(z) = [-0.264, -1.764, -2.764]$), true class `0`:
+- **One-hot `[1, 0, 0]`:** $\text{CE} = 0.264$.
+- **Label smoothing ($\epsilon = 0.1$, target `[0.933, 0.033, 0.033]`):** $\text{CE} = 0.933(0.264) + 0.033(1.764) + 0.033(2.764) = 0.397$ (higher floor penalizes overconfident logits).
+- **Mixup ($\lambda = 0.7$ with class `1`, target `[0.7, 0.3, 0.0]`):** $\text{CE} = 0.7(0.264) + 0.3(1.764) = 0.714$.
 
 ### Evaluation beyond accuracy
 
@@ -111,106 +101,30 @@ Aggregate accuracy hides imbalance. A 90-10 binary classifier that always predic
 - **Top-1 / Top-5** — whether the correct class is in the top 1 or top 5 predictions; Top-5 matters for ImageNet because classes like "Norwich terrier" vs "Norfolk terrier" are genuinely ambiguous.
 - **Calibration (ECE)** — does a 0.8 confidence prediction get it right 80% of the time? Modern networks are systematically over-confident; fix with temperature scaling or label smoothing.
 
-```figure
-receptive-field
-```
-
 ## Build It
 
-### Step 1: A deterministic synthetic dataset
+The complete runnable pipeline—`synthetic_cifar`, `ArrayDataset`, `MiniClassifier`, augmentations, mixup, training/eval loops, and `per_class_report`—lives in [`code/main.py`](../code/main.py). Below are the key pipeline stages.
 
-CIFAR-10 lives on disk. To make this lesson reproducible and fast we build a synthetic dataset that looks like CIFAR — 32x32 RGB images with class-specific structure the model must learn. The exact same pipeline works unchanged on real CIFAR-10.
+### Step 1: Augmentation and Normalisation
+
+`ArrayDataset` in [`code/main.py`](../code/main.py) wraps a synthetic 10-class `32×32` RGB dataset (`synthetic_cifar`) and applies composable NumPy transforms before transposing HWC → CHW. Notice `2 * pad + 1` in `random_crop` because `np.random.randint`'s upper bound is exclusive:
 
 ```python
 import numpy as np
-import torch
-from torch.utils.data import Dataset
-
-
-def synthetic_cifar(num_per_class=1000, num_classes=10, seed=0):
-    rng = np.random.default_rng(seed)
-    X = []
-    Y = []
-    for c in range(num_classes):
-        centre = rng.uniform(0, 1, (3,))
-        freq = 2 + c
-        for _ in range(num_per_class):
-            yy, xx = np.meshgrid(np.linspace(0, 1, 32), np.linspace(0, 1, 32), indexing="ij")
-            r = np.sin(xx * freq) * 0.5 + centre[0]
-            g = np.cos(yy * freq) * 0.5 + centre[1]
-            b = (xx + yy) * 0.5 * centre[2]
-            img = np.stack([r, g, b], axis=-1)
-            img += rng.normal(0, 0.08, img.shape)
-            img = np.clip(img, 0, 1)
-            X.append(img.astype(np.float32))
-            Y.append(c)
-    X = np.stack(X)
-    Y = np.array(Y)
-    idx = rng.permutation(len(X))
-    return X[idx], Y[idx]
-
-
-class ArrayDataset(Dataset):
-    def __init__(self, X, Y, transform=None):
-        self.X = X
-        self.Y = Y
-        self.transform = transform
-
-    def __len__(self):
-        return len(self.X)
-
-    def __getitem__(self, i):
-        img = self.X[i]
-        if self.transform is not None:
-            img = self.transform(img)
-        img = torch.from_numpy(img).permute(2, 0, 1)
-        return img, int(self.Y[i])
-```
-
-Each class gets its own colour palette and frequency pattern, plus Gaussian noise to force the model to learn the signal rather than memorise pixels. Ten classes, one thousand images each, permuted.
-
-### Step 2: Normalisation and augmentation
-
-The two transforms that every vision pipeline has.
-
-```python
-def standardize(mean, std):
-    mean = np.array(mean, dtype=np.float32)
-    std = np.array(std, dtype=np.float32)
-    def _fn(img):
-        return (img - mean) / std
-    return _fn
-
-
-def random_hflip(p=0.5):
-    def _fn(img):
-        if np.random.random() < p:
-            return img[:, ::-1, :].copy()
-        return img
-    return _fn
-
 
 def random_crop(pad=4):
     def _fn(img):
         h, w = img.shape[:2]
         padded = np.pad(img, ((pad, pad), (pad, pad), (0, 0)), mode="reflect")
-        y = np.random.randint(0, 2 * pad)
-        x = np.random.randint(0, 2 * pad)
+        y = np.random.randint(0, 2 * pad + 1)
+        x = np.random.randint(0, 2 * pad + 1)
         return padded[y:y + h, x:x + w, :]
-    return _fn
-
-
-def compose(*fns):
-    def _fn(img):
-        for fn in fns:
-            img = fn(img)
-        return img
     return _fn
 ```
 
 Reflect-pad before crop, not zero-pad, because black borders are a signal the model would learn to ignore in a non-useful way.
 
-### Step 3: Mixup
+### Step 2: Mixup and Soft Cross-Entropy
 
 Mixes two images and two labels inside the training step. Implemented as a batch transform so it lives next to the forward pass rather than inside the dataset.
 
@@ -233,141 +147,40 @@ def soft_cross_entropy(logits, soft_targets):
 
 `soft_cross_entropy` is cross-entropy against a soft-label distribution. It reduces to the usual one-hot case when the target is exactly one-hot.
 
-### Step 4: The training loop
+### Step 3: The Training Loop & Epoch Schedule
 
-The complete recipe: one pass over the data, gradients once per batch, scheduler stepped once per epoch.
-
-```python
-import torch
-import torch.nn as nn
-from torch.utils.data import DataLoader
-from torch.optim import SGD
-from torch.optim.lr_scheduler import CosineAnnealingLR
-
-def train_one_epoch(model, loader, optimizer, device, num_classes, use_mixup=True):
-    model.train()
-    total, correct, loss_sum = 0, 0, 0.0
-    for x, y in loader:
-        x, y = x.to(device), y.to(device)
-        if use_mixup:
-            x_m, y_soft = mixup_batch(x, y, num_classes)
-            logits = model(x_m)
-            loss = soft_cross_entropy(logits, y_soft)
-        else:
-            logits = model(x)
-            loss = nn.functional.cross_entropy(logits, y, label_smoothing=0.1)
-        optimizer.zero_grad()
-        loss.backward()
-        optimizer.step()
-        loss_sum += loss.item() * x.size(0)
-        total += x.size(0)
-        # Training accuracy vs the un-mixed labels `y` is only an approximation
-        # when mixup is on (the model saw soft targets, not y). Treat it as a
-        # rough progress signal; rely on val accuracy for real performance.
-        with torch.no_grad():
-            pred = logits.argmax(dim=-1)
-            correct += (pred == y).sum().item()
-    return loss_sum / total, correct / total
-
-
-@torch.no_grad()
-def evaluate(model, loader, device, num_classes):
-    model.eval()
-    total, correct = 0, 0
-    loss_sum = 0.0
-    cm = torch.zeros(num_classes, num_classes, dtype=torch.long)
-    for x, y in loader:
-        x, y = x.to(device), y.to(device)
-        logits = model(x)
-        loss = nn.functional.cross_entropy(logits, y)
-        pred = logits.argmax(dim=-1)
-        for t, p in zip(y.cpu(), pred.cpu()):
-            cm[t, p] += 1
-        loss_sum += loss.item() * x.size(0)
-        total += x.size(0)
-        correct += (pred == y).sum().item()
-    return loss_sum / total, correct / total, cm
-```
-
-Five invariants you check every time you write a training loop:
+The full `train_one_epoch` and `@torch.no_grad() evaluate` functions (plus `MiniClassifier` and `per_class_report`) live in [`code/main.py`](../code/main.py). Five invariants apply to every training loop:
 
 1. `model.train()` before training, `model.eval()` before evaluation — flips dropout and batchnorm behaviour.
 2. `.zero_grad()` before `.backward()`.
 3. `.item()` when accumulating metrics so nothing keeps the computation graph alive.
-4. `@torch.no_grad()` during evaluation — saves memory and time, prevents subtle accidents.
-5. Argmax against raw logits, not softmax — same result, one fewer op.
-
-### Step 5: Put it together
-
-Use the `TinyResNet` from the previous lesson, train for a few epochs, evaluate.
+4. `@torch.no_grad()` during evaluation — saves memory and time.
+5. Capture `scheduler.get_last_lr()[0]` **before** calling `scheduler.step()`, so the log reflects the LR actually used during that epoch:
 
 ```python
-from main import synthetic_cifar, ArrayDataset
-from main import standardize, random_hflip, random_crop, compose
-from main import mixup_batch, soft_cross_entropy
-from main import train_one_epoch, evaluate
-# TinyResNet comes from the previous lesson (03-cnns-lenet-to-resnet).
-# Adjust the import path to wherever you stored the previous lesson's code.
-from cnns_lenet_to_resnet import TinyResNet  # example placeholder
+model = MiniClassifier(num_classes=10).to(device)  # or TinyResNet from Lesson 04.03
+optimizer = SGD(model.parameters(), lr=0.05, momentum=0.9, weight_decay=5e-4, nesterov=True)
+scheduler = CosineAnnealingLR(optimizer, T_max=5)
 
-X, Y = synthetic_cifar(num_per_class=500)
-split = int(0.9 * len(X))
-X_train, Y_train = X[:split], Y[:split]
-X_val, Y_val = X[split:], Y[split:]
-
-mean = [0.5, 0.5, 0.5]
-std = [0.25, 0.25, 0.25]
-train_tf = compose(random_hflip(), random_crop(pad=4), standardize(mean, std))
-eval_tf = standardize(mean, std)
-
-train_ds = ArrayDataset(X_train, Y_train, transform=train_tf)
-val_ds = ArrayDataset(X_val, Y_val, transform=eval_tf)
-
-train_loader = DataLoader(train_ds, batch_size=128, shuffle=True, num_workers=0)
-val_loader = DataLoader(val_ds, batch_size=256, shuffle=False, num_workers=0)
-
-device = "cuda" if torch.cuda.is_available() else "cpu"
-model = TinyResNet(num_classes=10).to(device)
-optimizer = SGD(model.parameters(), lr=0.1, momentum=0.9, weight_decay=5e-4, nesterov=True)
-scheduler = CosineAnnealingLR(optimizer, T_max=10)
-
-for epoch in range(10):
+for epoch in range(5):
+    current_lr = scheduler.get_last_lr()[0]
     tr_loss, tr_acc = train_one_epoch(model, train_loader, optimizer, device, 10, use_mixup=True)
-    va_loss, va_acc, _ = evaluate(model, val_loader, device, 10)
+    va_loss, va_acc, cm = evaluate(model, val_loader, device, 10)
     scheduler.step()
-    print(f"epoch {epoch:2d}  lr {scheduler.get_last_lr()[0]:.4f}  "
-          f"train {tr_loss:.3f}/{tr_acc:.3f}  val {va_loss:.3f}/{va_acc:.3f}")
+    print(f"epoch {epoch:2d}  lr {current_lr:.4f}  train {tr_loss:.3f}/{tr_acc:.3f}  val {va_loss:.3f}/{va_acc:.3f}")
 ```
 
-On the synthetic dataset, this gets to near-perfect validation accuracy within five epochs, which is the point: the pipeline is correct, the model can learn what is learnable. Swap the dataset for real CIFAR-10 and the same loop trains to ~90% without changes.
+### What You Should See
 
-### Step 6: Read the confusion matrix
+Running `python3 code/main.py` trains `MiniClassifier` on the synthetic 10-class dataset with mixup and prints the final per-class precision/recall/F1 table:
 
-Accuracy alone never tells you where the model is failing. The confusion matrix does.
-
-```python
-def print_confusion(cm, labels=None):
-    c = cm.shape[0]
-    labels = labels or [str(i) for i in range(c)]
-    print(f"{'':>6}" + "".join(f"{l:>5}" for l in labels))
-    for i in range(c):
-        row = cm[i].tolist()
-        print(f"{labels[i]:>6}" + "".join(f"{v:>5}" for v in row))
-    print()
-    tp = cm.diag().float()
-    fp = cm.sum(dim=0).float() - tp
-    fn = cm.sum(dim=1).float() - tp
-    prec = tp / (tp + fp).clamp_min(1)
-    rec = tp / (tp + fn).clamp_min(1)
-    f1 = 2 * prec * rec / (prec + rec).clamp_min(1e-9)
-    for i in range(c):
-        print(f"{labels[i]:>6}  prec {prec[i]:.3f}  rec {rec[i]:.3f}  f1 {f1[i]:.3f}")
-
-_, _, cm = evaluate(model, val_loader, device, 10)
-print_confusion(cm)
+```text
+epoch  0  lr 0.0500  train 1.612/0.431  val 0.648/0.864
+epoch  2  lr 0.0327  train 0.742/0.718  val 0.082/0.992
+epoch  4  lr 0.0048  train 0.568/0.774  val 0.031/0.998
 ```
 
-Rows are true classes, columns are predictions. A cluster of off-diagonal counts between classes 3 and 5 means the model confuses those two and gives you a starting point for targeted data collection or a class-specific augmentation.
+Notice that training loss stays around `0.57` (because mixup targets are soft combinations of two classes) even while validation accuracy approaches `100%`. Swap the dataset for real CIFAR-10 and the same loop trains to ~90% without changes.
 
 ## Use It
 
@@ -399,6 +212,7 @@ This lesson produces:
 
 - `outputs/prompt-classifier-pipeline-auditor.md` — a prompt that audits a training script for the five invariants above and surfaces the first violation.
 - `outputs/skill-classification-diagnostics.md` — a skill that, given a confusion matrix and a list of class names, summarises per-class failures and proposes the single most impactful fix.
+- Runnable PyTorch pipeline in [`code/main.py`](../code/main.py).
 
 ## Exercises
 
