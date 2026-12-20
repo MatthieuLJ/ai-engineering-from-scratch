@@ -4,7 +4,7 @@
 
 **Type:** Learn + Build
 **Languages:** Python, Rust
-**Prerequisites:** [Phase 4 Lesson 04](../../04-image-classification/docs/en.md) (Image Classification), [Phase 10 Lesson 11](../../../10-inference-and-serving/11-quantization-in-practice/docs/en.md) (Quantization, optional preview)
+**Prerequisites:** [Phase 4 Lesson 04](../../04-image-classification/docs/en.md) (Image Classification), [Phase 10 Lesson 11](../../../10-llms-from-scratch/11-quantization/docs/en.md) (Quantization, optional preview)
 **Time:** ~75 minutes
 
 ## Learning Objectives

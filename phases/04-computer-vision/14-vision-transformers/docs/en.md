@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python
-**Prerequisites:** [Phase 7 Lesson 02](../../../07-transformers-and-llms/02-self-attention/docs/en.md) (Self-Attention, optional preview), [Phase 4 Lesson 04](../../04-image-classification/docs/en.md) (Image Classification)
+**Prerequisites:** [Phase 7 Lesson 02](../../../07-transformers-deep-dive/02-self-attention-from-scratch/docs/en.md) (Self-Attention, optional preview), [Phase 4 Lesson 04](../../04-image-classification/docs/en.md) (Image Classification)
 **Time:** ~45 minutes
 
 ## Learning Objectives

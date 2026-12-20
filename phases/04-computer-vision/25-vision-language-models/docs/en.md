@@ -4,7 +4,7 @@
 
 **Type:** Learn + Use
 **Languages:** Python
-**Prerequisites:** [Phase 4 Lesson 14](../../14-vision-transformers/docs/en.md) (ViT), [Phase 4 Lesson 18](../../18-open-vocab-clip/docs/en.md) (CLIP), [Phase 7 Lesson 02](../../../07-transformers-and-llms/02-self-attention/docs/en.md) (Self-Attention, optional preview)
+**Prerequisites:** [Phase 4 Lesson 14](../../14-vision-transformers/docs/en.md) (ViT), [Phase 4 Lesson 18](../../18-open-vocab-clip/docs/en.md) (CLIP), [Phase 7 Lesson 02](../../../07-transformers-deep-dive/02-self-attention-from-scratch/docs/en.md) (Self-Attention, optional preview)
 **Time:** ~75 minutes
 
 ## Learning Objectives

@@ -74,7 +74,7 @@ After pretraining, discard the decoder. The encoder is the feature extractor.
 
 ### Why 75% and not 15%
 
-BERT masks 15% of tokens ([Phase 7 Lesson 06](../../../07-transformers-and-llms/06-bert-and-encoders/docs/en.md)). MAE masks 75%. The difference is information density.
+BERT masks 15% of tokens ([Phase 7 Lesson 06](../../../07-transformers-deep-dive/06-bert-masked-language-modeling/docs/en.md)). MAE masks 75%. The difference is information density.
 
 - Natural language has high entropy per token. Predicting 15% of tokens is still hard because each masked position has many plausible completions.
 - Image patches have low entropy — an unmasked neighbourhood often determines the masked patch's pixels almost exactly. To make prediction require semantic understanding, you have to mask aggressively.

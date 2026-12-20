@@ -4,7 +4,7 @@
 
 **Type:** Learn + Build
 **Languages:** Python
-**Prerequisites:** [Phase 4 Lesson 10](../../10-image-generation-diffusion/docs/en.md) (Diffusion DDPM), [Phase 4 Lesson 14](../../14-vision-transformers/docs/en.md) (ViT), [Phase 7 Lesson 02](../../../07-transformers-and-llms/02-self-attention/docs/en.md) (Self-Attention, optional preview)
+**Prerequisites:** [Phase 4 Lesson 10](../../10-image-generation-diffusion/docs/en.md) (Diffusion DDPM), [Phase 4 Lesson 14](../../14-vision-transformers/docs/en.md) (ViT), [Phase 7 Lesson 02](../../../07-transformers-deep-dive/02-self-attention-from-scratch/docs/en.md) (Self-Attention, optional preview)
 **Time:** ~75 minutes
 
 ## Learning Objectives
