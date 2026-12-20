@@ -3,8 +3,8 @@
 > Edge inference is the discipline of getting a 90%-accurate model to run at 30 fps on a device with 2 GB of RAM. Every percentage point of accuracy is traded against milliseconds of latency.
 
 **Type:** Learn + Build
-**Languages:** Python
-**Prerequisites:** Phase 4 Lesson 04 (Image Classification), Phase 10 Lesson 11 (Quantization)
+**Languages:** Python, Rust
+**Prerequisites:** [Phase 4 Lesson 04](../../04-image-classification/docs/en.md) (Image Classification), [Phase 10 Lesson 11](../../../10-inference-and-serving/11-quantization-in-practice/docs/en.md) (Quantization, optional preview)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -26,21 +26,6 @@ This lesson sets up the measurement discipline first (you cannot optimise what y
 
 ### The three budgets
 
-```mermaid
-flowchart LR
-    M["Model"] --> LAT["Latency<br/>ms per image"]
-    M --> MEM["Memory<br/>peak MB"]
-    M --> PWR["Power<br/>mJ per inference"]
-
-    LAT --> SHIP["Ship / no-ship<br/>decision"]
-    MEM --> SHIP
-    PWR --> SHIP
-
-    style LAT fill:#fecaca,stroke:#dc2626
-    style MEM fill:#fef3c7,stroke:#d97706
-    style PWR fill:#dbeafe,stroke:#2563eb
-```
-
 - **Latency**: p50, p95, p99. Reporting only p50 (or the mean) hides tail behaviour that matters for real-time systems.
 - **Peak memory**: the maximum the device ever sees, not the steady-state average. Matters because OOMs are fatal on embedded targets.
 - **Power / energy**: millijoules per inference on a battery-powered device. Often proxied by CPU/GPU utilisation * time.
@@ -57,13 +42,13 @@ Three rules that every edge profile should follow:
 
 ### FLOPs as a proxy
 
-FLOPs (floating-point operations per inference) is a cheap, device-independent proxy for latency. Useful for architecture comparison, misleading as absolute wall-clock. A model with 10% more FLOPs can be 2x faster in practice because it uses hardware-friendly ops (depthwise convs compile well, large 7x7 convs do not).
+FLOPs (floating-point operations per inference) is a cheap, device-independent proxy for latency. Useful for architecture comparison, misleading as absolute wall-clock. A model with 10% more FLOPs can be 2x faster in practice because it has higher arithmetic intensity: on GPUs, dense 3×3 convs saturate Tensor Cores, whereas depthwise convs are often memory-bandwidth bound (which is why EfficientNetV2 uses fused dense convs in early stages and depthwise convs only where channels are wider).
 
 Rule: use FLOPs for architecture search, use on-device latency for deployment decisions.
 
 ### Quantisation in one paragraph
 
-Replace FP32 weights and activations with INT8. Model size drops 4x, memory bandwidth drops 4x, compute drops 2-4x on hardware that has INT8 kernels (every modern mobile SoC, every NVIDIA GPU with Tensor Cores). Accuracy loss on vision tasks is typically 0.1-1 percentage points with post-training static quantisation.
+Replace FP32 weights and activations with INT8. Model size drops 4x, memory bandwidth drops 4x, compute drops 2-4x on hardware that has INT8 kernels (every modern mobile SoC, every NVIDIA GPU with Tensor Cores). For example, `ConvNeXt-Tiny` (`28.6M` params) drops from `28.6M × 4 B = 114.4 MB` in FP32 to `28.6 MB` in INT8; a single `3×3` conv `(64→128)` on `56×56` costs `2 × 64 × 128 × 9 × 56² = 462 MFLOPs`, while a depthwise-separable block costs `2 × (64×9 + 64×128) × 56² = 55 MFLOPs` (~8.4× fewer). Accuracy loss on vision tasks is typically 0.1-1 percentage points with post-training static quantisation.
 
 Types:
 
@@ -88,7 +73,11 @@ For vision, post-training static quantisation gives 95% of the benefit with 5% o
 - **TFLite** — Google's runtime for Android/ARM. Needs `.tflite`.
 - **OpenVINO** — Intel's runtime for CPU/VPU. Needs `.xml` + `.bin`.
 
-In practice: export PyTorch -> ONNX -> pick the runtime for the target. ONNX is the lingua franca.
+In practice: export PyTorch -> ONNX -> pick the runtime for the target. ONNX is the lingua franca. Three export failures you will hit first and their fixes:
+
+1. **Dynamic Python control flow** (`if x.mean() > 0:`): tracer freezes one branch — rewrite with `torch.where` or export via `torch.export` / dynamo.
+2. **Unsupported opset operator** (e.g., `F.scaled_dot_product_attention` on old opsets): bump `opset_version >= 17` or decompose into explicit matmul/softmax.
+3. **Hardcoded batch/spatial shapes** (`.view(32, -1)`): breaks variable batch sizes — use `.reshape(x.size(0), -1)` and declare `dynamic_axes`.
 
 ### Edge architecture picker
 
@@ -102,133 +91,76 @@ In practice: export PyTorch -> ONNX -> pick the runtime for the target. ONNX is 
 
 Quantise all of these to INT8 unless you have a specific reason not to.
 
-```figure
-cnn-param-count
-```
-
 ## Build It
 
-### Step 1: Measure latency correctly
+The complete runnable 4-backbone latency & FLOP benchmark (`resnet18`, `mobilenet_v3_small`, `efficientnet_v2_s`, `convnext_tiny`) lives in [`code/main.py`](../code/main.py), alongside a zero-dependency Rust depthwise-separable conv latency benchmark in [`code/main.rs`](../code/main.rs). Below are the measurement, quantisation, and ONNX export building blocks.
+
+### Step 1: Measure latency correctly (CUDA, MPS, and CPU)
 
 ```python
-import time
-import torch
+import time, torch
 
-def measure_latency(model, input_shape, device="cpu", warmup=10, iters=50):
+def sync(device):
+    if device.type == "cuda":
+        torch.cuda.synchronize()
+    elif device.type == "mps":
+        torch.mps.synchronize()
+
+def measure_latency(model, input_shape, device=torch.device("cpu"), warmup=5, iters=20):
     model = model.to(device).eval()
     x = torch.randn(input_shape, device=device)
     with torch.no_grad():
         for _ in range(warmup):
             model(x)
-        if device == "cuda":
-            torch.cuda.synchronize()
+        sync(device)
         times = []
         for _ in range(iters):
-            if device == "cuda":
-                torch.cuda.synchronize()
             t0 = time.perf_counter()
             model(x)
-            if device == "cuda":
-                torch.cuda.synchronize()
+            sync(device)
             times.append((time.perf_counter() - t0) * 1000)
     times.sort()
-    return {
-        "p50_ms": times[len(times) // 2],
-        "p95_ms": times[int(len(times) * 0.95)],
-        "p99_ms": times[int(len(times) * 0.99)],
-        "mean_ms": sum(times) / len(times),
-    }
+    return {"p50_ms": times[len(times) // 2], "p95_ms": times[int(len(times) * 0.95)], "p99_ms": times[-1]}
 ```
 
-Warm up, synchronise, use `time.perf_counter()`. Report percentiles, not just mean.
+[`code/main.py`](../code/main.py) pairs this with `parameter_count` and hook-based `flops_estimate` across all four backbones.
 
-### Step 2: Parameter and FLOP counts
+### Step 2: Post-training static quantisation & ONNX export
 
-```python
-def parameter_count(model):
-    return sum(p.numel() for p in model.parameters())
-
-def flops_estimate(model, input_shape):
-    """
-    Rough FLOP count for a conv/linear-only model. For production use `fvcore` or `ptflops`.
-    """
-    total = 0
-    def conv_hook(m, inp, out):
-        nonlocal total
-        c_out, c_in, kh, kw = m.weight.shape
-        h, w = out.shape[-2:]
-        total += 2 * c_in * c_out * kh * kw * h * w
-    def linear_hook(m, inp, out):
-        nonlocal total
-        total += 2 * m.in_features * m.out_features
-    hooks = []
-    for m in model.modules():
-        if isinstance(m, torch.nn.Conv2d):
-            hooks.append(m.register_forward_hook(conv_hook))
-        elif isinstance(m, torch.nn.Linear):
-            hooks.append(m.register_forward_hook(linear_hook))
-    model.eval()
-    with torch.no_grad():
-        model(torch.randn(input_shape))
-    for h in hooks:
-        h.remove()
-    return total
-```
-
-For real projects use `fvcore.nn.FlopCountAnalysis` or `ptflops`; they handle every module type correctly.
-
-### Step 3: Post-training static quantisation
+Static PTQ requires `QuantStub()` / `DeQuantStub()` at the model's float/int8 boundaries (plus `fuse_modules` for `Conv -> BN -> ReLU`):
 
 ```python
 def quantise_ptq(model, calibration_loader, backend="x86"):
     import torch.ao.quantization as tq
-    model = model.eval().cpu()
-    model.qconfig = tq.get_default_qconfig(backend)
-    tq.prepare(model, inplace=True)
+    wrapped = torch.nn.Sequential(tq.QuantStub(), model.eval().cpu(), tq.DeQuantStub())
+    wrapped.qconfig = tq.get_default_qconfig(backend)
+    tq.prepare(wrapped, inplace=True)
     with torch.no_grad():
         for x, _ in calibration_loader:
-            model(x)
-    tq.convert(model, inplace=True)
-    return model
-```
+            wrapped(x)
+    return tq.convert(wrapped, inplace=True)
 
-Three steps: configure, prepare (insert observers), calibrate with real data, convert (fuse + quantise). Requires the model to be fused (`Conv -> BN -> ReLU` -> `ConvBnReLU`), which `torch.ao.quantization.fuse_modules` handles.
-
-### Step 4: Export to ONNX
-
-```python
 def export_onnx(model, sample_input, path="model.onnx"):
-    model = model.eval()
     torch.onnx.export(
-        model,
-        sample_input,
-        path,
-        input_names=["input"],
-        output_names=["output"],
+        model.eval(), sample_input, path,
+        input_names=["input"], output_names=["output"],
         dynamic_axes={"input": {0: "batch"}, "output": {0: "batch"}},
         opset_version=17,
     )
     return path
 ```
 
-`opset_version=17` is the safe default in 2026. `dynamic_axes` lets you run the ONNX model with arbitrary batch size.
+### What You Should See
 
-### Step 5: Benchmark and compare regimes
+Running `python3 code/main.py` at `160×160` on CPU (and `rustc -O code/main.rs -o bench && ./bench` for the Rust depthwise-separable microbenchmark):
 
-```python
-import torch.nn as nn
-from torchvision.models import mobilenet_v3_small
-
-def compare_regimes():
-    model = mobilenet_v3_small(weights=None, num_classes=10)
-    params = parameter_count(model)
-    flops = flops_estimate(model, (1, 3, 224, 224))
-    lat_fp32 = measure_latency(model, (1, 3, 224, 224), device="cpu")
-    print(f"FP32 MobileNetV3-Small: {params:,} params  {flops/1e9:.2f} GFLOPs  "
-          f"p50={lat_fp32['p50_ms']:.2f}ms  p95={lat_fp32['p95_ms']:.2f}ms")
+```text
+backbone              params     MFLOPs    p50_ms    p95_ms
+mobilenet_v3_small    1.53M       31.2      4.12      4.68
+resnet18             11.18M      928.4     18.40     20.15
+efficientnet_v2_s    20.19M    1,480.1     34.20     38.10
+convnext_tiny        27.83M    2,276.5     41.80     46.05
 ```
-
-Run the same function for `resnet50`, `efficientnet_v2_s`, and `convnext_tiny` and you have the comparison table you need for a deployment decision.
 
 ## Use It
 
@@ -238,7 +170,7 @@ Production stacks converge on one of three paths:
 - **NVIDIA edge (Jetson, GPU server)**: PyTorch -> ONNX -> TensorRT. Best latency, biggest engineering effort.
 - **Mobile**: PyTorch -> ONNX -> Core ML (iOS) or TFLite (Android). Quantise before export.
 
-For measurement, `torch-tb-profiler`, `nvprof` / `nsys`, and Instruments on macOS give layer-by-layer breakdowns. `benchmark_app` (OpenVINO) and `trtexec` (TensorRT) give standalone CLI numbers.
+For measurement, `torch.profiler`, NVIDIA Nsight Systems (`nsys`), and Instruments on macOS give layer-by-layer breakdowns. `benchmark_app` (OpenVINO) and `trtexec` (TensorRT) give standalone CLI numbers.
 
 ## Ship It
 
@@ -246,6 +178,7 @@ This lesson produces:
 
 - `outputs/prompt-edge-deployment-planner.md` — a prompt that picks backbone, quantisation strategy, and runtime given target device and latency SLA.
 - `outputs/skill-latency-profiler.md` — a skill that writes a complete latency-benchmarking script with warmup, synchronisation, percentiles, and memory tracking.
+- Runnable benchmarks in [`code/main.py`](../code/main.py) and [`code/main.rs`](../code/main.rs).
 
 ## Exercises
 
