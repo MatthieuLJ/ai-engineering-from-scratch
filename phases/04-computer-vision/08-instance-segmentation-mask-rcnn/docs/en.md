@@ -4,7 +4,7 @@
 
 **Type:** Build + Learn
 **Languages:** Python
-**Prerequisites:** Phase 4 Lesson 06 (YOLO), Phase 4 Lesson 07 (U-Net)
+**Prerequisites:** [Phase 4 Lesson 06](../../06-object-detection-yolo/docs/en.md) (YOLO), [Phase 4 Lesson 07](../../07-semantic-segmentation-unet/docs/en.md) (U-Net)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -34,10 +34,10 @@ flowchart LR
     FPN --> RA["RoIAlign"]
     RPN -->|"top-K proposals"| RA
     RA --> BH["Box head<br/>(class + refine)"]
-    RA --> MH["Mask head<br/>(14x14 conv)"]
     BH --> NMS["NMS"]
-    MH --> NMS
+    NMS -->|"surviving boxes"| MH["Mask head<br/>(14x14 → 28x28 FCN)"]
     NMS --> OUT["boxes +<br/>classes + masks"]
+    MH --> OUT
 
     style BB fill:#dbeafe,stroke:#2563eb
     style FPN fill:#fef3c7,stroke:#d97706
@@ -58,27 +58,27 @@ Five pieces to understand:
 The original Fast R-CNN used RoIPool, which splits a proposal box into a grid, takes the maximum feature in each cell, and rounds all coordinates to integers. That rounding misaligns the feature map from the input pixel coordinates by up to a full feature-map pixel — small on a 224x224 image, catastrophic when the feature map is stride 32.
 
 ```
-RoIPool:
-  box (34.7, 51.3, 98.2, 142.9)
-  round -> (34, 51, 98, 142)
-  split grid -> round each cell boundary
-  misalignment accumulates at every step
+Stride-16 feature map, proposal left edge x1 = 34.7 px:
+  Exact feature coord: 34.7 / 16 = 2.16875
 
-RoIAlign:
-  box (34.7, 51.3, 98.2, 142.9)
-  sample at exact float coordinates using bilinear interpolation
-  no rounding anywhere
+  RoIPool:
+    round(2.16875) -> 2  (error = 0.16875 feature px = 2.7 image pixels!)
+    then rounds each 7x7 bin boundary again -> misalignment compounds
+
+  RoIAlign:
+    samples at exact float coordinates with bilinear interpolation
+    0 px quantisation error
 ```
 
 RoIAlign lifts mask AP by 3-4 points on COCO for free. Every detector that cares about localisation now uses it — YOLOv7 seg, RT-DETR, Mask2Former alike.
 
 ### The RPN in one paragraph
 
-At every position of a feature map, place K anchor boxes of different sizes and shapes. Predict an objectness score for each anchor and a regression offset to turn the anchor into a better-fitting box. Keep the top ~1,000 boxes by score, apply NMS at IoU 0.7, and hand the survivors to the heads. The RPN is trained with its own mini-loss — the same structure as the YOLO loss from Lesson 6, just with two classes (object / no object).
+At every position of a feature map, place K anchor boxes of different sizes and shapes. Predict an objectness score for each anchor and a regression offset to turn the anchor into a better-fitting box. Keep the top ~1,000 boxes by score, apply NMS at IoU 0.7, and hand the survivors to the heads. The RPN is trained with its own mini-loss — the same structure as the YOLO loss from [Lesson 04.06](../../06-object-detection-yolo/docs/en.md), just with two classes (object / no object).
 
 ### The mask head
 
-For each proposal (after RoIAlign) the mask head is a tiny FCN: four 3x3 convs, a 2x deconv, a final 1x1 conv that produces `num_classes` output channels at `28x28` resolution. Only the channel corresponding to the predicted class is kept; the others are ignored. This decouples mask prediction from classification.
+For each surviving detection after box NMS, RoIAlign crops a `14×14` patch and feeds it to a tiny FCN (just like the per-pixel decoder idea from [Lesson 04.07](../../07-semantic-segmentation-unet/docs/en.md)): four 3x3 convs, a 2x deconv, and a final 1x1 conv producing `num_classes` channels at `28×28`. Only the channel for the predicted class is kept, decoupling mask prediction from classification.
 
 Upsample the 28x28 mask to the proposal's original pixel size to produce the final binary mask.
 
@@ -118,9 +118,11 @@ cv3-roialign-sampling
 
 ## Build It
 
+The complete runnable script—`roi_align_single`, torchvision parity check, pretrained Mask R-CNN inference, head replacement, and backbone freezing—lives in [`code/main.py`](../code/main.py). Below are the key implementations.
+
 ### Step 1: RoIAlign from scratch
 
-This is the one component of Mask R-CNN that is simpler to understand as code than as prose.
+This is the one component of Mask R-CNN that is simpler to understand as code than as prose. Pass `device=feature.device` to `torch.linspace` so it runs cleanly on CUDA/MPS:
 
 ```python
 import torch
@@ -138,8 +140,8 @@ def roi_align_single(feature, box, output_size=7, spatial_scale=1 / 16.0):
     bin_w = (x2 - x1) / output_size
     bin_h = (y2 - y1) / output_size
 
-    grid_y = torch.linspace(y1 + bin_h / 2, y2 - bin_h / 2, output_size)
-    grid_x = torch.linspace(x1 + bin_w / 2, x2 - bin_w / 2, output_size)
+    grid_y = torch.linspace(y1 + bin_h / 2, y2 - bin_h / 2, output_size, device=feature.device)
+    grid_x = torch.linspace(x1 + bin_w / 2, x2 - bin_w / 2, output_size, device=feature.device)
     yy, xx = torch.meshgrid(grid_y, grid_x, indexing="ij")
 
     gx = 2 * (xx + 0.5) / W - 1
@@ -179,28 +181,21 @@ from torchvision.models.detection import maskrcnn_resnet50_fpn_v2, MaskRCNN_ResN
 model = maskrcnn_resnet50_fpn_v2(weights=MaskRCNN_ResNet50_FPN_V2_Weights.DEFAULT)
 model.eval()
 print(f"params: {sum(p.numel() for p in model.parameters()):,}")
-print(f"classes (including background): {len(model.roi_heads.box_predictor.cls_score.out_features * [0])}")
+print(f"classes (including background): {model.roi_heads.box_predictor.cls_score.out_features}")
 ```
 
 46M parameters, 91 classes (COCO). The first class (id 0) is background; everything the model actually detects starts at id 1.
 
 ### Step 4: Run inference
 
+Torchvision detection models expect `[0, 1]` float images (`torch.rand`, not `torch.randn`):
+
 ```python
 with torch.no_grad():
-    x = torch.randn(3, 400, 600)
+    x = torch.rand(3, 400, 600)
     predictions = model([x])
 p = predictions[0]
-print(f"boxes:  {tuple(p['boxes'].shape)}")
-print(f"labels: {tuple(p['labels'].shape)}")
-print(f"scores: {tuple(p['scores'].shape)}")
-print(f"masks:  {tuple(p['masks'].shape)}")
-```
-
-The mask tensor is shape `(N, 1, H, W)`. Threshold at 0.5 to get a binary mask per object:
-
-```python
-binary_masks = (p['masks'] > 0.5).squeeze(1)  # (N, H, W) boolean
+binary_masks = (p["masks"] > 0.5).squeeze(1)  # (N, H, W) boolean
 ```
 
 ### Step 5: Swap the heads for a custom class count
@@ -231,7 +226,7 @@ print(f"custom cls_score.out_features: {custom.roi_heads.box_predictor.cls_score
 On small datasets, freeze the backbone and the FPN. Only the RPN objectness + regression and the two heads learn.
 
 ```python
-def freeze_backbone_and_fpn(model):
+def freeze_backbone(model):
     # torchvision Mask R-CNN packs the FPN inside `model.backbone` (as
     # `model.backbone.fpn`), so iterating `model.backbone.parameters()` covers
     # both the ResNet feature layers and the FPN lateral/output convs.
@@ -239,12 +234,22 @@ def freeze_backbone_and_fpn(model):
         p.requires_grad = False
     return model
 
-custom = freeze_backbone_and_fpn(custom)
+custom = freeze_backbone(custom)
 trainable = sum(p.numel() for p in custom.parameters() if p.requires_grad)
 print(f"trainable after freeze: {trainable:,}")
 ```
 
-On 500-image datasets this is the difference between convergence and overfitting.
+### What You Should See
+
+Running `python3 code/main.py`:
+
+```text
+roi_align parity: shape=(16, 7, 7)   max|diff|=1.19e-07
+Mask R-CNN params: 46,359,493   classes: 91
+custom (5 classes) trainable after freeze_backbone: 19,215,912 / 46,158,348
+```
+
+On 500-image datasets, freezing the backbone + FPN is the difference between convergence and overfitting.
 
 ## Use It
 
@@ -271,6 +276,7 @@ This lesson produces:
 
 - `outputs/prompt-instance-vs-semantic-router.md` — a prompt that asks three questions and picks instance vs semantic vs panoptic plus the exact model to start with.
 - `outputs/skill-mask-rcnn-head-swapper.md` — a skill that generates the 10 lines of code for swapping heads on any torchvision detection model, given the new `num_classes`.
+- Runnable PyTorch RoIAlign & Mask R-CNN script in [`code/main.py`](../code/main.py).
 
 ## Exercises
 

@@ -84,7 +84,7 @@ def main():
         print("\n[pretrained] loading maskrcnn_resnet50_fpn_v2 (downloads on first run)")
         model = load_pretrained_maskrcnn()
         with torch.no_grad():
-            p = model([torch.randn(3, 200, 300)])[0]
+            p = model([torch.rand(3, 200, 300)])[0]
         print(f"  boxes:  {tuple(p['boxes'].shape)}")
         print(f"  labels: {tuple(p['labels'].shape)}")
         print(f"  masks:  {tuple(p['masks'].shape)}")
