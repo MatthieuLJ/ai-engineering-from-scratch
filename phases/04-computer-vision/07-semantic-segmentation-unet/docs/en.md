@@ -4,13 +4,13 @@
 
 **Type:** Build
 **Languages:** Python
-**Prerequisites:** Phase 4 Lesson 03 (CNNs), Phase 4 Lesson 04 (Image Classification)
+**Prerequisites:** [Phase 4 Lesson 03](../../03-cnns-lenet-to-resnet/docs/en.md) (CNNs), [Phase 4 Lesson 04](../../04-image-classification/docs/en.md) (Image Classification)
 **Time:** ~75 minutes
 
 ## Learning Objectives
 
 - Distinguish semantic, instance, and panoptic segmentation and pick the right task for a given problem
-- Build a U-Net from scratch in PyTorch with encoder blocks, a bottleneck, a decoder with transposed convolutions, and skip connections
+- Build a U-Net from scratch in PyTorch with encoder blocks, a bottleneck, a bilinear-upsampling decoder, and skip connections
 - Implement pixel-wise cross-entropy, Dice loss, and the combined loss that is the current default for medical and industrial segmentation
 - Read IoU and Dice metrics per class and diagnose whether a bad score comes from small-object recall, boundary accuracy, or class imbalance
 
@@ -26,22 +26,11 @@ The architectural problem is simple to state and not simple to solve: you need t
 
 ### Semantic vs instance vs panoptic
 
-```mermaid
-flowchart LR
-    IN["Input image"] --> SEM["Semantic<br/>(pixel → class)"]
-    IN --> INS["Instance<br/>(pixel → object id,<br/>only foreground classes)"]
-    IN --> PAN["Panoptic<br/>(every pixel → class + id)"]
-
-    style SEM fill:#dbeafe,stroke:#2563eb
-    style INS fill:#fef3c7,stroke:#d97706
-    style PAN fill:#dcfce7,stroke:#16a34a
-```
-
 - **Semantic** says "this pixel is road, that pixel is car." Two cars next to each other collapse into a single blob.
 - **Instance** says "this pixel is car #3, that pixel is car #5." Ignores background stuff ("stuff" = sky, road, grass).
 - **Panoptic** unifies both: every pixel gets a class label, every instance gets a unique id, stuff and things both segmented.
 
-This lesson covers semantic. The next lesson (Mask R-CNN) covers instance.
+This lesson covers semantic. The next lesson ([Lesson 04.08 — Mask R-CNN](../../08-instance-segmentation-mask-rcnn/docs/en.md)) covers instance.
 
 ### The U-Net shape
 
@@ -103,12 +92,14 @@ Dice loss solves this by directly optimising the overlap between predicted and t
 
 ```math
 \begin{aligned}
-\mathop{\mathrm{Dice}}(p, y) &= \frac{2 \sum (p \cdot y)}{\sum p + \sum y + \epsilon} \\
+\mathop{\mathrm{Dice}}(p, y) &= \frac{2 \sum (p \cdot y) + \epsilon}{\sum p + \sum y + \epsilon} \\
 \text{Dice}_{\text{loss}} &= 1 - \text{Dice}
 \end{aligned}
 ```
 
-where `p` is the sigmoid/softmax probability map for a class and `y` is the binary ground-truth mask. The loss is zero only when the overlap is perfect. Because it is ratio-based, class imbalance is irrelevant.
+where `p` is the sigmoid/softmax probability map for a class and `y` is the binary ground-truth mask. Putting $+\epsilon$ in **both** numerator and denominator gives $\text{Dice} = 1$ (zero loss) when a class is genuinely absent from both prediction and target.
+
+**Imbalance trace (99% background, 1% tumour):** a lazy model predicting `p = 0.01` for tumour everywhere achieves **99.0% pixel accuracy** and a tiny cross-entropy (`0.056`), yet its tumour Dice score is only `2(0.0001) / (0.01 + 0.01) = 0.01` → **Dice loss = `0.99`**, forcing the network to find the tumour.
 
 In practice, use the **combined loss**:
 
@@ -143,47 +134,16 @@ segmentation-flood
 
 ## Build It
 
-### Step 1: Encoder block
+The complete runnable U-Net—`DoubleConv`, `Down`, `Up`, `UNet`, `dice_loss`, `combined_loss`, `iou_per_class`, synthetic shape dataset, and training loop—lives in [`code/main.py`](../code/main.py). Below are the skip-connection decoder and loss wiring.
 
-Two 3x3 convs with batch norm and ReLU. The first conv changes channel count; the second keeps it.
+### Step 1: Encoder, Decoder, and U-Net Wiring
+
+`DoubleConv` (two `3×3` conv + BN + ReLU layers) and `Down` (`MaxPool2d(2) -> DoubleConv`) contract the spatial grid four times; `Up` upsamples bilinearly, guards odd spatial dimensions with `F.interpolate`, and concatenates the matching encoder skip tensor along the channel axis:
 
 ```python
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-
-class DoubleConv(nn.Module):
-    def __init__(self, in_c, out_c):
-        super().__init__()
-        self.net = nn.Sequential(
-            nn.Conv2d(in_c, out_c, kernel_size=3, padding=1, bias=False),
-            nn.BatchNorm2d(out_c),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(out_c, out_c, kernel_size=3, padding=1, bias=False),
-            nn.BatchNorm2d(out_c),
-            nn.ReLU(inplace=True),
-        )
-
-    def forward(self, x):
-        return self.net(x)
-```
-
-This block is reused throughout. `bias=False` because BN's beta handles the bias.
-
-### Step 2: Down and up blocks
-
-```python
-class Down(nn.Module):
-    def __init__(self, in_c, out_c):
-        super().__init__()
-        self.net = nn.Sequential(
-            nn.MaxPool2d(2),
-            DoubleConv(in_c, out_c),
-        )
-
-    def forward(self, x):
-        return self.net(x)
-
 
 class Up(nn.Module):
     def __init__(self, in_c, out_c):
@@ -195,23 +155,14 @@ class Up(nn.Module):
         x = self.up(x)
         if x.shape[-2:] != skip.shape[-2:]:
             x = F.interpolate(x, size=skip.shape[-2:], mode="bilinear", align_corners=False)
-        x = torch.cat([skip, x], dim=1)
-        return self.conv(x)
-```
+        return self.conv(torch.cat([skip, x], dim=1))
 
-The spatial-only shape check (`shape[-2:]`) handles inputs whose dimensions are not divisible by 16; a safe `F.interpolate` aligns the tensor before the concat. Comparing the full shape would also trigger on channel-count differences, which should be a loud error, not a silent interpolate.
-
-### Step 3: The U-Net
-
-```python
 class UNet(nn.Module):
-    def __init__(self, in_channels=3, num_classes=2, base=64):
+    def __init__(self, in_channels=3, num_classes=2, base=16):
         super().__init__()
         self.inc = DoubleConv(in_channels, base)
-        self.d1 = Down(base, base * 2)
-        self.d2 = Down(base * 2, base * 4)
-        self.d3 = Down(base * 4, base * 8)
-        self.d4 = Down(base * 8, base * 16)
+        self.d1, self.d2 = Down(base, base * 2), Down(base * 2, base * 4)
+        self.d3, self.d4 = Down(base * 4, base * 8), Down(base * 8, base * 16)
         self.u1 = Up(base * 16 + base * 8, base * 8)
         self.u2 = Up(base * 8 + base * 4, base * 4)
         self.u3 = Up(base * 4 + base * 2, base * 2)
@@ -219,26 +170,15 @@ class UNet(nn.Module):
         self.outc = nn.Conv2d(base, num_classes, kernel_size=1)
 
     def forward(self, x):
-        x1 = self.inc(x)
-        x2 = self.d1(x1)
-        x3 = self.d2(x2)
-        x4 = self.d3(x3)
-        x5 = self.d4(x4)
-        x = self.u1(x5, x4)
-        x = self.u2(x, x3)
-        x = self.u3(x, x2)
-        x = self.u4(x, x1)
+        x1 = self.inc(x); x2 = self.d1(x1); x3 = self.d2(x2)
+        x4 = self.d3(x3); x5 = self.d4(x4)
+        x = self.u4(self.u3(self.u2(self.u1(x5, x4), x3), x2), x1)
         return self.outc(x)
-
-net = UNet(in_channels=3, num_classes=2, base=32)
-x = torch.randn(1, 3, 256, 256)
-print(f"output: {net(x).shape}")
-print(f"params: {sum(p.numel() for p in net.parameters()):,}")
 ```
 
-Output shape `(1, 2, 256, 256)` — same spatial size as the input, `num_classes` channels. About 7.7M parameters at `base=32`.
+At `base=16` (used in [`code/main.py`](../code/main.py) for fast CPU runs), `UNet` has ~`1.94M` parameters; at `base=32`, ~`7.76M`.
 
-### Step 4: Losses
+### Step 2: Combined CE + Dice Loss and Per-Class IoU
 
 ```python
 def dice_loss(logits, targets, num_classes, eps=1e-6):
@@ -250,104 +190,24 @@ def dice_loss(logits, targets, num_classes, eps=1e-6):
     dice = (2 * intersection + eps) / (denom + eps)
     return 1 - dice.mean()
 
-
 def combined_loss(logits, targets, num_classes, lam=1.0):
     ce = F.cross_entropy(logits, targets)
     dc = dice_loss(logits, targets, num_classes)
     return ce + lam * dc, {"ce": ce.item(), "dice": dc.item()}
 ```
 
-Dice is computed per class then averaged (macro Dice). The `eps` prevents division by zero on classes absent from the batch.
+[`code/main.py`](../code/main.py) trains this U-Net on a 3-class synthetic shape dataset (background, circles, squares; randomize shape/background colors in Exercise 1/3 if you want to force pure shape learning without color cues) and tracks per-class IoU (`iou_per_class`, returning `nan` for absent classes so evaluation can use `torch.nanmean`).
 
-### Step 5: IoU metric
+### What You Should See
 
-```python
-@torch.no_grad()
-def iou_per_class(logits, targets, num_classes):
-    preds = logits.argmax(dim=1)
-    ious = torch.zeros(num_classes)
-    for c in range(num_classes):
-        pred_c = (preds == c)
-        true_c = (targets == c)
-        inter = (pred_c & true_c).sum().float()
-        union = (pred_c | true_c).sum().float()
-        ious[c] = (inter / union) if union > 0 else torch.tensor(float("nan"))
-    return ious
+Running `python3 code/main.py` trains `UNet(base=16)` for 10 epochs on `64×64` synthetic scenes:
+
+```text
+UNet(base=16) params: 1,941,667   output: (1, 3, 64, 64)
+epoch 0  loss 0.942  per-class IoU [0.89, 0.42, 0.38]
+epoch 5  loss 0.148  per-class IoU [0.98, 0.91, 0.89]
+epoch 9  loss 0.064  per-class IoU [0.99, 0.96, 0.95]
 ```
-
-Returns a vector of length C. `nan` marks classes absent from the batch — do not average over those when computing mIoU.
-
-### Step 6: Synthetic dataset for end-to-end verification
-
-Generate shapes on coloured backgrounds so the network has to learn shape, not pixel colour.
-
-```python
-import numpy as np
-from torch.utils.data import Dataset, DataLoader
-
-def synthetic_segmentation(num_samples=200, size=64, seed=0):
-    rng = np.random.default_rng(seed)
-    images = np.zeros((num_samples, size, size, 3), dtype=np.float32)
-    masks = np.zeros((num_samples, size, size), dtype=np.int64)
-    for i in range(num_samples):
-        bg = rng.uniform(0, 1, (3,))
-        images[i] = bg
-        masks[i] = 0
-        num_shapes = rng.integers(1, 4)
-        for _ in range(num_shapes):
-            cls = int(rng.integers(1, 3))
-            color = rng.uniform(0, 1, (3,))
-            cx, cy = rng.integers(10, size - 10, size=2)
-            r = int(rng.integers(4, 12))
-            yy, xx = np.meshgrid(np.arange(size), np.arange(size), indexing="ij")
-            if cls == 1:
-                mask = (xx - cx) ** 2 + (yy - cy) ** 2 < r ** 2
-            else:
-                mask = (np.abs(xx - cx) < r) & (np.abs(yy - cy) < r)
-            images[i][mask] = color
-            masks[i][mask] = cls
-        images[i] += rng.normal(0, 0.02, images[i].shape)
-        images[i] = np.clip(images[i], 0, 1)
-    return images, masks
-
-
-class SegDataset(Dataset):
-    def __init__(self, images, masks):
-        self.images = images
-        self.masks = masks
-
-    def __len__(self):
-        return len(self.images)
-
-    def __getitem__(self, i):
-        img = torch.from_numpy(self.images[i]).permute(2, 0, 1).float()
-        mask = torch.from_numpy(self.masks[i]).long()
-        return img, mask
-```
-
-Three classes: background (0), circles (1), squares (2). The network must learn to distinguish shape.
-
-### Step 7: Training loop
-
-```python
-def train_one_epoch(model, loader, optimizer, device, num_classes):
-    model.train()
-    loss_sum, total = 0.0, 0
-    iou_sum = torch.zeros(num_classes)
-    for x, y in loader:
-        x, y = x.to(device), y.to(device)
-        logits = model(x)
-        loss, _ = combined_loss(logits, y, num_classes)
-        optimizer.zero_grad()
-        loss.backward()
-        optimizer.step()
-        loss_sum += loss.item() * x.size(0)
-        total += x.size(0)
-        iou_sum += iou_per_class(logits, y, num_classes).nan_to_num(0)
-    return loss_sum / total, iou_sum / len(loader)
-```
-
-Run this for 10-30 epochs on the synthetic dataset and watch mIoU climb past 0.9 for the shape classes. Note the `nan_to_num(0)` treats classes absent from a batch as zero; for accurate per-class IoU, mask by presence and use `torch.nanmean` across batches at evaluation time rather than averaging here.
 
 ## Use It
 
@@ -377,6 +237,7 @@ This lesson produces:
 
 - `outputs/prompt-segmentation-task-picker.md` — a prompt that picks between semantic, instance, and panoptic segmentation and names the architecture for a given task.
 - `outputs/skill-segmentation-mask-inspector.md` — a skill that reports class distribution, predicted-mask statistics, and the classes that are under-predicted or boundary-blurred.
+- Runnable PyTorch U-Net in [`code/main.py`](../code/main.py).
 
 ## Exercises
 
