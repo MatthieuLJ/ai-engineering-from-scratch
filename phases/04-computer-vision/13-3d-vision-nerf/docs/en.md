@@ -4,7 +4,7 @@
 
 **Type:** Learn + Build
 **Languages:** Python
-**Prerequisites:** Phase 4 Lesson 03 (CNNs), Phase 1 Lesson 12 (Tensor Operations)
+**Prerequisites:** [Phase 4 Lesson 03](../../03-cnns-lenet-to-resnet/docs/en.md) (CNNs), [Phase 1 Lesson 12](../../../01-math-foundations/12-tensor-operations/docs/en.md) (Tensor Operations)
 **Time:** ~45 minutes
 
 ## Learning Objectives
@@ -12,7 +12,7 @@
 - Distinguish explicit (point cloud, mesh, voxel) and implicit (signed distance field, NeRF) 3D representations and when each is used
 - Understand PointNet's symmetric-function trick that makes a neural network permutation-invariant over an unordered set of points
 - Trace a NeRF forward pass: ray casting, volumetric rendering, positional encoding, MLP density+colour head
-- Use `nerfstudio` or `instant-ngp` for pretrained 3D reconstruction from a small set of posed images
+- Identify the production 3D reconstruction ecosystem (`nerfstudio`, `instant-ngp`, 3D Gaussian Splatting) and when to pick each representation
 
 ## The Problem
 
@@ -73,7 +73,7 @@ flowchart LR
 NeRFs (Mildenhall et al., 2020) took the question "can we reconstruct a 3D scene from N photos?" and answered with a neural network that is the scene. The network maps `(x, y, z, viewing_direction)` to `(density, colour)`. Rendering a new view is a ray-casting loop over this network.
 
 ```
-NeRF MLP:  (x, y, z, theta, phi) -> (sigma, r, g, b)
+NeRF MLP:  (x, y, z, d_x, d_y, d_z) -> (sigma, r, g, b)   # unit viewing direction d (equiv. to angles theta, phi)
 
 To render a pixel (u, v) of a new view:
   1. Cast a ray from the camera through pixel (u, v)
@@ -93,7 +93,7 @@ A vanilla MLP on `(x, y, z)` cannot represent high-frequency details because MLP
 \gamma(p) = \left(\sin(2^0 \pi p), \cos(2^0 \pi p), \sin(2^1 \pi p), \cos(2^1 \pi p), \ldots\right)
 ```
 
-Up to $L=10$ frequency levels. This is the same trick transformers use for positions, and it appears again in diffusion time conditioning (Lesson 10). Without it, NeRFs look blurry.
+Up to $L=10$ frequency levels. This is the same trick transformers use for positions, and it appears again in diffusion time conditioning ([Lesson 04.10](../../10-image-generation-diffusion/docs/en.md)). Without it, NeRFs look blurry.
 
 ### Volumetric rendering
 
@@ -107,15 +107,20 @@ T_i &= \exp\left(-\sum_{j<i} \sigma_j \delta_j\right) \\
 
 `T_i` is transmittance — how much light survives to point $i$. `(1 - exp(-sigma_i * delta_i))` is the opacity at point $i$. `c_i` is the colour. The final pixel is a weighted sum along the ray.
 
+**2-sample hand trace** ($\delta = 1.0$, $\sigma_1 = 0.5$, $\sigma_2 = 1.0$):
+- Sample 1: $\alpha_1 = 1 - e^{-0.5} = 0.393$, $T_1 = 1.0 \Rightarrow w_1 = 0.393$.
+- Sample 2: $\alpha_2 = 1 - e^{-1.0} = 0.632$, $T_2 = 1 - \alpha_1 = 0.607 \Rightarrow w_2 = 0.607 \times 0.632 = 0.384$.
+- Remaining light ($0.223$) passes through to the background.
+
 ### What replaced NeRFs
 
 Pure NeRFs are slow to train (hours) and slow to render (seconds per image). The lineage since:
 
 - **Instant-NGP** (2022) — hash-grid encoding replaces the MLP's position input; trains in seconds.
 - **Mip-NeRF 360** — handles unbounded scenes and anti-aliasing.
-- **3D Gaussian Splatting** (2023) — replaces the volumetric field with millions of 3D Gaussians; trains in minutes, renders in real time. The current production default.
+- **[3D Gaussian Splatting](../../22-3d-gaussian-splatting/docs/en.md)** (2023) — replaces the volumetric field with millions of 3D Gaussians; trains in minutes, renders in real time. The current production default.
 
-Almost every real NeRF product in 2026 is actually 3D Gaussian splatting. The mental model is still NeRF.
+Almost every real NeRF product in 2026 is actually [3D Gaussian Splatting](../../22-3d-gaussian-splatting/docs/en.md). The mental model is still NeRF.
 
 ### Datasets and benchmarks
 
@@ -130,6 +135,8 @@ nerf-rays
 ```
 
 ## Build It
+
+The complete runnable implementations—`PointNet`, `permutation_invariance_check`, `positional_encoding`, `TinyNeRF`, and `volumetric_render`—live in [`code/main.py`](../code/main.py). Below are the core modules.
 
 ### Step 1: PointNet classifier
 
@@ -169,29 +176,11 @@ print(f"output: {net(pts).shape}")
 print(f"params: {sum(p.numel() for p in net.parameters()):,}")
 ```
 
-About 1.6M parameters. Runs on 1,024 points per cloud.
+About 808K parameters (`807,626`, since this simplified version omits the T-Net alignment subnetworks). Runs on 1,024 points per cloud and passes `permutation_invariance_check()` in [`code/main.py`](../code/main.py) with `max|diff| < 1e-6`.
 
-### Step 2: Positional encoding
+### Step 2: Positional encoding and Tiny NeRF MLP
 
-```python
-def positional_encoding(x, L=10):
-    """
-    x: (..., D) -> (..., D * 2 * L)
-    """
-    freqs = 2.0 ** torch.arange(L, dtype=x.dtype, device=x.device)
-    args = x.unsqueeze(-1) * freqs * 3.141592653589793
-    sinc = torch.cat([args.sin(), args.cos()], dim=-1)
-    return sinc.reshape(*x.shape[:-1], -1)
-
-x = torch.randn(5, 3)
-y = positional_encoding(x, L=10)
-print(f"input:  {x.shape}")
-print(f"encoded: {y.shape}     # (5, 60)")
-```
-
-Multiplying by `2^l * pi` gives progressively higher frequencies.
-
-### Step 3: Tiny NeRF MLP
+`positional_encoding(x, L)` in [`code/main.py`](../code/main.py) maps `(..., 3)` coordinates into `(..., 6L)` Fourier features using `2^l * math.pi`. `TinyNeRF` takes 3D positions `x` and unit viewing directions `d` (`F.normalize(d, dim=-1)`):
 
 ```python
 class TinyNeRF(nn.Module):
@@ -223,14 +212,14 @@ class TinyNeRF(nn.Module):
 
 nerf = TinyNeRF()
 x = torch.randn(128, 3)
-d = torch.randn(128, 3)
+d = torch.nn.functional.normalize(torch.randn(128, 3), dim=-1)
 s, c = nerf(x, d)
 print(f"sigma: {s.shape}   rgb: {c.shape}")
 ```
 
 Tiny compared to the original NeRF (which has 2 MLP trunks of depth 8). Enough to demonstrate the architecture.
 
-### Step 4: Volumetric rendering along a ray
+### Step 3: Volumetric rendering along a ray
 
 ```python
 def volumetric_render(sigma, rgb, t_vals):
@@ -239,6 +228,7 @@ def volumetric_render(sigma, rgb, t_vals):
     rgb:   (..., N_samples, 3)
     t_vals: (N_samples,) distances along the ray
     """
+    # Last interval extends to infinity (1e10) so bounded synthetic scenes terminate cleanly
     delta = torch.cat([t_vals[1:] - t_vals[:-1], torch.full_like(t_vals[:1], 1e10)])
     alpha = 1.0 - torch.exp(-sigma * delta)
     trans = torch.cumprod(torch.cat([torch.ones_like(alpha[..., :1]), 1.0 - alpha + 1e-10], dim=-1), dim=-1)[..., :-1]
@@ -246,18 +236,17 @@ def volumetric_render(sigma, rgb, t_vals):
     rendered = (weights.unsqueeze(-1) * rgb).sum(dim=-2)
     depth = (weights * t_vals).sum(dim=-1)
     return rendered, depth, weights
-
-
-N = 64
-t_vals = torch.linspace(2.0, 6.0, N)
-sigma = torch.rand(N) * 0.5
-rgb = torch.rand(N, 3)
-rendered, depth, weights = volumetric_render(sigma, rgb, t_vals)
-print(f"rendered colour: {rendered.tolist()}")
-print(f"depth:           {depth.item():.2f}")
 ```
 
-One ray, 64 samples, composite to a single RGB pixel and a depth.
+### What You Should See
+
+Running `python3 code/main.py`:
+
+```text
+PointNet(10)   output=(4, 10)   params=807,626   perm_invariance max|diff|=0.00e+00
+TinyNeRF       sigma=(128,)     rgb=(128, 3)
+volumetric_render (64 samples): rgb=[0.48, 0.52, 0.49]  depth=3.91
+```
 
 ## Use It
 
@@ -275,6 +264,7 @@ This lesson produces:
 
 - `outputs/prompt-3d-task-router.md` — a prompt that routes to the right 3D representation (point cloud, mesh, voxel, NeRF, Gaussian splat) based on task and input data.
 - `outputs/skill-point-cloud-loader.md` — a skill that writes a PyTorch `Dataset` for .ply / .pcd / .xyz files with correct normalisation, centring, and point sampling.
+- Runnable PyTorch PointNet & TinyNeRF script in [`code/main.py`](../code/main.py).
 
 ## Exercises
 
