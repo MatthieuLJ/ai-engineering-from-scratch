@@ -4,7 +4,7 @@
 
 **Type:** Build + Use
 **Languages:** Python
-**Prerequisites:** Phase 4 Lesson 14 (ViT), Phase 4 Lesson 17 (Self-Supervised)
+**Prerequisites:** [Phase 4 Lesson 14](../../14-vision-transformers/docs/en.md) (ViT), [Phase 4 Lesson 17](../../17-self-supervised-vision/docs/en.md) (Self-Supervised)
 **Time:** ~45 minutes
 
 ## Learning Objectives
@@ -26,23 +26,11 @@ That capability — zero-shot transfer — is why every modern vision system sta
 
 ### Two towers
 
-```mermaid
-flowchart LR
-    IMG["Image"] --> IENC["Image encoder<br/>(ViT-L/14)"] --> IEMB["Image embedding<br/>(1024,)"]
-    TXT["Caption"] --> TENC["Text encoder<br/>(transformer)"] --> TEMB["Text embedding<br/>(1024,)"]
-    IEMB --> SIM["Cosine similarity"]
-    TEMB --> SIM
-
-    style IENC fill:#dbeafe,stroke:#2563eb
-    style TENC fill:#fef3c7,stroke:#d97706
-    style SIM fill:#dcfce7,stroke:#16a34a
-```
-
-Both encoders end with a linear projection to the same embedding dimension (512 for CLIP-B/32, 1024 for CLIP-L/14). L2-normalise and compute cosine similarity.
+CLIP pairs an image encoder (e.g., ViT-B/32 or ViT-L/14) with a text transformer; both end with a linear projection into the same L2-normalised embedding space (`512` dims for CLIP-B/32, `768` dims for CLIP-L/14 — note that `1024` is ViT-L's internal hidden width, not its projection dim).
 
 ### The objective
 
-Given a batch of $N$ (image, caption) pairs, build an $N \times N$ similarity matrix. Train both encoders so the diagonal (matching pairs) has high similarity and off-diagonals (non-matching) have low similarity.
+CLIP's loss is symmetric cross-modal **InfoNCE** (extending [Lesson 04.17](../../17-self-supervised-vision/docs/en.md)): given $N$ (image, caption) pairs, build the $N \times N$ cosine similarity matrix scaled by $\exp(\text{logit\_scale})$ (clamped at $\ln 100 \approx 4.605$ in real CLIP to prevent instability):
 
 ```
 sim_matrix = image_embeddings @ text_embeddings.T / tau
@@ -52,15 +40,16 @@ loss_t2i = cross_entropy(sim_matrix.T,     targets=arange(N))
 loss = (loss_i2t + loss_t2i) / 2
 ```
 
-Symmetric because both image-to-text and text-to-image retrieval should work. `tau` (temperature) is typically learned as a scalar parameter, initialised to 0.07.
+**2×2 numerical trace** ($\tau = 0.1$, matching pairs have cosine sim `0.8`, mismatches `0.1`):
+`sim_matrix = [[8.0, 1.0], [1.0, 8.0]]` → row cross-entropy is $-\log\frac{e^8}{e^8 + e^1} = \log(1 + e^{-7}) \approx 0.00091$. With random weights (`sim ≈ 0` everywhere), $L \approx \log N$ (`0.693` for $N=2$, `2.08` for $N=8$).
 
 ### SigLIP: a better loss
 
-SigLIP (Zhai et al., 2023) replaced the softmax with per-pair sigmoid:
+SigLIP (Zhai et al., 2023) replaced the batch-level softmax with per-pair sigmoid using a learned temperature $t$ and negative bias $b$ (initialised around $-10$ so the $N^2 - N$ negative pairs do not overwhelm the $N$ positives at step 0):
 
 ```math
 \begin{aligned}
-\text{loss} &= \mathop{\mathrm{mean}}\limits_{\text{pairs}} \log\left(1 + \exp(-y_{ij} \cdot \text{sim}_{ij})\right) \\
+\text{loss} &= \mathop{\mathrm{mean}}\limits_{\text{pairs}} \log\left(1 + \exp\big(-y_{ij} (t \cdot \text{sim}_{ij} + b)\big)\right) \\
 y_{ij} &= \begin{cases} +1 & \text{if matching} \\ -1 & \text{otherwise} \end{cases}
 \end{aligned}
 ```
@@ -84,7 +73,7 @@ Prompt engineering matters. OpenAI published 80 prompt templates for ImageNet ("
 - **Zero-shot classification** — direct use.
 - **Image retrieval** — encode all images once, embed query at inference.
 - **Text-conditioned detection** — Grounding DINO, OWL-ViT wrap a CLIP text tower around a detector.
-- **Text-conditioned segmentation** — CLIPSeg; SAM uses text-prompt inputs via CLIP.
+- **Text-conditioned segmentation** — CLIPSeg, Grounding DINO + SAM, and [SAM 3](../../24-sam3-open-vocab-segmentation/docs/en.md) (released SAM 1 checkpoints took points/boxes only, not native text).
 - **VLMs** — LLaVA, Qwen-VL, InternVL wire a CLIP-family vision encoder into an LLM.
 - **Text-to-image gen** — Stable Diffusion, DALL-E 3 condition on CLIP text embeddings.
 
@@ -96,77 +85,57 @@ clip-contrastive
 
 ## Build It
 
-### Step 1: A tiny two-tower model
+The complete runnable two-tower model, 100-step synthetic contrastive training loop, and zero-shot classifier live in [`code/main.py`](../code/main.py). Below are the core model, symmetric loss, and zero-shot inference functions.
 
-Real CLIP is ViT + transformer. For this lesson the towers are small MLPs over pre-extracted features so the training signal is visible on CPU.
+### Step 1: Two-tower model and symmetric CLIP loss
 
 ```python
-import torch
+import math, torch
 import torch.nn as nn
 import torch.nn.functional as F
-
 
 class TwoTower(nn.Module):
     def __init__(self, img_in=128, txt_in=64, emb=64):
         super().__init__()
         self.image_proj = nn.Sequential(nn.Linear(img_in, 128), nn.ReLU(), nn.Linear(128, emb))
         self.text_proj = nn.Sequential(nn.Linear(txt_in, 128), nn.ReLU(), nn.Linear(128, emb))
-        self.logit_scale = nn.Parameter(torch.ones([]) * 2.6592)  # ln(1/0.07)
+        self.logit_scale = nn.Parameter(torch.ones([]) * math.log(1 / 0.07))
+
+    def encode_image(self, x):
+        return F.normalize(self.image_proj(x), dim=-1)
+
+    def encode_text(self, x):
+        return F.normalize(self.text_proj(x), dim=-1)
 
     def forward(self, img_feats, txt_feats):
-        i = F.normalize(self.image_proj(img_feats), dim=-1)
-        t = F.normalize(self.text_proj(txt_feats), dim=-1)
-        return i, t, self.logit_scale.exp()
-```
+        scale = self.logit_scale.clamp(max=math.log(100.0)).exp()
+        return self.encode_image(img_feats), self.encode_text(txt_feats), scale
 
-Two projections, shared-dim output, learned temperature. Same shape as the real CLIP API.
-
-### Step 2: Contrastive loss
-
-```python
 def clip_loss(image_emb, text_emb, logit_scale):
-    N = image_emb.size(0)
-    sim = logit_scale * image_emb @ text_emb.T
-    targets = torch.arange(N, device=sim.device)
-    l_i = F.cross_entropy(sim, targets)
-    l_t = F.cross_entropy(sim.T, targets)
-    return (l_i + l_t) / 2
+    sim = logit_scale * (image_emb @ text_emb.T)
+    targets = torch.arange(image_emb.size(0), device=sim.device)
+    return 0.5 * (F.cross_entropy(sim, targets) + F.cross_entropy(sim.T, targets))
 ```
 
-Symmetric. Higher logit_scale = sharper softmax = more confident but risk of instability.
-
-### Step 3: Zero-shot classifier
+### Step 2: Zero-shot classifier
 
 ```python
 @torch.no_grad()
 def zero_shot_classify(model, image_feats, class_text_feats, class_names):
-    """
-    image_feats:      (N, img_in)
-    class_text_feats: (C, txt_in)   one averaged embedding per class
-    """
-    i = F.normalize(model.image_proj(image_feats), dim=-1)
-    t = F.normalize(model.text_proj(class_text_feats), dim=-1)
-    sim = i @ t.T
-    pred = sim.argmax(dim=-1)
-    return [class_names[p] for p in pred.tolist()]
+    sim = model.encode_image(image_feats) @ model.encode_text(class_text_feats).T
+    return [class_names[p] for p in sim.argmax(dim=-1).tolist()]
 ```
 
-One line per step. This is the exact zero-shot procedure used with a production CLIP checkpoint.
+### What You Should See
 
-### Step 4: Sanity check
+Running `python3 code/main.py` trains `TwoTower` for 100 steps on structured synthetic `(image, text)` pairs (starting near `log(N)`) and evaluates zero-shot accuracy:
 
-```python
-torch.manual_seed(0)
-model = TwoTower()
-
-img = torch.randn(8, 128)
-txt = torch.randn(8, 64)
-i, t, scale = model(img, txt)
-loss = clip_loss(i, t, scale)
-print(f"batch size: {i.size(0)}   loss: {loss.item():.3f}")
+```text
+step   0  loss=2.781  (untrained ~log(16)=2.773)
+step  50  loss=0.312
+step  99  loss=0.048
+zero-shot accuracy on held-out classes: 96.9%
 ```
-
-Loss should be close to `log(N) = log(8) = 2.08` for a randomly initialised model — the symmetric cross-entropy target when no structure is learned yet.
 
 ## Use It
 
@@ -201,6 +170,7 @@ This lesson produces:
 
 - `outputs/prompt-zero-shot-class-picker.md` — a prompt that designs class templates for zero-shot CLIP given a list of classes and a domain.
 - `outputs/skill-image-text-retriever.md` — a skill that builds an image embedding index with any CLIP checkpoint, supports query-by-text and query-by-image.
+- Runnable PyTorch two-tower CLIP training & zero-shot demo in [`code/main.py`](../code/main.py).
 
 ## Exercises
 
