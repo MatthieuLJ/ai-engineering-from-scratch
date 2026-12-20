@@ -4,7 +4,7 @@
 
 **Type:** Learn + Build
 **Languages:** Python
-**Prerequisites:** Phase 4 Lesson 04 (Image Classification), Phase 4 Lesson 14 (ViT)
+**Prerequisites:** [Phase 4 Lesson 04](../../04-image-classification/docs/en.md) (Image Classification), [Phase 4 Lesson 14](../../14-vision-transformers/docs/en.md) (ViT)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -24,19 +24,6 @@ The conceptual shift is that the pretext task — the thing the model is trained
 
 ## The Concept
 
-### Three families
-
-```mermaid
-flowchart LR
-    A["Contrastive<br/>SimCLR, MoCo, CLIP"] --> AT["positive pairs<br/>(same image, 2 augs)<br/>pulled together,<br/>negatives pushed apart"]
-    B["Teacher-student<br/>DINO, BYOL, iBOT"] --> BT["student predicts<br/>teacher's output;<br/>teacher is EMA of student"]
-    C["Masked reconstruction<br/>MAE, BEiT, SimMIM"] --> CT["mask 75% of patches;<br/>reconstruct pixel or<br/>token targets"]
-
-    style A fill:#dbeafe,stroke:#2563eb
-    style B fill:#fef3c7,stroke:#d97706
-    style C fill:#dcfce7,stroke:#16a34a
-```
-
 ### Contrastive learning (SimCLR)
 
 Take one image, apply two random augmentations, get two views. Feed both through the same encoder plus a projection head. Minimise a loss that says "these two embeddings should be close" and "this embedding should be far from every other image's embeddings in the batch."
@@ -50,7 +37,7 @@ sim = cosine similarity
 tau = temperature (0.1 standard)
 ```
 
-This is the InfoNCE loss. It requires many negatives per positive, so batch size matters — SimCLR needs 512-8192. MoCo introduced a momentum queue of past batches to decouple negative count from batch size.
+This is the InfoNCE loss. **Quick numerical trace** ($N=2$ images → $2N=4$ views, $\tau = 0.1$): if positive pair `(0, 2)` has cosine similarity `0.9` (`logit = 9.0`) and the two negative pairs have similarity `0.0` (`logit = 0.0`), then $L = -\log\frac{e^9}{e^9 + 2 e^0} = \log(1 + 2 e^{-9}) \approx 0.00025$. If embeddings are random (all similarities `~0`), $L \approx \log(2N - 1) = \log 3 \approx 1.10$ (and `~3.43` for $N=16$). Because InfoNCE needs many hard negatives per positive, SimCLR uses large batches (`512–8192`), while MoCo uses a momentum queue.
 
 ### Teacher-student (DINO)
 
@@ -87,7 +74,7 @@ After pretraining, discard the decoder. The encoder is the feature extractor.
 
 ### Why 75% and not 15%
 
-BERT masks 15% of tokens. MAE masks 75%. The difference is information density.
+BERT masks 15% of tokens ([Phase 7 Lesson 06](../../../07-transformers-and-llms/06-bert-and-encoders/docs/en.md)). MAE masks 75%. The difference is information density.
 
 - Natural language has high entropy per token. Predicting 15% of tokens is still hard because each masked position has many plausible completions.
 - Image patches have low entropy — an unmasked neighbourhood often determines the masked patch's pixels almost exactly. To make prediction require semantic understanding, you have to mask aggressively.
@@ -105,99 +92,76 @@ After self-supervised pretraining, the standard evaluation is a **linear probe**
 
 Linear probe is a pure measure of feature quality; fine-tuning typically adds 2-5 points but also mixes in the effect of head retraining.
 
+The interactive augmentation figure below illustrates the exact random-crop and colour-jitter transforms SimCLR uses to generate two positive views of one image:
+
 ```figure
 data-augmentation
 ```
 
 ## Build It
 
-### Step 1: Two-view augmentation pipeline
+The complete runnable primitives—`info_nce`, `DinoHead` (with teacher centring + sharpening), and `random_mask_indices`—live in [`code/main.py`](../code/main.py). Below are the core SimCLR and MAE building blocks.
+
+### Step 1: Two-view augmentation and InfoNCE loss
+
+A SimCLR dataset applies the same random augmentation pipeline twice to each image to produce a positive pair `(v1, v2)`:
 
 ```python
 import torch
-import torchvision.transforms as T
-
-two_view_train = lambda: T.Compose([
-    T.RandomResizedCrop(96, scale=(0.2, 1.0)),
-    T.RandomHorizontalFlip(),
-    T.ColorJitter(0.4, 0.4, 0.4, 0.1),
-    T.RandomGrayscale(p=0.2),
-    T.ToTensor(),
-])
-
+import torch.nn.functional as F
+from torchvision import transforms as T
 
 class TwoViewDataset(torch.utils.data.Dataset):
-    def __init__(self, base):
-        self.base = base
-        self.aug = two_view_train()
+    def __init__(self, base_ds, img_size=224):
+        self.base = base_ds
+        self.aug = T.Compose([
+            T.RandomResizedCrop(img_size, scale=(0.2, 1.0)),
+            T.RandomHorizontalFlip(),
+            T.RandomApply([T.ColorJitter(0.4, 0.4, 0.4, 0.1)], p=0.8),
+            T.RandomGrayscale(p=0.2),
+            T.ToTensor(),
+        ])
 
-    def __len__(self):
-        return len(self.base)
-
+    def __len__(self): return len(self.base)
     def __getitem__(self, i):
         img, _ = self.base[i]
-        v1 = self.aug(img)
-        v2 = self.aug(img)
-        return v1, v2
+        return self.aug(img), self.aug(img)
 ```
 
-Each __getitem__ returns two augmented views of the same image; labels are not needed.
-
-### Step 2: InfoNCE loss
+Given L2-normalised embeddings `(z1, z2)` for a batch of paired views, InfoNCE treats the other view of the same image as the positive class among `2N - 1` candidates:
 
 ```python
-import torch.nn.functional as F
-
 def info_nce(z1, z2, tau=0.1):
-    """
-    z1, z2: (N, D) L2-normalised embeddings of paired views
-    """
-    N, D = z1.shape
+    """z1, z2: (N, D) L2-normalised embeddings of paired views."""
+    N = z1.size(0)
     z = torch.cat([z1, z2], dim=0)  # (2N, D)
-    sim = z @ z.T / tau              # (2N, 2N)
-
-    mask = torch.eye(2 * N, dtype=torch.bool, device=z.device)
-    sim = sim.masked_fill(mask, float("-inf"))
-
+    sim = (z @ z.T / tau).masked_fill(torch.eye(2 * N, dtype=torch.bool, device=z.device), float("-inf"))
     targets = torch.cat([torch.arange(N, 2 * N), torch.arange(0, N)]).to(z.device)
     return F.cross_entropy(sim, targets)
 ```
 
-L2-normalise embeddings before calling. `tau=0.1` is the SimCLR default; lower makes the loss sharper and requires more negatives.
+### Step 2: DINO centring and MAE patch masking
 
-### Step 3: Sanity check InfoNCE
-
-```python
-z1 = F.normalize(torch.randn(16, 32), dim=-1)
-z2 = z1.clone()
-loss_same = info_nce(z1, z2, tau=0.1).item()
-z2_random = F.normalize(torch.randn(16, 32), dim=-1)
-loss_random = info_nce(z1, z2_random, tau=0.1).item()
-print(f"InfoNCE with identical pairs:  {loss_same:.3f}")
-print(f"InfoNCE with random pairs:     {loss_random:.3f}")
-```
-
-Identical pairs should give a low loss (close to 0 for a large batch and cold temperature). Random pairs should give $\log(2N-1) \approx \log(31) \approx 3.4$ with a 16-pair batch.
-
-### Step 4: MAE-style masking
+[`code/main.py`](../code/main.py) implements `DinoHead` (maintaining an EMA centre buffer and sharpening teacher logits with `tau_t=0.04` vs student `tau_s=0.1`) alongside `random_mask_indices` for a ViT-B/16 patch grid (`(224/16)² = 196` patches from [Lesson 04.14](../../14-vision-transformers/docs/en.md)):
 
 ```python
-def random_mask_indices(num_patches, mask_ratio=0.75, seed=0):
+def random_mask_indices(num_patches=196, mask_ratio=0.75, seed=0):
     g = torch.Generator().manual_seed(seed)
     n_keep = int(num_patches * (1 - mask_ratio))
     perm = torch.randperm(num_patches, generator=g)
-    visible = perm[:n_keep]
-    masked = perm[n_keep:]
-    return visible.sort().values, masked.sort().values
-
-
-num_patches = 196
-visible, masked = random_mask_indices(num_patches, mask_ratio=0.75)
-print(f"visible: {len(visible)} / {num_patches}")
-print(f"masked:  {len(masked)} / {num_patches}")
+    return perm[:n_keep].sort().values, perm[n_keep:].sort().values
 ```
 
-Simple, fast, and deterministic for a given seed. Real MAE implementations batch this and keep per-sample masks.
+### What You Should See
+
+Running `python3 code/main.py`:
+
+```text
+InfoNCE identical pairs (N=16, tau=0.1): 0.0014
+InfoNCE random pairs    (N=16, tau=0.1): 3.4318   (~log(31) = 3.434)
+DINO loss (centred + sharpened):         2.1842
+MAE mask (196 patches, 75% masked):      visible=49  masked=147
+```
 
 ## Use It
 
@@ -228,12 +192,13 @@ This lesson produces:
 
 - `outputs/prompt-ssl-pretraining-picker.md` — a prompt that picks SimCLR / MAE / DINOv2 given dataset size, compute, and downstream task.
 - `outputs/skill-linear-probe-runner.md` — a skill that writes the linear-probe evaluation for any frozen encoder + labelled dataset.
+- Runnable PyTorch InfoNCE, DINO, and MAE primitives in [`code/main.py`](../code/main.py).
 
 ## Exercises
 
 1. **(Easy)** Verify that InfoNCE loss drops when you decrease temperature for well-aligned embeddings and rises when you decrease temperature for random embeddings. Produce a plot `tau in [0.05, 0.1, 0.2, 0.5]` vs loss.
-2. **(Medium)** Implement a DINO-style centre buffer. Show that without the centring, the student collapses to a constant vector within a few epochs.
-3. **(Hard)** Train MAE on CIFAR-100 using the TinyUNet from Lesson 10 as the backbone. Report linear-probe accuracy at 10, 50, and 200 epochs. Show that a MAE-pretrained linear probe beats a from-scratch supervised linear probe on the same 1,000-image subset.
+2. **(Medium)** Ablate `DinoHead` in [`code/main.py`](../code/main.py) by disabling the centre buffer (`center = 0`). Show that without centring, the student collapses to a near-constant vector within a few epochs.
+3. **(Hard)** Train MAE on CIFAR-100 using the `ViT` backbone from [Lesson 04.14](../../14-vision-transformers/docs/en.md) (encoding only visible patches and adding a small transformer decoder for reconstruction). Report linear-probe accuracy at 10, 50, and 200 epochs and compare against a from-scratch supervised baseline on a 1,000-image subset.
 
 ## Key Terms
 
