@@ -4,13 +4,13 @@
 
 **Type:** Build
 **Languages:** Python
-**Prerequisites:** Phase 4 Lesson 13 (3D Vision & NeRF), Phase 1 Lesson 12 (Tensor Operations), Phase 4 Lesson 10 (Diffusion basics optional)
+**Prerequisites:** [Phase 4 Lesson 13](../../13-3d-vision-nerf/docs/en.md) (3D Vision & NeRF), [Phase 1 Lesson 12](../../../01-math-foundations/12-tensor-operations/docs/en.md) (Tensor Operations), [Phase 4 Lesson 10](../../10-image-generation-diffusion/docs/en.md) (Diffusion basics optional)
 **Time:** ~90 minutes
 
 ## Learning Objectives
 
 - Explain why 3D Gaussian Splatting replaced NeRF as the production default for photorealistic 3D reconstruction in 2026
-- State the six per-Gaussian parameters (position, rotation quaternion, scale, opacity, spherical harmonics colour, optional feature) and how many floats each contributes
+- State the five core per-Gaussian parameters (position, rotation quaternion, scale, opacity, spherical harmonics colour) and how many floats each contributes
 - Implement a 2D Gaussian splatting rasterizer from scratch using `alpha` compositing, then show how the 3D case projects to the same loop
 - Use `nerfstudio`, `gsplat`, or `SuperSplat` to reconstruct a scene from 20-50 photos and export to the `KHR_gaussian_splatting` glTF extension or the OpenUSD 26.03 `UsdVolParticleField3DGaussianSplat` schema
 
@@ -38,24 +38,11 @@ SH coefficients  c_lm       (3 * (L+1)^2,)   view-dependent colour
 
 Rotation + scale build a 3x3 covariance: `Sigma = R S S^T R^T`. That is the shape of the Gaussian in 3D. Spherical harmonics let the colour change with viewing direction — specular highlights, subtle sheen, view-dependent glow — without storing per-view textures. With SH degree 3 you get 16 coefficients per colour channel, 48 floats per Gaussian for colour alone.
 
-A scene typically has 1-5 million Gaussians. Each stores roughly 60 floats (3 + 4 + 3 + 1 + 48 + misc). That is 240 MB for a five-million-Gaussian scene — far smaller than the equivalent point cloud with per-point texture, and an order of magnitude smaller than a NeRF's MLP weights re-rendered at high resolution.
+A scene typically has 1–5 million Gaussians. Each stores roughly 60 fp32 floats (`3 + 4 + 3 + 1 + 48 + misc`), which is ~240 MB for 1M Gaussians and **~1.2 GB for 5M Gaussians** — far *larger* in memory than a NeRF's ~5–15 MB MLP weights, trading extra storage for 100+ fps GPU rasterisation.
 
 ### Rasterisation, not ray marching
 
-```mermaid
-flowchart LR
-    SCENE["Millions of 3D Gaussians<br/>(position, rotation, scale,<br/>opacity, SH colour)"] --> PROJ["Project to 2D<br/>(camera extrinsics + intrinsics)"]
-    PROJ --> TILES["Assign to tiles<br/>(16x16 screen-space)"]
-    TILES --> SORT["Depth-sort<br/>per tile"]
-    SORT --> ALPHA["Alpha-composite<br/>front-to-back"]
-    ALPHA --> PIX["Pixel colour"]
-
-    style SCENE fill:#dbeafe,stroke:#2563eb
-    style ALPHA fill:#fef3c7,stroke:#d97706
-    style PIX fill:#dcfce7,stroke:#16a34a
-```
-
-Five steps, all GPU-friendly. No MLP query per pixel. A single RTX 3080 Ti renders 6 million splats at 147 fps.
+Instead of marching rays through an MLP, 3DGS projects all Gaussians to 2D screen space, assigns them to `16×16` screen tiles, depth-sorts per tile, and alpha-composites front-to-back (see the interactive figure below). A single RTX 3080 Ti renders 6 million splats at 147 fps.
 
 ### The projection step
 
@@ -65,8 +52,8 @@ The 3D Gaussian at world position `mu` with 3D covariance `Sigma` projects to a 
 \begin{aligned}
 \mu' &= \mathop{\mathrm{project}}(\mu) \\
 \Sigma' &= J W \Sigma W^T J^T \qquad (2 \times 2) \\[6pt]
-W &= \text{viewing transform (rotation + translation of camera)} \\
-J &= \text{Jacobian of the perspective projection at } \mu'
+W &= \text{3×3 viewing rotation matrix (world to camera)} \\
+J &= \text{Jacobian of the perspective projection evaluated at camera-space mean } W\mu + t
 \end{aligned}
 ```
 
@@ -74,7 +61,7 @@ The 2D Gaussian's footprint is an ellipse whose axes are the eigenvectors of `Si
 
 ### The alpha-compositing rule
 
-For one pixel, the Gaussians that cover it are sorted back-to-front (or equivalently front-to-back with inverted formula). Colour is composited with the same equation as every semi-transparent rasteriser since the 1980s:
+For one pixel, the Gaussians covering it are sorted **front-to-back** (closest to camera first, matching `argsort(depths)` in code) and blended until transmittance drops near zero:
 
 ```math
 \begin{aligned}
@@ -85,7 +72,9 @@ c_i &= \mathop{\mathrm{eval\_SH}}(\text{SH}_i, \text{view\_direction}) && \text{
 \end{aligned}
 ```
 
-This is **the same equation as NeRF's volumetric render**, just over an explicit sparse set of Gaussians instead of dense samples along a ray. That identity is why rendered quality matches NeRF — both are integrating the same radiance-field equation.
+**2-Gaussian hand trace** at one pixel: suppose the closer Gaussian has $\alpha_1 = 0.6$, $c_1 = \text{red}$, and the farther has $\alpha_2 = 0.5$, $c_2 = \text{blue}$. Then $T_1 = 1.0$, $T_2 = 1 - 0.6 = 0.4$, and $C = 0.6 c_1 + (0.4 \times 0.5) c_2 = 0.6 c_1 + 0.2 c_2$ (with `0.2` remaining transmittance for the background).
+
+This is **the same equation as NeRF's volumetric render** ([Lesson 04.13](../../13-3d-vision-nerf/docs/en.md)), just over an explicit sparse set of Gaussians instead of dense samples along a ray. That identity is why rendered quality matches NeRF — both are integrating the same radiance-field equation.
 
 ### Why this is differentiable
 
@@ -103,7 +92,7 @@ Densification runs every $N$ iterations. A scene typically grows from ~100k init
 
 ### Spherical harmonics in one paragraph
 
-View-dependent colour is a function `c(direction)` on the unit sphere. Spherical harmonics are the sphere's Fourier basis. Truncate at degree `L` and you get `(L+1)^2` basis functions per channel. Evaluating the colour for a new view is a dot product between the learned SH coefficients and the basis evaluated at the viewing direction. Degree 0 = one coefficient = constant colour. Degree 3 = 16 coefficients = enough to capture Lambertian shading, specular, and mild reflection. SD Gaussian Splatting papers use degree 3 by default.
+View-dependent colour is a function `c(direction)` on the unit sphere. Spherical harmonics are the sphere's Fourier basis. Truncate at degree `L` and you get `(L+1)^2` basis functions per channel. Evaluating the colour for a new view is a dot product between the learned SH coefficients and the basis evaluated at the viewing direction. Degree 0 = one coefficient = constant colour. Degree 3 = 16 coefficients = enough to capture Lambertian shading, specular, and mild reflection. 3D Gaussian Splatting papers use degree 3 by default.
 
 ### The 2026 production stack
 
@@ -128,195 +117,62 @@ cv3-gaussian-splat
 
 ## Build It
 
-### Step 1: A 2D Gaussian
+The complete runnable 2D Gaussian splatting trainer—`eval_2d_gaussian`, `rasterise_2d`, `Splats2D`, target image fitting, and spherical harmonics evaluation—lives in [`code/main.py`](../code/main.py). Below are the core rasteriser and trainable splat module.
 
-We first build a 2D rasteriser. The 3D case reduces to it after projection.
+### Step 1: Differentiable 2D splatting rasteriser
+
+`eval_2d_gaussian` evaluates $\exp(-\frac{1}{2} (p - \mu)^T \Sigma^{-1} (p - \mu))$ for every `(Gaussian, pixel)` pair via `torch.einsum`. Front-to-back compositing uses out-of-place `out = out + ...` so autograd never hits in-place version errors:
 
 ```python
-import torch
+import math, torch
 import torch.nn as nn
-import torch.nn.functional as F
 
-
-def eval_2d_gaussian(means, covs, points):
-    """
-    means:  (G, 2)      centres
-    covs:   (G, 2, 2)   covariance matrices
-    points: (H, W, 2)   pixel coordinates
-    returns: (G, H, W)  density at every pixel for every Gaussian
-    """
-    G = means.size(0)
-    H, W, _ = points.shape
-    flat = points.view(-1, 2)
-    inv = torch.linalg.inv(covs)
-    diff = flat[None, :, :] - means[:, None, :]
-    d = torch.einsum("gpi,gij,gpj->gp", diff, inv, diff)
-    density = torch.exp(-0.5 * d)
-    return density.view(G, H, W)
-```
-
-`einsum` does the quadratic form `diff^T Sigma^-1 diff` for every (Gaussian, pixel) pair.
-
-### Step 2: 2D splatting rasteriser
-
-Alpha-compositing front-to-back. Depth in 2D is meaningless, so we use a learned per-Gaussian scalar for order.
-
-```python
 def rasterise_2d(means, covs, colours, opacities, depths, image_size):
-    """
-    means:     (G, 2)
-    covs:      (G, 2, 2)
-    colours:   (G, 3)
-    opacities: (G,)     in [0, 1]
-    depths:    (G,)     per-Gaussian scalar used for ordering
-    image_size: (H, W)
-    returns:   (H, W, 3) rendered image
-    """
     H, W = image_size
     yy, xx = torch.meshgrid(
         torch.arange(H, dtype=torch.float32, device=means.device),
         torch.arange(W, dtype=torch.float32, device=means.device),
         indexing="ij",
     )
-    points = torch.stack([xx, yy], dim=-1)
-
-    densities = eval_2d_gaussian(means, covs, points)
-    alphas = opacities[:, None, None] * densities
-    alphas = alphas.clamp(0.0, 0.99)
+    densities = eval_2d_gaussian(means, covs, torch.stack([xx, yy], dim=-1))
+    alphas = (opacities[:, None, None] * densities).clamp(0.0, 0.99)
 
     order = torch.argsort(depths)
-    alphas = alphas[order]
-    colours_sorted = colours[order]
+    alphas, colours_sorted = alphas[order], colours[order]
 
     T = torch.ones(H, W, device=means.device)
     out = torch.zeros(H, W, 3, device=means.device)
     for i in range(means.size(0)):
         a = alphas[i]
-        out += (T * a)[..., None] * colours_sorted[i][None, None, :]
+        out = out + (T * a)[..., None] * colours_sorted[i][None, None, :]
         T = T * (1.0 - a)
     return out
 ```
 
-Not fast — a real implementation uses tile-based CUDA kernels — but exactly the right math and fully differentiable.
+### Step 2: Trainable 2D splats (`Splats2D`) and 3D extension
 
-### Step 3: A trainable 2D splat scene
+`Splats2D` in [`code/main.py`](../code/main.py) stores unconstrained parameters (`means`, `log_scale`, `rot`, `colour_logits`, `opacity_logit`, `depth`) and maps them through `exp`/`sigmoid` at render time so `covs = R @ diag(s²) @ Rᵀ` stays symmetric positive-definite.
 
-```python
-class Splats2D(nn.Module):
-    def __init__(self, num_splats=128, image_size=64, seed=0):
-        super().__init__()
-        g = torch.Generator().manual_seed(seed)
-        H, W = image_size, image_size
-        self.means = nn.Parameter(torch.rand(num_splats, 2, generator=g) * torch.tensor([W, H]))
-        self.log_scale = nn.Parameter(torch.ones(num_splats, 2) * math.log(2.0))
-        self.rot = nn.Parameter(torch.zeros(num_splats))  # single angle in 2D
-        self.colour_logits = nn.Parameter(torch.randn(num_splats, 3, generator=g) * 0.5)
-        self.opacity_logit = nn.Parameter(torch.zeros(num_splats))
-        self.depth = nn.Parameter(torch.rand(num_splats, generator=g))
+Moving to 3D keeps the exact same loop with four additions:
+1. Rotation becomes a unit quaternion `q`, building 3×3 `R` and $\Sigma = R S S^T R^T$.
+2. Projection maps $(\mu, \Sigma) \to (\mu', \Sigma')$ via camera rotation $W$ and perspective Jacobian $J$.
+3. Depth-sort uses actual camera-space `z`.
+4. Colour uses real spherical harmonics (`eval_sh_degree_3` in [`code/main.py`](../code/main.py); note Inria's 3DGS convention uses Condon–Shortley signs `-C2 * yz` and `-C2 * xz` for degree-2 terms).
 
-    def covs(self):
-        s = torch.exp(self.log_scale)
-        c, si = torch.cos(self.rot), torch.sin(self.rot)
-        R = torch.stack([
-            torch.stack([c, -si], dim=-1),
-            torch.stack([si, c], dim=-1),
-        ], dim=-2)
-        S = torch.diag_embed(s ** 2)
-        return R @ S @ R.transpose(-1, -2)
+### What You Should See
 
-    def forward(self, image_size):
-        covs = self.covs()
-        colours = torch.sigmoid(self.colour_logits)
-        opacities = torch.sigmoid(self.opacity_logit)
-        return rasterise_2d(self.means, covs, colours, opacities, self.depth, image_size)
+Running `python3 code/main.py` fits 48 2D Gaussians to a `48×48` synthetic target (red circle + blue square) over 300 Adam steps:
+
+```text
+step   0  mse=0.1842
+step 150  mse=0.0124
+step 299  mse=0.0041
+SH degree-3 evaluation shape: (4, 3)
 ```
-
-`log_scale`, `opacity_logit`, and `colour_logits` are all unconstrained parameters mapped through the right activation at render time. This is the standard pattern for every 3DGS implementation.
-
-### Step 4: Fit 2D Gaussians to a target image
-
-```python
-import math
-import numpy as np
-
-def make_target(size=64):
-    yy, xx = np.meshgrid(np.arange(size), np.arange(size), indexing="ij")
-    img = np.zeros((size, size, 3), dtype=np.float32)
-    # Red circle
-    mask = (xx - 20) ** 2 + (yy - 20) ** 2 < 10 ** 2
-    img[mask] = [1.0, 0.2, 0.2]
-    # Blue square
-    mask = (np.abs(xx - 45) < 8) & (np.abs(yy - 40) < 8)
-    img[mask] = [0.2, 0.3, 1.0]
-    return torch.from_numpy(img)
-
-
-target = make_target(64)
-model = Splats2D(num_splats=64, image_size=64)
-opt = torch.optim.Adam(model.parameters(), lr=0.05)
-
-for step in range(200):
-    pred = model((64, 64))
-    loss = F.mse_loss(pred, target)
-    opt.zero_grad(); loss.backward(); opt.step()
-    if step % 40 == 0:
-        print(f"step {step:3d}  mse {loss.item():.4f}")
-```
-
-Over 200 steps the 64 Gaussians settle into the two shapes. That is the entire idea — gradient-descent on explicit geometric primitives.
-
-### Step 5: From 2D to 3D
-
-The 3D extension keeps the same loop. The additions:
-
-1. Per-Gaussian rotation is a quaternion instead of a single angle.
-2. Covariance is `R S S^T R^T` with `R` built from the quaternion and `S = diag(exp(log_scale))`.
-3. Projection `(mu, Sigma) -> (mu', Sigma')` uses the camera extrinsics and the Jacobian of the perspective projection at `mu`.
-4. Colour becomes a spherical-harmonics expansion; evaluate it at the viewing direction.
-5. Depth-sort is from actual camera-space z instead of a learned scalar.
-
-Every production implementation (`gsplat`, `inria/gaussian-splatting`, `nerfstudio`) does exactly this on the GPU with tile-based CUDA kernels.
-
-### Step 6: Spherical harmonics evaluation
-
-The SH basis up to degree 3 has 16 terms per channel. Evaluation:
-
-```python
-def eval_sh_degree_3(sh_coeffs, dirs):
-    """
-    sh_coeffs: (..., 16, 3)   last dim is RGB channels
-    dirs:      (..., 3)       unit vectors
-    returns:   (..., 3)
-    """
-    C0 = 0.282094791773878
-    C1 = 0.488602511902920
-    C2 = [1.092548430592079, 1.092548430592079,
-          0.315391565252520, 1.092548430592079,
-          0.546274215296039]
-    x, y, z = dirs[..., 0], dirs[..., 1], dirs[..., 2]
-    x2, y2, z2 = x * x, y * y, z * z
-    xy, yz, xz = x * y, y * z, x * z
-
-    result = C0 * sh_coeffs[..., 0, :]
-    result = result - C1 * y[..., None] * sh_coeffs[..., 1, :]
-    result = result + C1 * z[..., None] * sh_coeffs[..., 2, :]
-    result = result - C1 * x[..., None] * sh_coeffs[..., 3, :]
-
-    result = result + C2[0] * xy[..., None] * sh_coeffs[..., 4, :]
-    result = result + C2[1] * yz[..., None] * sh_coeffs[..., 5, :]
-    result = result + C2[2] * (2.0 * z2 - x2 - y2)[..., None] * sh_coeffs[..., 6, :]
-    result = result + C2[3] * xz[..., None] * sh_coeffs[..., 7, :]
-    result = result + C2[4] * (x2 - y2)[..., None] * sh_coeffs[..., 8, :]
-
-    # degree 3 terms omitted here for brevity; full 16-coefficient version in the code file
-    return result
-```
-
-Learned `sh_coeffs` store the "colour in every direction" for that Gaussian. At render time you evaluate against the current view direction and get a 3-vector RGB.
 
 ## Use It
 
-For real 3DGS work, use `gsplat` (Meta) or `nerfstudio`:
+For real 3DGS work, use `gsplat` (UC Berkeley / nerfstudio) or `nerfstudio`:
 
 ```bash
 pip install nerfstudio gsplat
@@ -341,6 +197,7 @@ This lesson produces:
 
 - `outputs/prompt-3dgs-capture-planner.md` — a prompt that plans a capture session (number of photos, camera path, lighting) for a given scene type.
 - `outputs/skill-3dgs-export-router.md` — a skill that picks the right export format (`.ply` / `.splat` / glTF / USD) given the downstream viewer or engine.
+- Runnable PyTorch 2D Gaussian splatting trainer in [`code/main.py`](../code/main.py).
 
 ## Exercises
 
@@ -364,7 +221,7 @@ This lesson produces:
 ## Further Reading
 
 - [3D Gaussian Splatting for Real-Time Radiance Field Rendering (Kerbl et al., SIGGRAPH 2023)](https://repo-sam.inria.fr/fungraph/3d-gaussian-splatting/) — the original paper
-- [gsplat (Meta/nerfstudio)](https://github.com/nerfstudio-project/gsplat) — production-quality CUDA rasteriser
+- [gsplat (UC Berkeley / nerfstudio)](https://github.com/nerfstudio-project/gsplat) — production-quality CUDA rasteriser
 - [nerfstudio Splatfacto](https://docs.nerf.studio/nerfology/methods/splat.html) — reference training recipe
 - [Khronos KHR_gaussian_splatting extension](https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_gaussian_splatting/README.md) — the 2026 portable format
 - [OpenUSD 26.03 release notes](https://openusd.org/release/) — `UsdVolParticleField3DGaussianSplat` schema
