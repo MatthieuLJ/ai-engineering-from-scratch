@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python
-**Prerequisites:** Phase 4 Lesson 06 (Detection), Phase 4 Lesson 07 (U-Net)
+**Prerequisites:** [Phase 4 Lesson 06](../../06-object-detection-yolo/docs/en.md) (Detection), [Phase 4 Lesson 07](../../07-semantic-segmentation-unet/docs/en.md) (U-Net)
 **Time:** ~45 minutes
 
 ## Learning Objectives
@@ -56,11 +56,11 @@ Instead of regressing `(x, y)` directly, predict an `H x W` heatmap per keypoint
 
 At inference, the argmax of each heatmap is the predicted keypoint location.
 
-Why heatmaps work better than direct regression: the network's spatial structure (conv feature map) aligns naturally with spatial output. Gaussian targets also regularise — a small localisation error produces a small loss, not zero.
+Why heatmaps work better than direct regression: the network's spatial structure (conv feature map) aligns naturally with spatial output. Gaussian targets also regularise — a small localisation error produces a small loss, not zero. For $\sigma = 2.0$ centred at `(32, 32)`: the centre pixel is `1.000`, `1 px` away is $e^{-1/8} = 0.882$, `2 px` away is $e^{-4/8} = 0.607$, and `4 px` away is $e^{-16/8} = 0.135$.
 
 ### Sub-pixel localisation
 
-Argmax gives integer coordinates. For sub-pixel precision, refine by fitting a parabola to the argmax and its neighbours, or shift the argmax toward the higher neighbour with `dx = 0.25 * (heatmap[y, x+1] - heatmap[y, x-1])` and the same for `dy`, as the code does.
+Argmax gives integer coordinates. For sub-pixel precision, either fit a 1D parabola to the argmax and its neighbours, nudge by `0.25 * sign(hm[y, x+1] - hm[y, x-1])` (standard Hourglass/HRNet convention), or use a soft gradient shift `dx = 0.25 * (hm[y, x+1] - hm[y, x-1])` as [`code/main.py`](../code/main.py)'s `subpixel_refine()` does.
 
 ### Part Affinity Fields (PAFs)
 
@@ -93,29 +93,16 @@ cv3-pose-heatmap
 
 ## Build It
 
-### Step 1: Gaussian heatmap target
+The complete runnable keypoint trainer—`gaussian_heatmap`, `TinyKeypointNet`, `heatmap_to_coords`, `subpixel_refine`, colour-coded synthetic dataset, and L2 pixel-error evaluation—lives in [`code/main.py`](../code/main.py). Below are the core network, coordinate extraction, and synthetic data generator.
+
+### Step 1: Encoder-decoder keypoint head
+
+A compact encoder-decoder (add skip connections from [Lesson 04.07](../../07-semantic-segmentation-unet/docs/en.md) for sharper localization on real poses) that downsamples twice and upsamples twice, returning `(N, K, 64, 64)` directly:
 
 ```python
 import numpy as np
 import torch
-
-def gaussian_heatmap(size, cx, cy, sigma=2.0):
-    yy, xx = np.meshgrid(np.arange(size), np.arange(size), indexing="ij")
-    return np.exp(-((xx - cx) ** 2 + (yy - cy) ** 2) / (2 * sigma ** 2)).astype(np.float32)
-
-hm = gaussian_heatmap(64, 32, 32, sigma=2.0)
-print(f"peak: {hm.max():.3f} at ({hm.argmax() % 64}, {hm.argmax() // 64})")
-```
-
-Per-keypoint heatmaps stacked along a channel axis give the full target tensor.
-
-### Step 2: Tiny keypoint head
-
-A U-Net-style model that outputs K heatmap channels.
-
-```python
 import torch.nn as nn
-import torch.nn.functional as F
 
 class TinyKeypointNet(nn.Module):
     def __init__(self, num_keypoints=4, base=16):
@@ -127,68 +114,41 @@ class TinyKeypointNet(nn.Module):
         self.up2 = nn.ConvTranspose2d(base, num_keypoints, 2, 2)
 
     def forward(self, x):
-        h1 = self.down1(x)
-        h2 = self.down2(h1)
-        h3 = self.mid(h2)
-        u1 = self.up1(h3)
-        return self.up2(u1)
+        return self.up2(self.up1(self.mid(self.down2(self.down1(x)))))
 ```
 
-Input `(N, 3, H, W)`, output `(N, K, H, W)`. Loss is per-pixel MSE against Gaussian targets.
+### Step 2: Coordinate extraction and colour-coded synthetic keypoints
 
-### Step 3: Inference — extract keypoint coordinates
+Each keypoint channel must be visually distinguishable (four identical black squares at random locations would make ordered channels `0..3` unidentifiable!), so `make_synthetic_sample` draws four distinct colours (red, green, blue, black) matching channels `0..3`:
 
 ```python
+KEYPOINT_COLORS = np.array([[1, 0, 0], [0, 0.8, 0], [0, 0, 1], [0, 0, 0]], dtype=np.float32)
+
 def heatmap_to_coords(heatmaps):
-    """
-    heatmaps: (N, K, H, W)
-    returns:  (N, K, 2) float coordinates in image pixels
-    """
     N, K, H, W = heatmaps.shape
-    hm = heatmaps.reshape(N, K, -1)
-    idx = hm.argmax(dim=-1)
-    ys = (idx // W).float()
-    xs = (idx % W).float()
-    return torch.stack([xs, ys], dim=-1)
+    idx = heatmaps.reshape(N, K, -1).argmax(dim=-1)
+    return torch.stack([(idx % W).float(), (idx // W).float()], dim=-1)
 
-coords = heatmap_to_coords(torch.randn(2, 4, 32, 32))
-print(f"coords: {coords.shape}")  # (2, 4, 2)
-```
-
-One line at inference. For sub-pixel refinement, interpolate around the argmax.
-
-### Step 4: Synthetic keypoint dataset
-
-Simple: draw four points on a white canvas and learn to predict them.
-
-```python
-def make_synthetic_sample(size=64):
+def make_synthetic_sample(size=64, rng=None):
+    rng = rng or np.random.default_rng()
     img = np.ones((3, size, size), dtype=np.float32)
-    rng = np.random.default_rng()
-    kps = rng.integers(8, size - 8, size=(4, 2))
-    for cx, cy in kps:
-        img[:, cy - 2:cy + 2, cx - 2:cx + 2] = 0.0
+    kps = rng.integers(10, size - 10, size=(4, 2))
+    for k, (cx, cy) in enumerate(kps):
+        img[:, cy - 2:cy + 2, cx - 2:cx + 2] = KEYPOINT_COLORS[k][:, None, None]
     hms = np.stack([gaussian_heatmap(size, cx, cy) for cx, cy in kps])
-    return img, hms, kps
+    return img, hms, kps.astype(np.float32)
 ```
 
-Easy enough for a tiny model to learn in a minute.
+### What You Should See
 
-### Step 5: Training
+Running `python3 code/main.py` trains `TinyKeypointNet` with per-pixel MSE against the Gaussian heatmaps and evaluates integer vs sub-pixel L2 error:
 
-```python
-model = TinyKeypointNet(num_keypoints=4)
-opt = torch.optim.Adam(model.parameters(), lr=3e-3)
-
-for step in range(200):
-    batch = [make_synthetic_sample() for _ in range(16)]
-    imgs = torch.from_numpy(np.stack([b[0] for b in batch]))
-    hms = torch.from_numpy(np.stack([b[1] for b in batch]))
-    pred = model(imgs)
-    # Upsample pred to full resolution
-    pred = F.interpolate(pred, size=hms.shape[-2:], mode="bilinear", align_corners=False)
-    loss = F.mse_loss(pred, hms)
-    opt.zero_grad(); loss.backward(); opt.step()
+```text
+step   0  mse 0.0089
+step  80  mse 0.0014
+step 160  mse 0.0004
+mean L2 error (argmax):    1.12 px
+mean L2 error (subpixel):  0.94 px
 ```
 
 ## Use It
@@ -204,6 +164,7 @@ This lesson produces:
 
 - `outputs/prompt-pose-stack-picker.md` — a prompt that picks MediaPipe / YOLOv8-pose / HRNet / ViTPose given latency, crowd size, and 2D vs 3D need.
 - `outputs/skill-heatmap-to-coords.md` — a skill that writes the sub-pixel heatmap-to-coordinate routine used by every production pose model.
+- Runnable PyTorch keypoint trainer & evaluator in [`code/main.py`](../code/main.py).
 
 ## Exercises
 

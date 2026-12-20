@@ -51,12 +51,18 @@ def subpixel_refine(heatmaps):
     return refined
 
 
+KEYPOINT_COLORS = np.array(
+    [[1.0, 0.0, 0.0], [0.0, 0.8, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, 0.0]],
+    dtype=np.float32,
+)
+
+
 def make_synthetic_sample(size=64, rng=None):
     rng = rng or np.random.default_rng()
     img = np.ones((3, size, size), dtype=np.float32)
     kps = rng.integers(10, size - 10, size=(4, 2))
-    for cx, cy in kps:
-        img[:, cy - 2:cy + 2, cx - 2:cx + 2] = 0.0
+    for k, (cx, cy) in enumerate(kps):
+        img[:, cy - 2:cy + 2, cx - 2:cx + 2] = KEYPOINT_COLORS[k][:, None, None]
     hms = np.stack([gaussian_heatmap(size, cx, cy) for cx, cy in kps])
     return img, hms, kps.astype(np.float32)
 
@@ -73,7 +79,6 @@ def main():
         imgs = torch.from_numpy(np.stack([b[0] for b in batch]))
         hms = torch.from_numpy(np.stack([b[1] for b in batch]))
         pred = model(imgs)
-        pred = F.interpolate(pred, size=hms.shape[-2:], mode="bilinear", align_corners=False)
         loss = F.mse_loss(pred, hms)
         opt.zero_grad(); loss.backward(); opt.step()
         if step % 40 == 0:
@@ -85,7 +90,6 @@ def main():
         imgs = torch.from_numpy(np.stack([b[0] for b in eval_batch]))
         gt = torch.from_numpy(np.stack([b[2] for b in eval_batch]))
         pred = model(imgs)
-        pred = F.interpolate(pred, size=(64, 64), mode="bilinear", align_corners=False)
         coords = heatmap_to_coords(pred)
         refined = subpixel_refine(pred)
         l2_int = (coords - gt).norm(dim=-1).mean().item()
