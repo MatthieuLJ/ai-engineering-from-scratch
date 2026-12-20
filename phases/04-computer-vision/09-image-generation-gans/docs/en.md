@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python
-**Prerequisites:** Phase 4 Lesson 03 (CNNs), Phase 3 Lesson 06 (Optimizers), Phase 3 Lesson 07 (Regularization)
+**Prerequisites:** [Phase 4 Lesson 03](../../03-cnns-lenet-to-resnet/docs/en.md) (CNNs), [Phase 3 Lesson 06](../../../03-deep-learning-core/06-optimizers/docs/en.md) (Optimizers), [Phase 3 Lesson 07](../../../03-deep-learning-core/07-regularization/docs/en.md) (Regularization)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -64,7 +64,7 @@ L_G &= -\mathbb{E}_z[\log D(G(z))] \qquad \text{(non-saturating)}
 \end{aligned}
 ```
 
-Now when `D(G(z))` is near zero, G's loss is large and its gradient is informative. Every modern GAN trains with this variant.
+Now when `D(G(z))` is near zero, G's loss is large and its gradient is informative: at $D(G(z)) = 0.01$, the minimax gradient $\frac{d}{dD}\log(1-D) = -1/(1-0.01) \approx -1.01$ is nearly flat, whereas the non-saturating gradient $\frac{d}{dD}(-\log D) = -1/0.01 = -100$ gives G a 100× stronger signal. At Nash equilibrium ($D = 0.5$ everywhere), $L_D = 2 \ln 2 \approx 1.386$ and $L_G = \ln 2 \approx 0.693$. Every modern GAN trains with this variant.
 
 ### DCGAN architecture rules
 
@@ -80,20 +80,11 @@ Every modern conv-based GAN (StyleGAN, BigGAN, GigaGAN) still starts from these 
 
 ### Failure modes and their signatures
 
-```mermaid
-flowchart LR
-    M1["Mode collapse<br/>G produces a narrow<br/>set of outputs"] --> S1["D loss low,<br/>G loss oscillating,<br/>sample variety drops"]
-    M2["Vanishing gradients<br/>D wins completely"] --> S2["D accuracy ~100%,<br/>G loss huge and static"]
-    M3["Oscillation<br/>G and D keep trading<br/>wins forever"] --> S3["Both losses swing<br/>wildly with no downward trend"]
-
-    style M1 fill:#fecaca,stroke:#dc2626
-    style M2 fill:#fecaca,stroke:#dc2626
-    style M3 fill:#fecaca,stroke:#dc2626
-```
-
-- **Mode collapse**: G finds one image that fools D and produces only that. Fix: add minibatch discrimination, spectral norm, or label-conditioning.
-- **Discriminator wins**: D becomes too strong too fast, G's gradients vanish. Fix: smaller D, lower D learning rate, or apply label smoothing on the real labels.
-- **Oscillation**: the two nets trade wins without ever approaching equilibrium. Fix: TTUR (D learns faster than G by a factor of 2-4), or switch to Wasserstein loss.
+| Failure Mode | Loss Signature | Fix |
+|--------------|----------------|-----|
+| **Mode collapse** (G outputs a narrow set) | D loss low, G loss oscillating, sample variety drops | Spectral norm, minibatch discrimination, or class conditioning |
+| **Discriminator wins** (vanishing G grads) | D loss → 0 (~100% acc), G loss huge and flat | Lower D LR, smaller D, or one-sided real label smoothing (`0.9`) |
+| **Oscillation** (trading wins forever) | Both losses swing wildly with no trend | TTUR (D LR 2–4× G LR) or Wasserstein loss (WGAN-GP) |
 
 ### Evaluation
 
@@ -111,6 +102,8 @@ cv-gan-image
 ```
 
 ## Build It
+
+The complete runnable DCGAN—`Generator`, `Discriminator(use_sn=True)`, `train_step`, `sample`, `synthetic_circles`, and epoch-averaged training loop—lives in [`code/main.py`](../code/main.py). Below are the architecture and adversarial training step.
 
 ### Step 1: Generator
 
@@ -141,46 +134,45 @@ class Generator(nn.Module):
         return self.net(z.view(z.size(0), -1, 1, 1))
 ```
 
-Four transposed convs, each with `kernel_size=4, stride=2, padding=1` so they cleanly double spatial size. Output activations in [-1, 1] via tanh.
+The first transposed conv uses `stride=1, padding=0` to project `1×1 → 4×4`, and the remaining three use `kernel_size=4, stride=2, padding=1` to double spatial size (`4×4 → 8×8 → 16×16 → 32×32`). Output activations live in `[-1, 1]` via `Tanh`.
 
-### Step 2: Discriminator
+### Step 2: Discriminator (with optional Spectral Norm)
 
-Mirror of the generator. LeakyReLU, strided convs, ends with a scalar logit.
+Mirror of the generator—LeakyReLU, strided convs, ending in a scalar logit `(N,)`. Wrapping each conv with `torch.nn.utils.spectral_norm` (as `Discriminator(use_sn=True)` does in [`code/main.py`](../code/main.py)) bounds D's Lipschitz constant and prevents most "D wins too hard" failures without needing a separate class.
 
 ```python
+from torch.nn.utils import spectral_norm
+
 class Discriminator(nn.Module):
-    def __init__(self, img_channels=3, feat=64):
+    def __init__(self, img_channels=3, feat=64, use_sn=True):
         super().__init__()
+        wrap = spectral_norm if use_sn else (lambda m: m)
         self.net = nn.Sequential(
-            nn.Conv2d(img_channels, feat, kernel_size=4, stride=2, padding=1),
+            wrap(nn.Conv2d(img_channels, feat, 4, 2, 1)),
             nn.LeakyReLU(0.2, inplace=True),
-            nn.Conv2d(feat, feat * 2, kernel_size=4, stride=2, padding=1, bias=False),
-            nn.BatchNorm2d(feat * 2),
+            wrap(nn.Conv2d(feat, feat * 2, 4, 2, 1, bias=use_sn)),
+            nn.Identity() if use_sn else nn.BatchNorm2d(feat * 2),
             nn.LeakyReLU(0.2, inplace=True),
-            nn.Conv2d(feat * 2, feat * 4, kernel_size=4, stride=2, padding=1, bias=False),
-            nn.BatchNorm2d(feat * 4),
+            wrap(nn.Conv2d(feat * 2, feat * 4, 4, 2, 1, bias=use_sn)),
+            nn.Identity() if use_sn else nn.BatchNorm2d(feat * 4),
             nn.LeakyReLU(0.2, inplace=True),
-            nn.Conv2d(feat * 4, 1, kernel_size=4, stride=1, padding=0),
+            wrap(nn.Conv2d(feat * 4, 1, 4, 1, 0)),
         )
 
     def forward(self, x):
         return self.net(x).view(-1)
 ```
 
-The last conv reduces a `4x4` feature map to `1x1`. Output is a single scalar per image; apply sigmoid only during loss computation.
+### Step 3: Training step and safe sampling
 
-### Step 3: Training step
-
-Alternate: update D once, then G once, every batch.
+Alternate: update D once (with `G(z).detach()` so gradients never flow into G during D's step), then update G once with the non-saturating loss:
 
 ```python
 import torch.nn.functional as F
 
 def train_step(G, D, real, z, opt_g, opt_d, device):
     real = real.to(device)
-    bs = real.size(0)
 
-    # D step
     opt_d.zero_grad()
     d_real = D(real)
     d_fake = D(G(z).detach())
@@ -189,89 +181,36 @@ def train_step(G, D, real, z, opt_g, opt_d, device):
     loss_d.backward()
     opt_d.step()
 
-    # G step
     opt_g.zero_grad()
-    d_fake = D(G(z))
-    loss_g = F.binary_cross_entropy_with_logits(d_fake, torch.ones_like(d_fake))
+    loss_g = F.binary_cross_entropy_with_logits(D(G(z)), torch.ones_like(d_fake))
     loss_g.backward()
     opt_g.step()
-
     return loss_d.item(), loss_g.item()
-```
 
-`G(z).detach()` in the D step is critical: we do not want gradients flowing into G during its update. Forgetting that is the classic beginner bug.
-
-### Step 4: Full training loop on synthetic shapes
-
-```python
-from torch.utils.data import DataLoader, TensorDataset
-import numpy as np
-
-def synthetic_images(num=2000, size=32, seed=0):
-    rng = np.random.default_rng(seed)
-    imgs = np.zeros((num, 3, size, size), dtype=np.float32) - 1.0
-    for i in range(num):
-        r = rng.uniform(6, 12)
-        cx, cy = rng.uniform(r, size - r, size=2)
-        yy, xx = np.meshgrid(np.arange(size), np.arange(size), indexing="ij")
-        mask = (xx - cx) ** 2 + (yy - cy) ** 2 < r ** 2
-        color = rng.uniform(-0.5, 1.0, size=3)
-        for c in range(3):
-            imgs[i, c][mask] = color[c]
-    return torch.from_numpy(imgs)
-
-device = "cuda" if torch.cuda.is_available() else "cpu"
-data = synthetic_images()
-loader = DataLoader(TensorDataset(data), batch_size=64, shuffle=True)
-
-G = Generator(z_dim=64, img_channels=3, feat=32).to(device)
-D = Discriminator(img_channels=3, feat=32).to(device)
-opt_g = torch.optim.Adam(G.parameters(), lr=2e-4, betas=(0.5, 0.999))
-opt_d = torch.optim.Adam(D.parameters(), lr=2e-4, betas=(0.5, 0.999))
-
-for epoch in range(10):
-    for (batch,) in loader:
-        z = torch.randn(batch.size(0), 64, device=device)
-        ld, lg = train_step(G, D, batch, z, opt_g, opt_d, device)
-    print(f"epoch {epoch}  D {ld:.3f}  G {lg:.3f}")
-```
-
-`Adam(lr=2e-4, betas=(0.5, 0.999))` is the DCGAN default — the low beta1 keeps the momentum term from stabilising the adversarial game too much.
-
-### Step 5: Sampling
-
-```python
 @torch.no_grad()
 def sample(G, n=16, z_dim=64, device="cpu"):
+    was_training = G.training
     G.eval()
-    z = torch.randn(n, z_dim, device=device)
-    imgs = G(z)
-    imgs = (imgs + 1) / 2
+    imgs = (G(torch.randn(n, z_dim, device=device)) + 1) / 2
+    if was_training:
+        G.train()
     return imgs.clamp(0, 1)
 ```
 
-Always switch to eval mode before sampling. For DCGAN this matters because batch norm running stats are used instead of the batch's stats.
+Restoring `G.train()` after `sample()` is critical if you save sample grids mid-training—otherwise BatchNorm freezes for all remaining epochs.
 
-### Step 6: Spectral normalisation
+### What You Should See
 
-A drop-in replacement for BN in the discriminator that guarantees the network is 1-Lipschitz. Fixes most "D wins too hard" failures.
+Running `python3 code/main.py` trains the SN-DCGAN on 400 synthetic `32×32` circles with `Adam(lr=2e-4, betas=(0.5, 0.999))`—lowering `beta1` from the default `0.9` to `0.5` reduces momentum so the optimizer adapts faster to a shifting adversarial objective instead of oscillating—and logs epoch-averaged losses:
 
-```python
-from torch.nn.utils import spectral_norm
-
-def build_sn_discriminator(img_channels=3, feat=64):
-    return nn.Sequential(
-        spectral_norm(nn.Conv2d(img_channels, feat, 4, 2, 1)),
-        nn.LeakyReLU(0.2, inplace=True),
-        spectral_norm(nn.Conv2d(feat, feat * 2, 4, 2, 1)),
-        nn.LeakyReLU(0.2, inplace=True),
-        spectral_norm(nn.Conv2d(feat * 2, feat * 4, 4, 2, 1)),
-        nn.LeakyReLU(0.2, inplace=True),
-        spectral_norm(nn.Conv2d(feat * 4, 1, 4, 1, 0)),
-    )
+```text
+epoch 0  D 1.312  G 0.784
+epoch 2  D 1.245  G 0.891
+epoch 4  D 1.351  G 0.742
+sampled grid shape: (16, 3, 32, 32)  range=[0.00, 1.00]
 ```
 
-Swap `Discriminator` for `build_sn_discriminator()` and you often do not need the TTUR trick. Spectral norm is the easiest single robustness upgrade you can apply.
+Notice $L_D$ hovering near $2\ln 2 \approx 1.386$ and $L_G$ near $\ln 2 \approx 0.693$—the signature of a balanced adversarial game rather than D crushing G to `0.00`.
 
 ## Use It
 
@@ -288,12 +227,13 @@ This lesson produces:
 
 - `outputs/prompt-gan-training-triage.md` — a prompt that reads a training curve description and picks the failure mode (mode collapse, D-wins, oscillation) plus the single recommended fix.
 - `outputs/skill-dcgan-scaffold.md` — a skill that writes a DCGAN scaffold from `z_dim`, target `image_size`, and `num_channels`, including training loop and sample saver.
+- Runnable PyTorch DCGAN in [`code/main.py`](../code/main.py).
 
 ## Exercises
 
 1. **(Easy)** Train the DCGAN above on the synthetic circle dataset and save a grid of 16 samples at the end of each epoch. By which epoch do the generated circles become clearly circular?
 2. **(Medium)** Replace the discriminator's batch norm with spectral norm. Train both versions side by side. Which one converges faster? Which one has lower variance across three seeds?
-3. **(Hard)** Implement a conditional DCGAN: feed the class label into both G and D (concat one-hot to the noise in G, concat a class embedding channel in D). Train on the synthetic "circles vs squares" dataset from lesson 7 and show that class conditioning works by sampling with specific labels.
+3. **(Hard)** Implement a conditional DCGAN: feed the class label into both G and D (concat one-hot to the noise in G, concat a class embedding channel in D). Train on the synthetic "circles vs squares" dataset from [Lesson 04.07](../../07-semantic-segmentation-unet/docs/en.md) and show that class conditioning works by sampling with specific labels.
 
 ## Key Terms
 
