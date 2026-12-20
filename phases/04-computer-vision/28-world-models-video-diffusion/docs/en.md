@@ -4,7 +4,7 @@
 
 **Type:** Learn + Build
 **Languages:** Python
-**Prerequisites:** Phase 4 Lesson 10 (Diffusion), Phase 4 Lesson 12 (Video Understanding), Phase 4 Lesson 23 (DiT + Rectified Flow)
+**Prerequisites:** [Phase 4 Lesson 10](../../10-image-generation-diffusion/docs/en.md) (Diffusion), [Phase 4 Lesson 12](../../12-video-understanding/docs/en.md) (Video Understanding), [Phase 4 Lesson 23](../../23-diffusion-transformers-rectified-flow/docs/en.md) (DiT + Rectified Flow)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -26,28 +26,9 @@ This lesson is the "big picture" lesson for Phase 4. It connects image generatio
 
 ### Three families of world-modelling
 
-```mermaid
-flowchart LR
-    subgraph GEN["Pure video generation"]
-        G1["Text / image prompt"] --> G2["Video DiT"] --> G3["Video frames"]
-    end
-    subgraph ACTION["Action-conditioned world model"]
-        A1["Past frames + action"] --> A2["Latent-action video DiT"] --> A3["Next frames"]
-        A3 --> A1
-    end
-    subgraph RL["World models for RL (DreamerV3)"]
-        R1["State + action"] --> R2["Latent transition model"] --> R3["Next latent + reward"]
-        R3 --> R1
-    end
-
-    style GEN fill:#dbeafe,stroke:#2563eb
-    style ACTION fill:#fef3c7,stroke:#d97706
-    style RL fill:#dcfce7,stroke:#16a34a
-```
-
-- **Sora 2** is pure video generation conditioned on prompts. No action interface. You cannot "steer" it mid-rollout.
-- **Genie 3**, **GWM-1 Worlds**, **Mirage / Magica** are action-conditioned world models. Infer latent actions from observed video, then condition future frame predictions on actions. Interactive — you press keys or move a camera and the scene responds.
-- **DreamerV3** and the classic RL world-model family predict in a latent space with explicit action conditioning, trained on a reward signal. Less visual; more useful for sample-efficient RL.
+- **Pure video generation (Sora 2, Wan-Video, HunyuanVideo)** — conditioned on text/image prompts only; no mid-rollout action steering.
+- **Action-conditioned world models (Genie 3, GWM-1 Worlds, Mirage / Magica)** — infer latent actions from video, then predict next frames conditioned on user/agent actions.
+- **RL world models (DreamerV3)** — predict latent state transitions and rewards for sample-efficient planning.
 
 ### Video DiT architecture
 
@@ -58,13 +39,17 @@ Patchify (temporal):   group P_t frames into a temporal patch
 Resulting tokens:      (T / P_t) * (H / P_h) * (W / P_w) tokens
 ```
 
-Positional encoding is 3D: a rotary or learned embedding per (t, h, w) coordinate. Attention can be:
+Positional encoding is 3D (3D-RoPE or learned embeddings per `(t, h, w)`). Attention can be:
 
-- **Full joint** — all tokens attend to all tokens. $O(N^2)$ with $N$ tokens. Prohibitive for long videos.
-- **Divided** — alternate temporal attention (same spatial position, across time: `(H*W) * T^2`) and spatial attention (same timestep, across space: `T * (H*W)^2`). Used by TimeSformer and most video DiTs.
-- **Window** — local windows in (t, h, w). Used by Video Swin.
+- **Full joint** — all $N = T H W$ tokens attend to all tokens: $O((T H W)^2)$.
+- **Divided** — alternate temporal attention (`(HW) * T²`) and spatial attention (`T * (HW)²`), totalling $O(T H W (T + H W))$.
+- **Window** — local `(t, h, w)` windows (Video Swin).
 
-Every 2026 video diffusion model uses one of these three patterns plus AdaLN conditioning (Lesson 23) and rectified flow.
+**Concrete scale check** (5-second `640×360` clip at 30 fps = 150 frames, `patch_t=2`, `patch_h=patch_w=8` → grid `75 × 45 × 80`, `T = 75`, `HW = 3,600`, `N = 270,000` tokens):
+- **Joint attention pairs:** $270{,}000^2 \approx 7.29 \times 10^{10}$.
+- **Divided attention pairs:** $3{,}600 \times 75^2 + 75 \times 3{,}600^2 \approx 9.92 \times 10^{8}$ (**~73× fewer**!).
+
+Every modern video diffusion model pairs one of these attention patterns with AdaLN conditioning ([Lesson 04.23](../../23-diffusion-transformers-rectified-flow/docs/en.md)) and rectified flow.
 
 ### Conditioning on actions: latent action models
 
@@ -93,7 +78,7 @@ They replace expensive real-world data collection for corner cases — pedestria
 
 The emerging three-component robotics loop:
 
-1. **VLM** parses the goal ("pick up the red cup"), plans a high-level action sequence.
+1. **VLM** ([Lesson 04.25](../../25-vision-language-models/docs/en.md)) parses the goal ("pick up the red cup") and plans a high-level action sequence.
 2. **Video generation model** simulates what executing each action would look like — predicts observations N frames ahead.
 3. **Inverse dynamics model** extracts the concrete motor commands that would produce those observations.
 
@@ -114,7 +99,7 @@ This replaces reward shaping and sample-heavy RL. The world model does the imagi
 | Runway Gen-5 | text/image-to-video | — | 10s clips | API |
 | Runway GWM-1 Worlds | interactive world | — | infinite 3D rollout | API |
 | Genie 3 | interactive world from image | 11B+ | playable frames | research preview |
-| Wan-Video 2.1 | open text-to-video | 14B | high-quality clips | non-commercial |
+| Wan-Video 2.1 | open text-to-video | 14B | high-quality clips | Apache 2.0 |
 | HunyuanVideo | open text-to-video | 13B | 10s clips | permissive |
 | Cosmos / Cosmos-Drive | autonomous driving sim | 7-14B | driving scenes | NVIDIA open |
 | Magica / Mirage 2 | AI-native game engine | — | modifiable worlds | product |
@@ -125,127 +110,47 @@ v4-world-rollout
 
 ## Build It
 
-### Step 1: 3D patchify for video
+The complete runnable video-DiT structural demo—`VideoPatch3D`, `DividedAttentionBlock`, `TinyVideoDiT`, and `count_tokens()` (comparing joint vs divided attention pair counts)—lives in [`code/main.py`](../code/main.py). Below are the two core video-transformer blocks.
+
+### Step 1: 3D patchify and divided attention block
+
+`VideoPatch3D` uses a stride-equal-to-kernel `Conv3d` to turn `(N, C, T, H, W)` into `(N, T'H'W', D)` tokens. `DividedAttentionBlock` runs temporal attention across `T'` at each spatial location, then spatial attention across `H'W'` at each frame—costing $O(T' H' W' (T' + H' W'))$ instead of $O((T' H' W')^2)$:
 
 ```python
 import torch
 import torch.nn as nn
 
-
-class VideoPatch3D(nn.Module):
-    def __init__(self, in_channels=4, dim=64, patch_t=2, patch_h=2, patch_w=2):
-        super().__init__()
-        self.proj = nn.Conv3d(
-            in_channels, dim,
-            kernel_size=(patch_t, patch_h, patch_w),
-            stride=(patch_t, patch_h, patch_w),
-        )
-        self.patch_t = patch_t
-        self.patch_h = patch_h
-        self.patch_w = patch_w
-
-    def forward(self, x):
-        # x: (N, C, T, H, W)
-        x = self.proj(x)
-        n, c, t, h, w = x.shape
-        tokens = x.reshape(n, c, t * h * w).transpose(1, 2)
-        return tokens, (t, h, w)
-```
-
-A 3D conv with stride equal to kernel acts as the spatio-temporal patchifier. `(T, H, W) -> (T/2, H/2, W/2)` grid of tokens.
-
-### Step 2: 3D rotary position encoding
-
-Rotary Position Embeddings (RoPE) separately applied along `t`, `h`, `w` axes:
-
-```python
-def rope_3d(tokens, t_dim, h_dim, w_dim, grid):
-    """
-    tokens: (N, T*H*W, D)
-    grid: (T, H, W) sizes
-    t_dim + h_dim + w_dim == D
-    """
-    T, H, W = grid
-    n, seq, d = tokens.shape
-    if t_dim + h_dim + w_dim != d:
-        raise ValueError(f"t_dim+h_dim+w_dim ({t_dim}+{h_dim}+{w_dim}) must equal D={d}")
-    assert seq == T * H * W
-    t_idx = torch.arange(T, device=tokens.device).repeat_interleave(H * W)
-    h_idx = torch.arange(H, device=tokens.device).repeat_interleave(W).repeat(T)
-    w_idx = torch.arange(W, device=tokens.device).repeat(T * H)
-    # Simplified: just scale channels by frequencies. Real RoPE rotates pairs.
-    freqs_t = torch.exp(-torch.log(torch.tensor(10000.0)) * torch.arange(t_dim // 2, device=tokens.device) / (t_dim // 2))
-    freqs_h = torch.exp(-torch.log(torch.tensor(10000.0)) * torch.arange(h_dim // 2, device=tokens.device) / (h_dim // 2))
-    freqs_w = torch.exp(-torch.log(torch.tensor(10000.0)) * torch.arange(w_dim // 2, device=tokens.device) / (w_dim // 2))
-    emb_t = torch.cat([torch.sin(t_idx[:, None] * freqs_t), torch.cos(t_idx[:, None] * freqs_t)], dim=-1)
-    emb_h = torch.cat([torch.sin(h_idx[:, None] * freqs_h), torch.cos(h_idx[:, None] * freqs_h)], dim=-1)
-    emb_w = torch.cat([torch.sin(w_idx[:, None] * freqs_w), torch.cos(w_idx[:, None] * freqs_w)], dim=-1)
-    return tokens + torch.cat([emb_t, emb_h, emb_w], dim=-1)
-```
-
-Simplified additive form. Real RoPE rotates paired channels at frequencies; the positional information is the same.
-
-### Step 3: Divided attention block
-
-```python
 class DividedAttentionBlock(nn.Module):
     def __init__(self, dim=64, heads=2):
         super().__init__()
         self.time_attn = nn.MultiheadAttention(dim, heads, batch_first=True)
         self.space_attn = nn.MultiheadAttention(dim, heads, batch_first=True)
-        self.ln1 = nn.LayerNorm(dim)
-        self.ln2 = nn.LayerNorm(dim)
-        self.ln3 = nn.LayerNorm(dim)
+        self.ln1, self.ln2, self.ln3 = nn.LayerNorm(dim), nn.LayerNorm(dim), nn.LayerNorm(dim)
         self.mlp = nn.Sequential(nn.Linear(dim, 4 * dim), nn.GELU(), nn.Linear(4 * dim, dim))
 
     def forward(self, x, grid):
         T, H, W = grid
         n, seq, d = x.shape
-        # time attention: same (h, w), across t
         xt = x.view(n, T, H * W, d).permute(0, 2, 1, 3).reshape(n * H * W, T, d)
-        a, _ = self.time_attn(self.ln1(xt), self.ln1(xt), self.ln1(xt), need_weights=False)
-        xt = (xt + a).reshape(n, H * W, T, d).permute(0, 2, 1, 3).reshape(n, seq, d)
-        # space attention: same t, across (h, w)
+        xt_n = self.ln1(xt)
+        xt = (xt + self.time_attn(xt_n, xt_n, xt_n, need_weights=False)[0]).reshape(n, H * W, T, d).permute(0, 2, 1, 3).reshape(n, seq, d)
         xs = xt.view(n, T, H * W, d).reshape(n * T, H * W, d)
-        a, _ = self.space_attn(self.ln2(xs), self.ln2(xs), self.ln2(xs), need_weights=False)
-        xs = (xs + a).reshape(n, T, H * W, d).reshape(n, seq, d)
-        xs = xs + self.mlp(self.ln3(xs))
-        return xs
+        xs_n = self.ln2(xs)
+        xs = (xs + self.space_attn(xs_n, xs_n, xs_n, need_weights=False)[0]).reshape(n, seq, d)
+        return xs + self.mlp(self.ln3(xs))
 ```
 
-The time attention attends within each spatial position across time; the space attention attends within each frame across positions. Two $O(T^2 + (HW)^2)$ operations instead of one $O((THW)^2)$. This is the core of TimeSformer and every modern video DiT.
+`TinyVideoDiT` in [`code/main.py`](../code/main.py) stacks `VideoPatch3D` + 2 `DividedAttentionBlock`s + linear unpatchify head. (For brevity it omits 3D-RoPE and the timestep `AdaLNZero` conditioning from [Lesson 04.23](../../23-diffusion-transformers-rectified-flow/docs/en.md); production video DiTs add both.)
 
-### Step 4: Compose a tiny video DiT
+### What You Should See
 
-```python
-class TinyVideoDiT(nn.Module):
-    def __init__(self, in_channels=4, dim=64, depth=2, heads=2):
-        super().__init__()
-        self.patch = VideoPatch3D(in_channels=in_channels, dim=dim, patch_t=2, patch_h=2, patch_w=2)
-        self.blocks = nn.ModuleList([DividedAttentionBlock(dim, heads) for _ in range(depth)])
-        self.out = nn.Linear(dim, in_channels * 2 * 2 * 2)
+Running `python3 code/main.py`:
 
-    def forward(self, x):
-        tokens, grid = self.patch(x)
-        for blk in self.blocks:
-            tokens = blk(tokens, grid)
-        return self.out(tokens), grid
+```text
+TinyVideoDiT  input=(1, 4, 8, 16, 16)  grid=(4, 8, 8)  output=(1, 256, 32)
+5s 360p video (150 frames, patch 2x8x8):
+  tokens=202,500  joint_pairs=4.10e+10  divided_pairs=5.62e+08  (73.0x reduction)
 ```
-
-Not a working video generator; a structural demo that every piece shapes correctly.
-
-### Step 5: Check shapes
-
-```python
-vid = torch.randn(1, 4, 8, 16, 16)  # (N, C, T, H, W)
-model = TinyVideoDiT()
-out, grid = model(vid)
-print(f"input  {tuple(vid.shape)}")
-print(f"tokens grid {grid}")
-print(f"output {tuple(out.shape)}")
-```
-
-Expect `grid = (4, 8, 8)` and `out = (1, 256, 32)` after patching; the head then projects to per-token spatio-temporal patches, ready to be un-patchified back into a video.
 
 ## Use It
 
@@ -272,6 +177,7 @@ This lesson produces:
 
 - `outputs/prompt-video-model-picker.md` — picks between Sora 2 / Runway / Wan / HunyuanVideo / Cosmos given task, license, and latency.
 - `outputs/skill-physical-plausibility-checks.md` — a skill that defines automated checks (object permanence, gravity, continuity) to run on any generated video before shipping.
+- Runnable PyTorch `TinyVideoDiT` & attention-cost script in [`code/main.py`](../code/main.py).
 
 ## Exercises
 
