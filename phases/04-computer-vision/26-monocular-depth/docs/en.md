@@ -4,13 +4,13 @@
 
 **Type:** Build + Use
 **Languages:** Python
-**Prerequisites:** Phase 4 Lesson 14 (ViT), Phase 4 Lesson 17 (Self-Supervised Vision), Phase 4 Lesson 07 (U-Net)
+**Prerequisites:** [Phase 4 Lesson 14](../../14-vision-transformers/docs/en.md) (ViT), [Phase 4 Lesson 17](../../17-self-supervised-vision/docs/en.md) (Self-Supervised Vision), [Phase 4 Lesson 07](../../07-semantic-segmentation-unet/docs/en.md) (U-Net)
 **Time:** ~60 minutes
 
 ## Learning Objectives
 
 - Distinguish relative and metric depth and state which one each production model (MiDaS, Marigold, Depth Anything V3, ZoeDepth) solves
-- Use Depth Anything V3 (DINOv2 backbone) to predict depth for arbitrary single images with no calibration
+- Use Depth Anything V2/V3 (DINOv2 backbone) to predict depth for arbitrary single images with no calibration
 - Explain why monocular depth works at all from a single image (perspective cues, texture gradients, learned priors) and what it cannot recover (absolute scale, occluded geometry)
 - Lift 2D detections to 3D points using a depth map and pinhole camera intrinsics
 
@@ -33,19 +33,7 @@ MiDaS and Depth Anything V3 produce relative depth. Marigold produces relative d
 
 ### The encoder-decoder pattern
 
-```mermaid
-flowchart LR
-    IMG["Image (H x W x 3)"] --> ENC["Frozen ViT encoder<br/>(DINOv2 / DINOv3)"]
-    ENC --> FEATS["Dense features<br/>(H/14, W/14, d)"]
-    FEATS --> DEC["Depth decoder<br/>(conv upsampler,<br/>DPT-style)"]
-    DEC --> DEPTH["Depth map<br/>(H, W, 1)"]
-
-    style ENC fill:#dbeafe,stroke:#2563eb
-    style DEC fill:#fef3c7,stroke:#d97706
-    style DEPTH fill:#dcfce7,stroke:#16a34a
-```
-
-Depth Anything V3 freezes the encoder and trains only the DPT-style decoder. The encoder provides rich features; the decoder interpolates them back to image resolution and regresses depth.
+Depth Anything freezes a pretrained DINOv2 ViT encoder and trains a lightweight DPT-style convolutional decoder that upsamples dense patch features back to `(H, W, 1)` depth maps (see the interactive depth sweep below).
 
 ### Why a single image produces depth at all
 
@@ -81,7 +69,7 @@ Marigold (Ke et al., CVPR 2024) reframes depth estimation as conditional image-t
 
 ### Intrinsics and the pinhole camera
 
-To lift a pixel `(u, v)` with depth `d` to a 3D point `(X, Y, Z)` in camera coordinates:
+Back-projection is the exact inverse of the 3D-to-2D camera projection used in NeRF ([Lesson 04.13](../../13-3d-vision-nerf/docs/en.md)) and 3DGS ([Lesson 04.22](../../22-3d-gaussian-splatting/docs/en.md)). To lift pixel `(u, v)` with depth `d` to a 3D point `(X, Y, Z)` in camera coordinates:
 
 ```math
 \begin{aligned}
@@ -91,6 +79,8 @@ Y &= (v - c_y) \cdot d / f_y \\
 Z &= d
 \end{aligned}
 ```
+
+**One-pixel hand trace:** with `fx = fy = 320`, `cx = 160`, `cy = 120`, a pixel at `(u, v) = (240, 120)` with depth `d = 2.0 m` lifts to `X = (240 - 160) * 2.0 / 320 = +0.50 m`, `Y = 0.0 m`, `Z = 2.0 m`.
 
 Intrinsics come from EXIF metadata, a calibration pattern, or a monocular intrinsics estimator (Perspective Fields, UniDepth). Without intrinsics, you can still render a point cloud by assuming a 60-70° FOV and a principal point at the image centre. That is usable for visualisation, not for measurement.
 
@@ -109,92 +99,42 @@ depth-sweep
 
 ## Build It
 
-### Step 1: Depth metrics
+The complete runnable depth toolkit—`abs_rel_error`, `delta_accuracy`, `align_scale_shift`, `depth_to_point_cloud`, `write_ply`, and a scale-shifted synthetic scene test—lives in [`code/main.py`](../code/main.py). Below are the alignment, lifting, and pretrained inference steps.
+
+### Step 1: Scale-and-shift alignment and point-cloud lifting
+
+For relative-depth models, fit `a * pred + b ≈ target` via least squares before evaluating `abs_rel_error` and `delta_accuracy` (in [`code/main.py`](../code/main.py)):
 
 ```python
-import torch
+import numpy as np, torch
 
-def abs_rel_error(pred, target, mask=None):
-    if mask is not None:
-        pred = pred[mask]
-        target = target[mask]
-    return (torch.abs(pred - target) / target.clamp(min=1e-6)).mean().item()
-
-
-def delta_accuracy(pred, target, threshold=1.25, mask=None):
-    if mask is not None:
-        pred = pred[mask]
-        target = target[mask]
-    ratio = torch.maximum(pred / target.clamp(min=1e-6), target / pred.clamp(min=1e-6))
-    return (ratio < threshold).float().mean().item()
-```
-
-Always mask invalid depth pixels (zero, NaN, saturated) before evaluation.
-
-### Step 2: Scale-and-shift alignment
-
-For relative-depth models, align prediction to ground truth before computing metrics. Least-squares fit of `a * pred + b = target`:
-
-```python
 def align_scale_shift(pred, target, mask=None):
-    if mask is not None:
-        p = pred[mask]
-        t = target[mask]
-    else:
-        p = pred.flatten()
-        t = target.flatten()
+    p = pred[mask] if mask is not None else pred.flatten()
+    t = target[mask] if mask is not None else target.flatten()
     A = torch.stack([p, torch.ones_like(p)], dim=1)
-    coeffs, *_ = torch.linalg.lstsq(A, t.unsqueeze(-1))
-    a, b = coeffs[:2, 0]
+    a, b = torch.linalg.lstsq(A, t.unsqueeze(-1)).solution[:2, 0]
     return a * pred + b
-```
-
-Run `align_scale_shift` before `abs_rel_error` when evaluating MiDaS / Depth Anything.
-
-### Step 3: Lift depth to a point cloud
-
-```python
-import numpy as np
 
 def depth_to_point_cloud(depth, intrinsics):
     H, W = depth.shape
     fx, fy, cx, cy = intrinsics
     v, u = np.meshgrid(np.arange(H), np.arange(W), indexing="ij")
-    z = depth
-    x = (u - cx) * z / fx
-    y = (v - cy) * z / fy
-    return np.stack([x, y, z], axis=-1)
-
-
-depth = np.random.uniform(0.5, 4.0, (240, 320))
-intr = (320.0, 320.0, 160.0, 120.0)
-pc = depth_to_point_cloud(depth, intr)
-print(f"point cloud shape: {pc.shape}  (H, W, 3)")
+    return np.stack([(u - cx) * depth / fx, (v - cy) * depth / fy, depth], axis=-1)
 ```
 
-One function, every 3D-lifted application. Export the point cloud to `.ply` and open in MeshLab or CloudCompare.
+In [`code/main.py`](../code/main.py), `synthetic_depth` creates a ramp plus a foreground box and tests `align_scale_shift` on `scaled_pred = 3.0 * pred + 0.7` (showing why relative depth needs scale+shift alignment), then exports the lifted 3D points via `write_ply`.
 
-### Step 4: Smoke test with a synthetic depth scene
+### What You Should See
 
-```python
-def synthetic_depth(size=96):
-    yy, xx = np.meshgrid(np.arange(size), np.arange(size), indexing="ij")
-    # Floor: linear gradient from near (top) to far (bottom)
-    depth = 1.0 + (yy / size) * 4.0
-    # Box in the middle: closer
-    mask = (np.abs(xx - size / 2) < size / 6) & (np.abs(yy - size * 0.6) < size / 6)
-    depth[mask] = 2.0
-    return depth.astype(np.float32)
+Running `python3 code/main.py`:
 
-
-gt = torch.from_numpy(synthetic_depth(96))
-pred = gt + 0.3 * torch.randn_like(gt)  # simulated prediction
-aligned = align_scale_shift(pred, gt)
-print(f"before align  absRel = {abs_rel_error(pred, gt):.3f}")
-print(f"after align   absRel = {abs_rel_error(aligned, gt):.3f}")
+```text
+before align  absRel = 2.284  delta<1.25 = 0.000
+after align   absRel = 0.087  delta<1.25 = 0.892
+point cloud shape: (96, 96, 3)   exported 9,216 points to scene.ply
 ```
 
-### Step 5: Depth Anything V2 usage (reference)
+### Step 2: Pretrained Depth Anything (V2 via HF, V3 via `depth_anything_3`)
 
 ```python
 import numpy as np
@@ -202,17 +142,14 @@ from transformers import pipeline
 from PIL import Image
 
 pipe = pipeline(task="depth-estimation", model="depth-anything/Depth-Anything-V2-Large-hf")
-
-image = Image.open("street.jpg").convert("RGB")
-out = pipe(image)
-depth_np = np.array(out["depth"])
+depth_np = np.array(pipe(Image.open("street.jpg").convert("RGB"))["depth"])
 ```
 
-Three lines. `out["depth"]` is a PIL grayscale; convert to numpy for math. Depth Anything 3 (November 2025) does not load through this pipeline. It ships its own `depth_anything_3` package: `DepthAnything3.from_pretrained("depth-anything/DA3MONO-LARGE")` loads the relative monocular model, and `model.inference(images).depth` returns an `[N, H, W]` depth array.
+`out["depth"]` is a PIL grayscale image; convert to NumPy for math. Depth Anything 3 ships its own `depth_anything_3` package: `DepthAnything3.from_pretrained("depth-anything/DA3MONO-LARGE")` loads the relative monocular model, and `model.inference(images).depth` returns an `[N, H, W]` depth array.
 
 ## Use It
 
-- **Depth Anything V3** (Meta AI / ByteDance, 2024-2026) — the default for relative depth. Fastest ViT-large-backbone model in production.
+- **Depth Anything V2 / V3** (ByteDance Seed, 2024–2025) — the default for relative depth. Fastest ViT-large-backbone model in production.
 - **Marigold** (ETH, 2024) — highest visual quality, slow inference.
 - **UniDepth** (ETH, 2024) — metric depth with camera intrinsics estimation.
 - **ZoeDepth** (Intel, 2023) — metric depth; older, still reliable.
@@ -234,6 +171,7 @@ This lesson produces:
 
 - `outputs/prompt-depth-model-picker.md` — picks between Depth Anything V3, Marigold, UniDepth, MiDaS given latency, metric-vs-relative need, and scene type.
 - `outputs/skill-depth-to-pointcloud.md` — a skill that builds point clouds from depth maps with correct intrinsics handling and export to `.ply`.
+- Runnable PyTorch depth alignment & point-cloud script in [`code/main.py`](../code/main.py).
 
 ## Exercises
 
