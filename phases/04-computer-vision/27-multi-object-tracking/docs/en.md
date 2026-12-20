@@ -3,8 +3,8 @@
 > Tracking is detection plus association. Detect every frame. Match this frame's detections to last frame's tracks by ID.
 
 **Type:** Build
-**Languages:** Python
-**Prerequisites:** Phase 4 Lesson 06 (YOLO Detection), Phase 4 Lesson 08 (Mask R-CNN), Phase 4 Lesson 24 (SAM 3)
+**Languages:** Python, Rust
+**Prerequisites:** [Phase 4 Lesson 06](../../06-object-detection-yolo/docs/en.md) (YOLO Detection), [Phase 4 Lesson 08](../../08-instance-segmentation-mask-rcnn/docs/en.md) (Mask R-CNN), [Phase 4 Lesson 24](../../24-sam3-open-vocab-segmentation/docs/en.md) (SAM 3)
 **Time:** ~60 minutes
 
 ## Learning Objectives
@@ -61,7 +61,11 @@ Every classical tracker uses a Kalman filter in the motion-prediction step.
 
 ### The Hungarian algorithm
 
-Given a `M x N` cost matrix (tracks x detections), find the one-to-one assignment that minimises total cost. Cost is usually `1 - IoU(track_bbox, detection_bbox)` or negative cosine similarity of appearance features. Runtime is $O((M+N)^3)$; for $M, N$ up to ~1000 it is fast enough in Python via `scipy.optimize.linear_sum_assignment`.
+Given an `M × N` cost matrix (`tracks × detections`, where cost is `1 - IoU` or negative cosine similarity), find the one-to-one assignment that minimises total cost. Rectangular Jonker–Volgenant / Hungarian runs in $O(\min(M, N)^2 \max(M, N))$ — fast up to ~1,000 tracks via `scipy.optimize.linear_sum_assignment`.
+
+**2×2 hand trace (why Hungarian beats greedy):** suppose IoU between `(T1, T2)` and `(D1, D2)` is `[[0.80, 0.70], [0.75, 0.10]]` → cost `1 - IoU = [[0.20, 0.30], [0.25, 0.90]]`.
+- **Greedy** grabs `T1→D1` (`0.20`), forcing `T2→D2` (`0.90`) — total cost `1.10` (`T2` loses its match!).
+- **Hungarian** picks `T1→D2` (`0.30`) and `T2→D1` (`0.25`) — total cost `0.55`, keeping both tracks alive.
 
 ### ByteTrack's key idea
 
@@ -84,9 +88,7 @@ Cons:
 
 ### SAM 3.1 Object Multiplex
 
-Prior SAM 2 / SAM 3 tracking keeps a separate memory bank per instance. For 50 objects, 50 memory banks. Object Multiplex (March 2026) collapses them into one shared memory with **per-instance query tokens**. Cost scales sub-linearly in number of instances.
-
-Multiplex is the new default for crowd tracking in 2026: concert crowds, warehouse workers, traffic intersections.
+As introduced in [Lesson 04.24](../../24-sam3-open-vocab-segmentation/docs/en.md), Object Multiplex collapses per-instance memory banks into one shared memory with per-instance query tokens so multi-object crowd tracking scales sub-linearly in instance count.
 
 ### Three metrics to know
 
@@ -102,144 +104,50 @@ cv3-track-assoc
 
 ## Build It
 
-### Step 1: IoU-based cost matrix
+The complete runnable tracker—reusing `bbox_iou` from [Lesson 04.06](../../06-object-detection-yolo/docs/en.md), `Track`, `SimpleTracker`, `synthetic_frames(drop_prob=...)` returning `(frames, gt)`, and `count_id_switches`—lives in [`code/main.py`](../code/main.py), with a zero-dependency Rust port (including a full Hungarian solver) in [`code/main.rs`](../code/main.rs). Below is the core association loop.
+
+### Step 1: Minimal SORT-style tracker
+
+Omitting the Kalman predict step for clarity (Exercise 2 adds it), each frame builds the `1 - IoU` cost matrix, masks pairs below `iou_threshold`, solves bipartite assignment with `linear_sum_assignment`, births unmatched detections, and ages out stale tracks:
 
 ```python
 import numpy as np
-
-
-def bbox_iou(a, b):
-    """
-    a, b: (N, 4) arrays of [x1, y1, x2, y2].
-    Returns (N_a, N_b) IoU matrix.
-    """
-    ax1, ay1, ax2, ay2 = a[:, 0], a[:, 1], a[:, 2], a[:, 3]
-    bx1, by1, bx2, by2 = b[:, 0], b[:, 1], b[:, 2], b[:, 3]
-    inter_x1 = np.maximum(ax1[:, None], bx1[None, :])
-    inter_y1 = np.maximum(ay1[:, None], by1[None, :])
-    inter_x2 = np.minimum(ax2[:, None], bx2[None, :])
-    inter_y2 = np.minimum(ay2[:, None], by2[None, :])
-    inter = np.clip(inter_x2 - inter_x1, 0, None) * np.clip(inter_y2 - inter_y1, 0, None)
-    area_a = (ax2 - ax1) * (ay2 - ay1)
-    area_b = (bx2 - bx1) * (by2 - by1)
-    union = area_a[:, None] + area_b[None, :] - inter
-    return inter / np.clip(union, 1e-8, None)
-```
-
-### Step 2: Minimal SORT-style tracker
-
-Fixed constant-velocity Kalman omitted for brevity — we use a simple IoU association here; in production the Kalman predict is essential. The `sort` Python package provides the full version.
-
-```python
 from scipy.optimize import linear_sum_assignment
-
-
-class Track:
-    def __init__(self, tid, bbox, frame):
-        self.id = tid
-        self.bbox = bbox
-        self.last_frame = frame
-        self.hits = 1
-
-    def update(self, bbox, frame):
-        self.bbox = bbox
-        self.last_frame = frame
-        self.hits += 1
-
 
 class SimpleTracker:
     def __init__(self, iou_threshold=0.3, max_age=5):
-        self.tracks = []
-        self.next_id = 1
-        self.iou_threshold = iou_threshold
-        self.max_age = max_age
+        self.tracks, self.next_id = [], 1
+        self.iou_threshold, self.max_age = iou_threshold, max_age
 
     def step(self, detections, frame):
-        if not self.tracks:
-            for d in detections:
-                self.tracks.append(Track(self.next_id, d, frame))
-                self.next_id += 1
-            return [(t.id, t.bbox) for t in self.tracks]
-
-        track_boxes = np.array([t.bbox for t in self.tracks])
         det_boxes = np.array(detections) if len(detections) else np.empty((0, 4))
-
-        iou = bbox_iou(track_boxes, det_boxes) if len(det_boxes) else np.zeros((len(track_boxes), 0))
-        cost = 1 - iou
-        cost[iou < self.iou_threshold] = 1e6
-
-        matched_track = set()
         matched_det = set()
-        if cost.size > 0:
-            row, col = linear_sum_assignment(cost)
-            for r, c in zip(row, col):
+        if self.tracks and len(det_boxes):
+            track_boxes = np.array([t.bbox for t in self.tracks])
+            iou = bbox_iou(track_boxes, det_boxes)
+            cost = np.where(iou >= self.iou_threshold, 1.0 - iou, 1e6)
+            for r, c in zip(*linear_sum_assignment(cost)):
                 if cost[r, c] < 1.0:
                     self.tracks[r].update(det_boxes[c], frame)
-                    matched_track.add(r); matched_det.add(c)
-
+                    matched_det.add(c)
         for i, d in enumerate(det_boxes):
             if i not in matched_det:
                 self.tracks.append(Track(self.next_id, d, frame))
                 self.next_id += 1
-
         self.tracks = [t for t in self.tracks if frame - t.last_frame <= self.max_age]
         return [(t.id, t.bbox) for t in self.tracks]
 ```
 
-60 lines. Takes per-frame detections, returns per-frame track IDs. Real systems add the Kalman predict, ByteTrack's second-stage re-match, and appearance features.
+### What You Should See
 
-### Step 3: Synthetic trajectory test
+Running `python3 code/main.py` (or `rustc -O code/main.rs -o tracker && ./tracker`) tests `SimpleTracker` on 3 moving objects with clean detections (`drop_prob=0.0`) vs 20% missed detections (`drop_prob=0.2`) and reports `count_id_switches(tracks_per_frame, gt_per_frame)`:
 
-```python
-def synthetic_frames(num_frames=20, num_objects=3, H=240, W=320, seed=0):
-    rng = np.random.default_rng(seed)
-    starts = rng.uniform(20, 200, size=(num_objects, 2))
-    velocities = rng.uniform(-5, 5, size=(num_objects, 2))
-    frames = []
-    for f in range(num_frames):
-        dets = []
-        for i in range(num_objects):
-            cx, cy = starts[i] + f * velocities[i]
-            dets.append([cx - 10, cy - 10, cx + 10, cy + 10])
-        frames.append(dets)
-    return frames
-
-
-tracker = SimpleTracker()
-for f, dets in enumerate(synthetic_frames()):
-    tracks = tracker.step(dets, f)
+```text
+clean sequence (drop_prob=0.0):  frames=30  id_switches=0
+noisy sequence (drop_prob=0.2):  frames=30  id_switches=2
 ```
 
-Three objects moving in straight lines should keep their IDs across all 20 frames.
-
-### Step 4: ID-switch metric
-
-```python
-def count_id_switches(tracks_per_frame, gt_per_frame):
-    """
-    tracks_per_frame:  list of list of (track_id, bbox)
-    gt_per_frame:      list of list of (gt_id, bbox)
-    Returns number of ID switches.
-    """
-    prev_assignment = {}
-    switches = 0
-    for tracks, gts in zip(tracks_per_frame, gt_per_frame):
-        if not tracks or not gts:
-            continue
-        t_boxes = np.array([b for _, b in tracks])
-        g_boxes = np.array([b for _, b in gts])
-        iou = bbox_iou(g_boxes, t_boxes)
-        for g_idx, (gt_id, _) in enumerate(gts):
-            j = iou[g_idx].argmax()
-            if iou[g_idx, j] > 0.5:
-                t_id = tracks[j][0]
-                if gt_id in prev_assignment and prev_assignment[gt_id] != t_id:
-                    switches += 1
-                prev_assignment[gt_id] = t_id
-    return switches
-```
-
-This is a simplified IDF1-adjacent metric: count how many times a ground-truth object changes its assigned predicted track ID. Real MOTA / IDF1 / HOTA tooling lives in `py-motmetrics` and `TrackEval`.
+Notice how adding even a 20% detection drop rate introduces ID switches when there is no Kalman motion predictor to bridge missed frames.
 
 ## Use It
 
@@ -247,7 +155,7 @@ Production trackers in 2026:
 
 - `ultralytics` — YOLOv8 + ByteTrack / BoT-SORT built-in. `results = model.track(source, tracker="bytetrack.yaml")`. The default.
 - `supervision` (Roboflow) — ByteTrack wrappers plus annotation utilities.
-- SAM 2 / SAM 3.1 — memory-based tracking via `processor.track()`.
+- SAM 2 / SAM 3.1 — memory-based video propagation via `Sam2VideoModel` / Meta's `sam2` video predictor.
 - Custom stack: detector (YOLOv8 / RT-DETR) + `sort-tracker` / `OC-SORT` / `StrongSORT`.
 
 Picking:
@@ -263,6 +171,7 @@ This lesson produces:
 
 - `outputs/prompt-tracker-picker.md` — picks SORT / ByteTrack / BoT-SORT / SAM 2 / SAM 3.1 given scene type, occlusion patterns, and latency budget.
 - `outputs/skill-mot-evaluator.md` — writes a complete evaluation harness for MOTA / IDF1 / HOTA against ground-truth tracks.
+- Runnable implementations in [`code/main.py`](../code/main.py) and [`code/main.rs`](../code/main.rs).
 
 ## Exercises
 
