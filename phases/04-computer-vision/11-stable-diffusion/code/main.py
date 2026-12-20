@@ -29,7 +29,8 @@ def cfg_sweep_demo():
     print("\n[cfg sweep values to try on a real pipeline]")
     for w in values:
         effect = (
-            "unconditional" if w <= 1.0
+            "unconditional (no prompt)" if w == 0.0
+            else "plain conditional (no CFG boost)" if w <= 1.0
             else "creative but weak prompt adherence" if w < 5.0
             else "standard" if w <= 8.0
             else "strong adherence, possible oversaturation" if w <= 12.0
@@ -52,7 +53,7 @@ def text_to_image_stub(prompt, seed=42):
         return None
     from diffusers import StableDiffusionPipeline, DPMSolverMultistepScheduler
     pipe = StableDiffusionPipeline.from_pretrained(
-        "runwayml/stable-diffusion-v1-5",
+        "stable-diffusion-v1-5/stable-diffusion-v1-5",
         torch_dtype=torch.float16,
     ).to(device)
     pipe.scheduler = DPMSolverMultistepScheduler.from_config(pipe.scheduler.config)
@@ -73,8 +74,9 @@ for step, batch in enumerate(dataloader):
     noise = torch.randn_like(latents)
     noisy_latents = scheduler.add_noise(latents, noise, t)
     text_emb = text_encoder(tokenizer(prompts))
-    pred_noise = unet(noisy_latents, t, text_emb)       # LoRA weights injected
+    pred_noise = unet(noisy_latents, t, text_emb).sample # LoRA weights injected
     loss = F.mse_loss(pred_noise, noise)
+    optimizer.zero_grad()
     loss.backward()
     optimizer.step()
 """

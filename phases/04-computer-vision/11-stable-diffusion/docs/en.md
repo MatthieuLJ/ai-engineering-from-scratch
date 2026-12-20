@@ -4,14 +4,14 @@
 
 **Type:** Learn + Use
 **Languages:** Python
-**Prerequisites:** Phase 4 Lesson 10 (Diffusion), Phase 7 Lesson 02 (Self-Attention)
+**Prerequisites:** [Phase 4 Lesson 10](../../10-image-generation-diffusion/docs/en.md) (Diffusion), [Phase 7 Lesson 02](../../../07-transformers-and-llms/02-self-attention/docs/en.md) (Self-Attention, optional preview)
 **Time:** ~75 minutes
 
 ## Learning Objectives
 
 - Trace the five pieces of a Stable Diffusion pipeline: VAE, text encoder, U-Net, scheduler, safety checker — and what each of them actually does
 - Explain latent diffusion and why training in a 4x64x64 latent space (instead of a 3x512x512 image) reduces compute by 48x without quality loss
-- Use `diffusers` to generate images, run image-to-image, inpainting, and ControlNet-guided generation
+- Use `diffusers` to generate images, swap schedulers, and run image-to-image and inpainting pipelines
 - Fine-tune Stable Diffusion with LoRA on a small custom dataset and load the LoRA adapter at inference
 
 ## The Problem
@@ -59,7 +59,7 @@ Plain text conditioning learns `epsilon_theta(x_t, t, c)` for every prompt `c`. 
 \epsilon = \epsilon_{\text{uncond}} + w \cdot (\epsilon_{\text{cond}} - \epsilon_{\text{uncond}})
 ```
 
-`w` is the guidance scale. `w=0` is unconditional, `w=1` is plain conditional, `w>1` pushes the output toward being "more conditioned on the prompt" at the cost of diversity. SD default is `w=7.5`.
+`w` is the guidance scale. `w=0` is unconditional, `w=1` is plain conditional, `w>1` pushes the output toward being "more conditioned on the prompt" at the cost of diversity. SD default is `w=7.5`. For example, if $\epsilon_{\text{uncond}} = 0.2$ and $\epsilon_{\text{cond}} = 0.5$, then $w = 1$ gives `0.5`, while $w = 7.5$ extrapolates to $0.2 + 7.5(0.3) = 2.45$ — which is why pushing $w$ too high causes oversaturation and ringing artefacts.
 
 CFG is the reason text-to-image works at production quality. Without it, prompts bias the output weakly; with it, prompts dominate.
 
@@ -74,7 +74,7 @@ Two consequences:
 
 ### The U-Net architecture
 
-The SD U-Net is a big version of the TinyUNet from Lesson 10 with three additions:
+The SD U-Net is a big version of the TinyUNet from [Lesson 04.10](../../10-image-generation-diffusion/docs/en.md) with three additions:
 
 - **Transformer blocks** at every spatial resolution, containing self-attention + cross-attention to the text embedding.
 - **Time embedding** via MLP on sinusoidal encoding.
@@ -87,10 +87,10 @@ Total parameters in SD 1.5: ~860M. SDXL: ~2.6B. FLUX: ~12B. The jump in params i
 Full fine-tuning of Stable Diffusion needs 20+ GB of VRAM and updates 860M parameters. LoRA (Low-Rank Adaptation) keeps the base model frozen and injects small rank-decomposition matrices into the attention layers. A LoRA adapter for SD is typically 10-50 MB, trains in 10-60 minutes on a single consumer GPU, and loads at inference time as a drop-in modification.
 
 ```
-Original: W_q : (d_in, d_out)   frozen
-LoRA:     W_q + alpha * (A @ B)   where A : (d_in, r), B : (r, d_out)
+Original: W_q : (d_in, d_out)                 frozen
+LoRA:     W_q + (alpha / r) * (A @ B)         where A : (d_in, r), B : (r, d_out)
 
-r is typically 4-32.
+r is typically 4-32 (dividing by r keeps the update scale invariant to rank).
 ```
 
 LoRA is how almost every community fine-tune is distributed. CivitAI and Hugging Face host millions of them.
@@ -110,18 +110,19 @@ cv3-latent-compression
 
 ## Build It
 
-This lesson uses `diffusers` end-to-end rather than rebuilding Stable Diffusion from scratch. The pieces you would need to rebuild (VAE, text encoder, U-Net, scheduler) are topics of their own lessons; here the goal is fluency with the production API.
+This lesson uses `diffusers` end-to-end rather than rebuilding Stable Diffusion from scratch. The runnable companion script (which prints pipeline specs, CFG sweep expectations, and runs text-to-image when a GPU + `diffusers` are present) lives in [`code/main.py`](../code/main.py).
 
 ### Step 1: Text-to-image
 
 ```python
 import torch
-from diffusers import StableDiffusionPipeline
+from diffusers import StableDiffusionPipeline, DPMSolverMultistepScheduler
 
 pipe = StableDiffusionPipeline.from_pretrained(
-    "runwayml/stable-diffusion-v1-5",
+    "stable-diffusion-v1-5/stable-diffusion-v1-5",
     torch_dtype=torch.float16,
 ).to("cuda")
+pipe.scheduler = DPMSolverMultistepScheduler.from_config(pipe.scheduler.config)
 
 image = pipe(
     prompt="a dog riding a skateboard in tokyo, studio ghibli style",
@@ -132,7 +133,7 @@ image = pipe(
 image.save("dog.png")
 ```
 
-`float16` halves VRAM with no visible quality loss. `num_inference_steps=25` with the default DPM-Solver++ matches `num_inference_steps=50` with DDIM.
+`float16` halves VRAM with no visible quality loss. SD 1.5 ships with `PNDMScheduler` by default; swapping in `DPMSolverMultistepScheduler` lets `num_inference_steps=25` match 50-step DDIM. (Note: Runway removed `runwayml/stable-diffusion-v1-5` in 2024; `stable-diffusion-v1-5/stable-diffusion-v1-5` is the maintained mirror.)
 
 ### Step 2: Swap the scheduler
 
@@ -152,7 +153,7 @@ from diffusers import StableDiffusionImg2ImgPipeline
 from PIL import Image
 
 img2img = StableDiffusionImg2ImgPipeline.from_pretrained(
-    "runwayml/stable-diffusion-v1-5",
+    "stable-diffusion-v1-5/stable-diffusion-v1-5",
     torch_dtype=torch.float16,
 ).to("cuda")
 
@@ -173,7 +174,7 @@ out = img2img(
 from diffusers import StableDiffusionInpaintPipeline
 
 inpaint = StableDiffusionInpaintPipeline.from_pretrained(
-    "runwayml/stable-diffusion-inpainting",
+    "stable-diffusion-v1-5/stable-diffusion-inpainting",
     torch_dtype=torch.float16,
 ).to("cuda")
 
@@ -220,14 +221,26 @@ for step, batch in enumerate(dataloader):
 
     text_emb = text_encoder(tokenizer(prompts))
 
-    pred_noise = unet(noisy_latents, t, text_emb)  # LoRA weights injected here
+    pred_noise = unet(noisy_latents, t, text_emb).sample  # LoRA weights injected here
 
     loss = F.mse_loss(pred_noise, noise)
+    optimizer.zero_grad()
     loss.backward()
     optimizer.step()
 ```
 
 Only the LoRA matrices receive gradient; the base U-Net, VAE, and text encoder are frozen. With a batch size of 1 and gradient checkpointing this fits in 8 GB of VRAM.
+
+### What You Should See
+
+Running `python3 code/main.py` prints the architecture summary and CFG sweep guide (and generates `~/sd_demo.png` when `diffusers` + CUDA/MPS are available):
+
+```text
+[stable diffusion pipeline]
+  unet_params:    860M (SD 1.5) / 2.6B (SDXL) / 12B (FLUX)
+  vae_latent:     4 x 64 x 64 for 512x512 input, 4 x 128 x 128 for 1024x1024
+  default_cfg:    7.5
+```
 
 ## Use It
 
@@ -246,6 +259,7 @@ This lesson produces:
 
 - `outputs/prompt-sd-pipeline-planner.md` — a prompt that picks SD 1.5 / SDXL / SD3 / FLUX plus scheduler and precision given a latency budget, fidelity target, and licensing constraint.
 - `outputs/skill-lora-training-setup.md` — a skill that writes a full LoRA training config for a custom dataset including captions, rank, batch size, and learning rate.
+- Runnable pipeline summary & demo script in [`code/main.py`](../code/main.py).
 
 ## Exercises
 
