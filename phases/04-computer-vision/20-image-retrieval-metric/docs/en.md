@@ -4,14 +4,14 @@
 
 **Type:** Build
 **Languages:** Python
-**Prerequisites:** Phase 4 Lesson 14 (ViT), Phase 4 Lesson 18 (CLIP)
+**Prerequisites:** [Phase 4 Lesson 14](../../14-vision-transformers/docs/en.md) (ViT), [Phase 4 Lesson 18](../../18-open-vocab-clip/docs/en.md) (CLIP)
 **Time:** ~45 minutes
 
 ## Learning Objectives
 
 - Explain triplet, contrastive, and proxy-based metric learning losses and pick the right one for a given dataset
 - Implement L2-normalisation and cosine similarity correctly and audit the difference between "same item" and "same class" retrieval
-- Build a FAISS index, query it by text and by image, and report recall@K for a held-out query set
+- Evaluate retrieval quality with `recall@K` and choose the right FAISS index (`IndexFlatIP`, `IndexIVFFlat`, `IndexHNSW`) for a given catalogue scale
 - Use DINOv2, CLIP, and SigLIP as off-the-shelf embedding backbones and know when each wins
 
 ## The Problem
@@ -24,43 +24,31 @@ That shaping is metric learning. It is a small but high-leverage discipline.
 
 ## The Concept
 
-### Retrieval at a glance
-
-```mermaid
-flowchart LR
-    Q["Query image<br/>or text"] --> ENC["Encoder"]
-    ENC --> EMB["Query embedding"]
-    EMB --> IDX["FAISS index"]
-    CAT["Catalogue images"] --> ENC2["Encoder (same)"] --> IDX_BUILD["Build index"]
-    IDX_BUILD --> IDX
-    IDX --> RANK["Top-k nearest<br/>by cosine / L2"]
-    RANK --> OUT["Ranked results"]
-
-    style ENC fill:#dbeafe,stroke:#2563eb
-    style IDX fill:#fef3c7,stroke:#d97706
-    style OUT fill:#dcfce7,stroke:#16a34a
-```
-
 ### The four loss families
 
 | Loss | Requires | Pros | Cons |
 |------|----------|------|------|
 | **Contrastive** | (anchor, positive) + negatives | Simple, works with any pair label | Slow to converge without many negatives |
 | **Triplet** | (anchor, positive, negative) | Intuitive; direct margin control | Hard-triplet mining is expensive |
-| **NT-Xent / InfoNCE** | Pairs + batch-mined negatives | Scales to large batches | Needs big batch or momentum queue |
+| **NT-Xent / InfoNCE** ([04.17](../../17-self-supervised-vision/docs/en.md), [04.18](../../18-open-vocab-clip/docs/en.md)) | Pairs + batch-mined negatives | Scales to large batches | Needs big batch or momentum queue |
 | **Proxy-based (ProxyNCA)** | Class labels only | Fast, stable, no mining | Can overfit to proxies on small datasets |
 
 For most production use cases, start with a pretrained backbone and only add a metric-learning fine-tune if the off-the-shelf embeddings underperform on your test set.
 
 ### Triplet loss formally
 
+Using Euclidean distance $d(u, v) = \lVert f(u) - f(v) \rVert_2$ (matching PyTorch's `F.pairwise_distance(..., p=2)`; squared L2 is also common):
+
 ```math
-L = \max\left(0, \lVert f(a) - f(p) \rVert^2 - \lVert f(a) - f(n) \rVert^2 + \text{margin}\right)
+L = \max\left(0, d(a, p) - d(a, n) + \text{margin}\right)
 ```
 
-Pull anchor `a` close to positive `p`, push it away from negative `n`, with a `margin` that ensures a gap. The three-image structure generalises to any similarity ordering.
+Pull anchor `a` close to positive `p`, push it away from negative `n`, with a `margin` (e.g., `0.2`) that enforces a gap. **Numerical trace** with `d(a, p) = 0.30` and `margin = 0.20`:
+- **Hard negative** (`d(a, n) = 0.20 < 0.30`): $L = 0.30 - 0.20 + 0.20 = 0.30$ (strong gradient, can destabilise early training).
+- **Semi-hard negative** (`d(a, n) = 0.40`, inside `(0.30, 0.50)`): $L = 0.30 - 0.40 + 0.20 = 0.10$ (informative and stable).
+- **Easy negative** (`d(a, n) = 0.80 >= 0.50`): $L = \max(0, -0.30) = 0.00$ (wasted compute).
 
-Mining matters: easy triplets (`n` already far from `a`) contribute zero loss; only hard triplets teach the network. Semi-hard mining (`n` further than `p` but within margin) is the 2016 FaceNet recipe and still dominates.
+Semi-hard mining (from the 2015 FaceNet paper) selects negatives strictly inside $d(a, p) < d(a, n) < d(a, p) + \text{margin}$ and still dominates.
 
 ### Cosine similarity vs L2
 
@@ -108,7 +96,11 @@ metric-embedding
 
 ## Build It
 
-### Step 1: Triplet loss
+The complete runnable metric-learning script—`triplet_loss`, `semi_hard_negatives`, `recall_at_k`, `Encoder`, training loop, and gallery/query evaluation—lives in [`code/main.py`](../code/main.py). Below are the core mining and evaluation functions.
+
+### Step 1: Triplet loss and semi-hard mining
+
+Notice both bounds in `semi_hard_negatives`: masking `dist <= d_ap` **and** `dist >= d_ap + margin` ensures we actually pick semi-hard negatives instead of easy zero-loss ones (falling back to the hardest negative when none exist):
 
 ```python
 import torch
@@ -118,93 +110,45 @@ def triplet_loss(anchor, positive, negative, margin=0.2):
     d_ap = F.pairwise_distance(anchor, positive, p=2)
     d_an = F.pairwise_distance(anchor, negative, p=2)
     return F.relu(d_ap - d_an + margin).mean()
-```
 
-One line. Works on L2-normalised or raw embeddings.
-
-### Step 2: Semi-hard mining
-
-Given a batch of embeddings and labels, find the hardest semi-hard negative for each anchor.
-
-```python
 def semi_hard_negatives(emb, labels, margin=0.2):
     dist = torch.cdist(emb, emb)
     same_class = labels[:, None] == labels[None, :]
-    diff_class = ~same_class
     N = emb.size(0)
 
-    positives = dist.clone()
-    positives[~same_class] = float("-inf")
-    positives.fill_diagonal_(float("-inf"))
+    positives = dist.masked_fill(~same_class, float("-inf")).fill_diagonal_(float("-inf"))
     pos_idx = positives.argmax(dim=1)
-
-    semi_hard = dist.clone()
-    semi_hard[same_class] = float("inf")
     d_ap = dist[torch.arange(N), pos_idx].unsqueeze(1)
-    semi_hard[dist <= d_ap] = float("inf")
+
+    semi_hard = dist.masked_fill(same_class | (dist <= d_ap) | (dist >= d_ap + margin), float("inf"))
     neg_idx = semi_hard.argmin(dim=1)
 
-    fallback_mask = semi_hard[torch.arange(N), neg_idx] == float("inf")
-    if fallback_mask.any():
-        hardest = dist.clone()
-        hardest[same_class] = float("inf")
-        neg_idx = torch.where(fallback_mask, hardest.argmin(dim=1), neg_idx)
+    fallback = semi_hard[torch.arange(N), neg_idx] == float("inf")
+    if fallback.any():
+        neg_idx = torch.where(fallback, dist.masked_fill(same_class, float("inf")).argmin(dim=1), neg_idx)
     return pos_idx, neg_idx
 ```
 
-Each anchor gets the hardest positive in-class and a semi-hard negative that is further than the positive but within margin.
+(In production, use a class-balanced `PK` batch sampler—`P` classes × `K >= 2` images per class—so every anchor is guaranteed at least one in-batch positive.)
 
-### Step 3: Recall@K
+### Step 2: Recall@K
 
 ```python
 def recall_at_k(query_emb, gallery_emb, query_labels, gallery_labels, k=1):
-    sim = query_emb @ gallery_emb.T
-    _, top_k = sim.topk(k, dim=-1)
-    matches = (gallery_labels[top_k] == query_labels[:, None]).any(dim=-1)
-    return matches.float().mean().item()
+    _, top_k = (query_emb @ gallery_emb.T).topk(k, dim=-1)
+    return (gallery_labels[top_k] == query_labels[:, None]).any(dim=-1).float().mean().item()
 ```
 
-Top-k by inner product on L2-normalised embeddings equals top-k by cosine. Report the mean proportion of queries with at least one correct neighbour.
+### What You Should See
 
-### Step 4: Putting it together
+Running `python3 code/main.py` trains `Encoder` for 200 steps on 6 synthetic prototype clusters and evaluates `recall@{1, 5, 10}` on a held-out query/gallery split:
 
-```python
-import torch
-import torch.nn as nn
-from torch.optim import Adam
-
-class Encoder(nn.Module):
-    def __init__(self, in_dim=128, emb_dim=64):
-        super().__init__()
-        self.net = nn.Sequential(
-            nn.Linear(in_dim, 128), nn.ReLU(),
-            nn.Linear(128, emb_dim),
-        )
-
-    def forward(self, x):
-        return F.normalize(self.net(x), dim=-1)
-
-torch.manual_seed(0)
-num_classes = 6
-protos = F.normalize(torch.randn(num_classes, 128), dim=-1)
-
-def sample_batch(bs=32):
-    labels = torch.randint(0, num_classes, (bs,))
-    x = protos[labels] + 0.15 * torch.randn(bs, 128)
-    return x, labels
-
-enc = Encoder()
-opt = Adam(enc.parameters(), lr=3e-3)
-
-for step in range(200):
-    x, y = sample_batch(32)
-    emb = enc(x)
-    pos_idx, neg_idx = semi_hard_negatives(emb, y)
-    loss = triplet_loss(emb, emb[pos_idx], emb[neg_idx])
-    opt.zero_grad(); loss.backward(); opt.step()
+```text
+step   0  triplet_loss=0.1942
+step 100  triplet_loss=0.0118
+step 199  triplet_loss=0.0024
+recall@1=0.983  recall@5=1.000  recall@10=1.000
 ```
-
-After a few hundred steps the embedding clusters form one cluster per class.
 
 ## Use It
 
@@ -223,6 +167,7 @@ This lesson produces:
 
 - `outputs/prompt-retrieval-loss-picker.md` — a prompt that picks triplet / InfoNCE / ProxyNCA for a given retrieval problem.
 - `outputs/skill-recall-at-k-runner.md` — a skill that writes a clean evaluation harness for recall@K with train/val/gallery splits and proper data contract.
+- Runnable PyTorch triplet-loss & `recall@K` benchmark in [`code/main.py`](../code/main.py).
 
 ## Exercises
 
