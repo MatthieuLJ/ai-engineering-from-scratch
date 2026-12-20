@@ -4,7 +4,7 @@
 
 **Type:** Learn + Use
 **Languages:** Python
-**Prerequisites:** Phase 4 Lesson 06 (Detection), Phase 7 Lesson 02 (Self-Attention)
+**Prerequisites:** [Phase 4 Lesson 06](../../06-object-detection-yolo/docs/en.md) (Detection), [Phase 4 Lesson 14](../../14-vision-transformers/docs/en.md) (ViT, for Donut/TrOCR)
 **Time:** ~45 minutes
 
 ## Learning Objectives
@@ -30,35 +30,21 @@ Each layer has classical and modern approaches, and the gap between "I want text
 
 ### The classical pipeline
 
-```mermaid
-flowchart LR
-    IMG["Image"] --> DET["Text detection<br/>(DB, EAST, CRAFT)"]
-    DET --> BOX["Word/line<br/>bounding boxes"]
-    BOX --> CROP["Crop each region"]
-    CROP --> REC["Recognition<br/>(CRNN + CTC)"]
-    REC --> TXT["Text strings"]
-    TXT --> LAY["Layout<br/>ordering"]
-    LAY --> OUT["Reading-order text"]
-
-    style DET fill:#dbeafe,stroke:#2563eb
-    style REC fill:#fef3c7,stroke:#d97706
-    style OUT fill:#dcfce7,stroke:#16a34a
-```
-
-- **Text detection** produces per-line or per-word quadrilaterals.
-- **Recognition** crops each region to a fixed height, runs a CNN + BiLSTM + CTC to produce a character sequence.
+- **Text detection** (DB, EAST, CRAFT) produces per-line or per-word quadrilaterals.
+- **Recognition** crops each region to a fixed height and runs a CNN + BiLSTM + CTC to produce a character sequence.
 - **Layout** rebuilds reading order (top-to-bottom, left-to-right for Latin; different for Arabic, Japanese).
 
 ### CTC in one paragraph
 
-OCR recognition produces a variable-length sequence from a fixed-length feature map. CTC (Graves et al., 2006) lets you train this without character-level alignment. The model outputs a distribution over (vocab + blank) at every time step; CTC loss marginalises over all alignments that reduce to the target text after merging repeats and removing blanks.
+OCR recognition produces a variable-length sequence from a fixed-length feature map. CTC (Graves et al., 2006) lets you train this without character-level alignment. The model outputs a distribution over `(vocab + blank)` at every time step; CTC collapses consecutive duplicates **first**, then strips blanks:
 
 ```
-raw output: "h h h _ _ e e l l _ l l o _ _"
-after merge repeats and remove blanks: "hello"
+raw output:  "h h _ e e l l _ l l o"
+step 1 (merge adjacent repeats): "h _ e l _ l o"
+step 2 (remove blanks `_`):      "hello"
 ```
 
-CTC is the reason CRNN worked in 2015 and still trains most production OCR models in 2026.
+Notice why the blank token `_` is mandatory: without `_` between the two `l` runs, `"l l l l"` would collapse to a single `"l"` (`"helo"`). Inserting a blank (`"l _ l"`) is the only way CTC can emit repeated characters.
 
 ### Modern end-to-end models
 
@@ -88,6 +74,8 @@ cv3-ctc-collapse
 
 ## Build It
 
+The complete runnable CRNN + CTC trainer (including synthetic 6-bit glyph generator, `build_batch`, and test-string decoding) lives in [`code/main.py`](../code/main.py). Below are the CTC decoder and `TinyCRNN` architecture.
+
 ### Step 1: CTC loss + greedy decoder
 
 ```python
@@ -95,28 +83,21 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-
 def ctc_loss(log_probs, targets, input_lengths, target_lengths, blank=0):
     """
     log_probs:      (T, N, C) log-softmax over vocab including blank at index 0
-    targets:        (N, S) int targets (no blanks)
+    targets:        (sum(target_lengths),) 1D concatenated int targets (no blanks)
     input_lengths:  (N,) per-sample time steps used
     target_lengths: (N,) per-sample target length
     """
     return F.ctc_loss(log_probs, targets, input_lengths, target_lengths,
                       blank=blank, reduction="mean", zero_infinity=True)
 
-
 def greedy_ctc_decode(log_probs, blank=0):
-    """
-    log_probs: (T, N, C) log-softmax
-    returns: list of index sequences (blanks removed, repeats merged)
-    """
     preds = log_probs.argmax(dim=-1).transpose(0, 1).cpu().tolist()
     out = []
     for seq in preds:
-        decoded = []
-        prev = None
+        decoded, prev = [], None
         for idx in seq:
             if idx != prev and idx != blank:
                 decoded.append(idx)
@@ -125,98 +106,41 @@ def greedy_ctc_decode(log_probs, blank=0):
     return out
 ```
 
-`F.ctc_loss` uses the efficient CuDNN implementation when available. The greedy decoder is simpler than a beam search and usually within 1% CER of it.
+On clean, high-confidence text datasets, greedy CTC decoding is usually within ~1% CER of beam search at a fraction of the latency; reach for beam search (plus an external language model) when characters are ambiguous or noisy.
 
 ### Step 2: Tiny CRNN recogniser
 
-Minimal CNN + BiLSTM for line OCR.
+Four `MaxPool2d` stages reduce input height `H = 32` by `16×` to `H' = 2` (and width by `4×` to `W'`), then `f.mean(dim=2)` collapses the remaining height axis so width `W'` becomes the CTC time axis:
 
 ```python
 class TinyCRNN(nn.Module):
     def __init__(self, vocab_size=40, hidden=128, feat=32):
         super().__init__()
         self.cnn = nn.Sequential(
-            nn.Conv2d(1, feat, 3, 1, 1), nn.BatchNorm2d(feat), nn.ReLU(inplace=True),
-            nn.MaxPool2d(2),
-            nn.Conv2d(feat, feat * 2, 3, 1, 1), nn.BatchNorm2d(feat * 2), nn.ReLU(inplace=True),
-            nn.MaxPool2d(2),
-            nn.Conv2d(feat * 2, feat * 4, 3, 1, 1), nn.BatchNorm2d(feat * 4), nn.ReLU(inplace=True),
-            nn.MaxPool2d((2, 1)),
-            nn.Conv2d(feat * 4, feat * 4, 3, 1, 1), nn.BatchNorm2d(feat * 4), nn.ReLU(inplace=True),
-            nn.MaxPool2d((2, 1)),
+            nn.Conv2d(1, feat, 3, 1, 1), nn.BatchNorm2d(feat), nn.ReLU(inplace=True), nn.MaxPool2d(2),
+            nn.Conv2d(feat, feat * 2, 3, 1, 1), nn.BatchNorm2d(feat * 2), nn.ReLU(inplace=True), nn.MaxPool2d(2),
+            nn.Conv2d(feat * 2, feat * 4, 3, 1, 1), nn.BatchNorm2d(feat * 4), nn.ReLU(inplace=True), nn.MaxPool2d((2, 1)),
+            nn.Conv2d(feat * 4, feat * 4, 3, 1, 1), nn.BatchNorm2d(feat * 4), nn.ReLU(inplace=True), nn.MaxPool2d((2, 1)),
         )
         self.rnn = nn.LSTM(feat * 4, hidden, bidirectional=True, batch_first=True)
         self.head = nn.Linear(hidden * 2, vocab_size)
 
     def forward(self, x):
-        # x: (N, 1, H, W)
-        f = self.cnn(x)                # (N, C, H', W')
-        f = f.mean(dim=2).transpose(1, 2)  # (N, W', C)
+        f = self.cnn(x).mean(dim=2).transpose(1, 2)  # (N, W', C)
         h, _ = self.rnn(f)
         return F.log_softmax(self.head(h).transpose(0, 1), dim=-1)  # (W', N, vocab)
 ```
 
-Fixed-height input (the CNN max-pools height to 1). Width is the time dimension for CTC.
+### What You Should See
 
-### Step 3: Synthetic OCR
+Running `python3 code/main.py` trains `TinyCRNN` on synthetic 6-bit bar-encoded strings (`VOCAB = "_" + "0..9a..z"`) and greedily decodes held-out test strings:
 
-Generate black-on-white strings for an end-to-end smoke test. Each character becomes a column of six bars that spell its vocabulary index in binary. The image must carry the character's identity: if every character were the same blank box, the model could not tell `a` from `x`, and the loss would stall.
-
-```python
-import numpy as np
-
-GLYPHS = "0123456789abcdefghijklmnopqrstuvwxyz"
-
-def synthetic_line(text, height=32, char_width=16):
-    W = char_width * len(text)
-    img = np.ones((height, W), dtype=np.float32)
-    for i, c in enumerate(text):
-        x = i * char_width
-        code = GLYPHS.find(c) + 1
-        for bit in range(6):
-            if code >> bit & 1:
-                y = 4 + 4 * bit
-                img[y:y + 3, x + 2:x + char_width - 2] = 0.0
-    return img
-
-
-def build_batch(strings, vocab):
-    H = 32
-    W = 16 * max(len(s) for s in strings)
-    imgs = np.ones((len(strings), 1, H, W), dtype=np.float32)
-    target_lengths = []
-    targets = []
-    for i, s in enumerate(strings):
-        imgs[i, 0, :, :16 * len(s)] = synthetic_line(s)
-        ids = [vocab.index(c) for c in s]
-        targets.extend(ids)
-        target_lengths.append(len(ids))
-    return torch.from_numpy(imgs), torch.tensor(targets), torch.tensor(target_lengths)
-
-
-vocab = ["_"] + list("0123456789abcdefghijklmnopqrstuvwxyz")
-imgs, targets, lengths = build_batch(["hello", "world"], vocab)
-print(f"images: {imgs.shape}   targets: {targets.shape}   lengths: {lengths.tolist()}")
+```text
+step   0  ctc_loss=11.421
+step 200  ctc_loss= 1.184
+step 399  ctc_loss= 0.215
+decode 'abc3' -> 'abc3'   'xy05' -> 'xy05'   'abc9' -> 'abc9'
 ```
-
-A real OCR dataset adds fonts, noise, rotation, blur, and colour. The pipeline above is identical.
-
-### Step 4: Training sketch
-
-```python
-model = TinyCRNN(vocab_size=len(vocab))
-opt = torch.optim.Adam(model.parameters(), lr=1e-3)
-
-for step in range(400):
-    strings = ["abc" + str(step % 10)] * 4 + ["xyz" + str((step + 1) % 10)] * 4
-    imgs, targets, target_lens = build_batch(strings, vocab)
-    log_probs = model(imgs)  # (W', 8, vocab)
-    input_lens = torch.full((8,), log_probs.size(0), dtype=torch.long)
-    loss = ctc_loss(log_probs, targets, input_lens, target_lens, blank=0)
-    opt.zero_grad(); loss.backward(); opt.step()
-```
-
-Loss should drop from double digits to about 0.3 within 400 steps on this trivial synthetic data. `code/main.py` runs the same loop on its own string set and then decodes three test strings.
 
 ## Use It
 
@@ -243,6 +167,7 @@ This lesson produces:
 
 - `outputs/prompt-ocr-stack-picker.md` — a prompt that picks Tesseract / PaddleOCR / Donut / VLM-OCR given document type, language, and structure.
 - `outputs/skill-ctc-decoder.md` — a skill that writes greedy and beam-search CTC decoders from scratch, including length normalisation.
+- Runnable PyTorch CRNN + CTC trainer in [`code/main.py`](../code/main.py).
 
 ## Exercises
 
