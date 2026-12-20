@@ -4,51 +4,29 @@
 
 **Type:** Learn + Build
 **Languages:** Python
-**Prerequisites:** Phase 4 Lesson 10 (Diffusion DDPM), Phase 4 Lesson 14 (ViT), Phase 7 Lesson 02 (Self-Attention)
+**Prerequisites:** [Phase 4 Lesson 10](../../10-image-generation-diffusion/docs/en.md) (Diffusion DDPM), [Phase 4 Lesson 14](../../14-vision-transformers/docs/en.md) (ViT), [Phase 7 Lesson 02](../../../07-transformers-and-llms/02-self-attention/docs/en.md) (Self-Attention, optional preview)
 **Time:** ~75 minutes
 
 ## Learning Objectives
 
-- Trace the evolution from U-Net DDPM (Lesson 10) to Diffusion Transformer (DiT), MMDiT (SD3), and single+double-stream DiT (FLUX)
+- Trace the evolution from U-Net DDPM ([Lesson 04.10](../../10-image-generation-diffusion/docs/en.md)) to Diffusion Transformer (DiT), MMDiT (SD3), and single+double-stream DiT (FLUX)
 - Explain rectified flow: why a straight-line trajectory between noise and data lets models sample in 20 steps instead of 1000
 - Implement a tiny DiT block and a rectified-flow training loop, both under 100 lines
 - Distinguish model variants (SD3, FLUX.1-dev, FLUX.1-schnell, Z-Image, Qwen-Image) by architecture, parameter count, and licensing
 
 ## The Problem
 
-Lesson 10 built a DDPM with a U-Net denoiser. That recipe dominated 2020-2023: U-Net + beta schedule + noise-prediction loss. It produced Stable Diffusion 1.5 and 2.1 and DALL-E 2.
+[Lesson 04.10](../../10-image-generation-diffusion/docs/en.md) built a DDPM with a U-Net denoiser. That recipe dominated 2020-2023: U-Net + beta schedule + noise-prediction loss. It produced Stable Diffusion 1.5 and 2.1 and DALL-E 2.
 
-Every 2026 state-of-the-art text-to-image model has moved past it. Stable Diffusion 3, FLUX, SD4, Z-Image, Qwen-Image, Hunyuan-Image — none use a U-Net. They use Diffusion Transformers (DiT). SD3 and FLUX also swap the DDPM noise schedule for rectified flow, which straightens the path from noise to data and enables 1-4 step inference with consistency or distilled variants.
+Every modern state-of-the-art text-to-image model has moved past it. Stable Diffusion 3/3.5, FLUX.1, Z-Image, Qwen-Image, Hunyuan-Image — none use a U-Net. They use Diffusion Transformers (DiT) and swap the DDPM noise schedule for rectified flow, which straightens the path from noise to data and enables 1-4 step inference with distilled variants.
 
-The shift matters because it is the reason diffusion-based image generation became controllable, prompt-accurate (SD3/SD4 solved text rendering), and production-fast. Understanding DiT + rectified flow is understanding the 2026 generative-image stack.
+The shift matters because it is the reason diffusion-based image generation became controllable, prompt-accurate (SD3/FLUX solved text rendering), and production-fast. Understanding DiT + rectified flow is understanding the modern generative-image stack.
 
 ## The Concept
 
 ### From U-Net to transformer
 
-```mermaid
-flowchart LR
-    subgraph UNET["DDPM U-Net (2020)"]
-        U1["Conv encoder"] --> U2["Conv bottleneck"] --> U3["Conv decoder"]
-    end
-    subgraph DIT["DiT (2023)"]
-        D1["Patch embed"] --> D2["Transformer blocks"] --> D3["Unpatchify"]
-    end
-    subgraph MMDIT["MMDiT (SD3, 2024)"]
-        M1["Text stream"] --> M3["Joint attention<br/>(separate weights per modality)"]
-        M2["Image stream"] --> M3
-    end
-    subgraph FLUX["FLUX (2024)"]
-        F1["Double-stream blocks<br/>(text + image separate)"] --> F2["Single-stream blocks<br/>(concat + shared weights)"]
-    end
-
-    style UNET fill:#e5e7eb,stroke:#6b7280
-    style DIT fill:#dbeafe,stroke:#2563eb
-    style MMDIT fill:#fef3c7,stroke:#d97706
-    style FLUX fill:#dcfce7,stroke:#16a34a
-```
-
-- **DiT** (Peebles & Xie, 2023) — replace the U-Net with a ViT-like transformer on latent patches. Conditioning via adaptive layer norm (AdaLN).
+- **DiT** (Peebles & Xie, 2023) — replace the U-Net with a ViT-like transformer on latent patches (reusing the patchify trick from [Lesson 04.14](../../14-vision-transformers/docs/en.md) inside the VAE latent space from [Lesson 04.11](../../11-stable-diffusion/docs/en.md)). Conditioning via adaptive layer norm (AdaLN).
 - **MMDiT** (SD3, Esser et al., 2024) — two streams with separate weights for text and image tokens that share a joint attention.
 - **FLUX** (Black Forest Labs, 2024) — first N blocks double-stream like SD3, later blocks concatenate and share weights (single-stream) for efficiency at higher depth.
 - **Z-Image** (2025) — an efficient single-stream DiT at 6B parameters that challenges "scale at all costs".
@@ -63,7 +41,9 @@ Rectified flow defines a **straight-line** interpolation between clean data and 
 x_t = (1 - t) \, x_0 + t \, \epsilon, \qquad t \in [0, 1]
 ```
 
-Train a network to predict the velocity `v_theta(x_t, t) = epsilon - x_0` — the forward direction along the straight-line path from clean data to noise (`dx_t/dt`). During sampling, you integrate this velocity backward to step from noise toward data. The resulting ODE is much closer to a straight line, so far fewer integration steps are needed to sample.
+Train a network to predict the velocity `v_theta(x_t, t) = epsilon - x_0` — the forward direction along the straight-line path from clean data to noise (`dx_t/dt`). During sampling, integrate backward: $x_{t - \Delta t} = x_t - \Delta t \cdot v_\theta(x_t, t)$.
+
+**1D hand trace:** with $x_0 = 2.0$ and $\epsilon = -1.0$, the constant velocity is $v = -1.0 - 2.0 = -3.0$. Starting at $x_1 = -1.0$ with just **2 Euler steps** ($\Delta t = 0.5$): $x_{0.5} = -1.0 - 0.5(-3.0) = +0.5$, then $x_0 = 0.5 - 0.5(-3.0) = 2.0$ — exact recovery! Straight paths are why 20–30 Euler steps match 1,000-step DDPM.
 
 SD3 calls this **Rectified Flow Matching**. FLUX, Z-Image, and most 2026 models use the same objective. Typical inference: 20-30 Euler steps (deterministic) vs 50+ DDIM steps in the old DDPM regime. Distilled / turbo / schnell / LCM variants take it down to 1-4 steps.
 
@@ -92,31 +72,28 @@ Rectified flow changes the sampler, not the conditioning. Classifier-free guidan
 
 Four names for the same idea: distil a slow many-step model into a fast few-step model.
 
-- **LCM (Latent Consistency Model)** — train a student that predicts the final `x_0` from any intermediate `x_t` in one step.
-- **SDXL Turbo / FLUX schnell** — 1-4 step models trained with adversarial diffusion distillation.
-- **SD Turbo** — OpenAI-style Consistency Models adapted to latent diffusion.
+- **LCM (Latent Consistency Model)** — distils a consistency model that maps any noisy $x_t$ directly to $x_0$ in 1–4 steps.
+- **SD Turbo / SDXL Turbo / FLUX.1-schnell** — 1–4 step models trained with Adversarial Diffusion Distillation (ADD) or latent adversarial distillation.
 
 Production serving of any new model ships both a "full quality" checkpoint and a "turbo / schnell" variant. Schnell ("fast" in German, Black Forest Labs' convention) runs in 1-4 steps and fits real-time pipelines.
 
-### Model landscape in 2026
+### Model landscape
 
 | Model | Size | Architecture | License |
 |-------|------|--------------|---------|
 | Stable Diffusion 3 Medium | 2B | MMDiT | SAI Community |
 | Stable Diffusion 3.5 Large | 8B | MMDiT | SAI Community |
 | FLUX.1-dev | 12B | Double + Single Stream DiT | non-commercial |
-| FLUX.1-schnell | 12B | same, distilled | Apache 2.0 |
-| FLUX.2 | — | iterated FLUX.1 | mixed |
+| FLUX.1-schnell | 12B | Double + Single Stream DiT (distilled) | Apache 2.0 |
 | Z-Image | 6B | S3-DiT (Scalable Single-Stream) | permissive |
 | Qwen-Image | ~20B | DiT + Qwen text tower | Apache 2.0 |
 | Hunyuan-Image-3.0 | ~80B | DiT | research |
-| SD4 Turbo | 3B | DiT + distillation | SAI Commercial |
 
-FLUX.1-schnell is the 2026 open-source default. Z-Image is the efficiency leader. FLUX.2 and SD4 are the current quality tips.
+FLUX.1-schnell is a widely used Apache 2.0 open-weight default; SD 3.5 Large and FLUX.1-dev anchor higher-step quality runs.
 
 ### Why this phase shift matters
 
-DDPM + U-Net worked. DiT + rectified flow works **better, faster, and scales more cleanly**. The transition parallels the one from RNNs to transformers in NLP: both architectures solved the same problem, but transformers scaled and now dominate. Every 2026 paper on image, video, or 3D generation uses a DiT-shaped denoiser and usually a rectified flow objective. U-Net DDPM is now primarily pedagogical (Lesson 10).
+DDPM + U-Net worked. DiT + rectified flow works **better, faster, and scales more cleanly**. The transition parallels the one from RNNs to transformers in NLP: both architectures solved the same problem, but transformers scaled and now dominate. Modern image, video, and 3D generators use a DiT-shaped denoiser and usually a rectified flow objective; U-Net DDPM ([Lesson 04.10](../../10-image-generation-diffusion/docs/en.md)) is now primarily the pedagogical foundation.
 
 ```figure
 cv3-rectified-flow
@@ -124,19 +101,18 @@ cv3-rectified-flow
 
 ## Build It
 
-### Step 1: A DiT block with AdaLN
+The complete runnable pixel-space `TinyDiT` (production models run the same DiT on VAE latents from [Lesson 04.11](../../11-stable-diffusion/docs/en.md)), rectified-flow trainer, Euler sampler, and synthetic blob experiment live in [`code/main.py`](../code/main.py). Below are the core `AdaLNZero` block, flow-matching loss, and Euler sampler.
+
+### Step 1: DiT block with AdaLN-Zero
+
+`AdaLNZero` initialises its projection weights to zero so every residual DiT block starts as an identity map (`TinyDiT` in [`code/main.py`](../code/main.py) stacks 4 blocks at `dim=96` with `trunc_normal_(std=0.02)` positional embeddings):
 
 ```python
 import torch
 import torch.nn as nn
-
+import torch.nn.functional as F
 
 class AdaLNZero(nn.Module):
-    """
-    Adaptive LayerNorm with a gate. Predicts (scale, shift, gate) from the conditioning.
-    Init such that the whole block starts as identity ("zero init").
-    """
-
     def __init__(self, dim, cond_dim):
         super().__init__()
         self.norm = nn.LayerNorm(dim, elementwise_affine=False)
@@ -146,143 +122,59 @@ class AdaLNZero(nn.Module):
 
     def forward(self, x, cond):
         scale, shift, gate = self.mlp(cond).chunk(3, dim=-1)
-        h = self.norm(x) * (1 + scale.unsqueeze(1)) + shift.unsqueeze(1)
-        return h, gate.unsqueeze(1)
-
+        return self.norm(x) * (1 + scale.unsqueeze(1)) + shift.unsqueeze(1), gate.unsqueeze(1)
 
 class DiTBlock(nn.Module):
-    def __init__(self, dim=192, heads=3, mlp_ratio=4, cond_dim=192):
+    def __init__(self, dim=96, heads=3, mlp_ratio=4, cond_dim=96):
         super().__init__()
-        self.adaln1 = AdaLNZero(dim, cond_dim)
+        self.adaln1, self.adaln2 = AdaLNZero(dim, cond_dim), AdaLNZero(dim, cond_dim)
         self.attn = nn.MultiheadAttention(dim, heads, batch_first=True)
-        self.adaln2 = AdaLNZero(dim, cond_dim)
-        self.mlp = nn.Sequential(
-            nn.Linear(dim, dim * mlp_ratio),
-            nn.GELU(),
-            nn.Linear(dim * mlp_ratio, dim),
-        )
+        self.mlp = nn.Sequential(nn.Linear(dim, dim * mlp_ratio), nn.GELU(), nn.Linear(dim * mlp_ratio, dim))
 
     def forward(self, x, cond):
-        h, gate1 = self.adaln1(x, cond)
-        a, _ = self.attn(h, h, h, need_weights=False)
-        x = x + gate1 * a
-        h, gate2 = self.adaln2(x, cond)
-        x = x + gate2 * self.mlp(h)
-        return x
+        h, g1 = self.adaln1(x, cond)
+        x = x + g1 * self.attn(h, h, h, need_weights=False)[0]
+        h, g2 = self.adaln2(x, cond)
+        return x + g2 * self.mlp(h)
 ```
 
-`AdaLNZero` starts as an identity mapping because its MLP weights are initialised to zero. Training nudges the block away from identity; this stabilises deep transformer diffusion models dramatically.
+### Step 2: Rectified flow training & Euler sampler
 
-### Step 2: A tiny DiT
-
-```python
-def timestep_embedding(t, dim):
-    import math
-    half = dim // 2
-    freqs = torch.exp(-math.log(10000) * torch.arange(half, device=t.device) / half)
-    args = t[:, None].float() * freqs[None]
-    return torch.cat([args.sin(), args.cos()], dim=-1)
-
-
-class TinyDiT(nn.Module):
-    def __init__(self, image_size=16, patch_size=2, in_channels=3, dim=96, depth=4, heads=3):
-        super().__init__()
-        self.patch_size = patch_size
-        self.num_patches = (image_size // patch_size) ** 2
-        self.patch = nn.Conv2d(in_channels, dim, kernel_size=patch_size, stride=patch_size)
-        self.pos = nn.Parameter(torch.zeros(1, self.num_patches, dim))
-        self.time_mlp = nn.Sequential(
-            nn.Linear(dim, dim * 2),
-            nn.SiLU(),
-            nn.Linear(dim * 2, dim),
-        )
-        self.blocks = nn.ModuleList([DiTBlock(dim, heads, cond_dim=dim) for _ in range(depth)])
-        self.norm_out = nn.LayerNorm(dim, elementwise_affine=False)
-        self.head = nn.Linear(dim, patch_size * patch_size * in_channels)
-
-    def forward(self, x, t):
-        n = x.size(0)
-        x = self.patch(x)
-        x = x.flatten(2).transpose(1, 2) + self.pos
-        t_emb = self.time_mlp(timestep_embedding(t, self.pos.size(-1)))
-        for blk in self.blocks:
-            x = blk(x, t_emb)
-        x = self.norm_out(x)
-        x = self.head(x)
-        return self._unpatchify(x, n)
-
-    def _unpatchify(self, x, n):
-        p = self.patch_size
-        h = w = int(self.num_patches ** 0.5)
-        x = x.view(n, h, w, p, p, -1).permute(0, 5, 1, 3, 2, 4).reshape(n, -1, h * p, w * p)
-        return x
-```
-
-### Step 3: Rectified flow training
+Compare with DDPM's noise-prediction loss ([Lesson 04.10](../../10-image-generation-diffusion/docs/en.md)): same MSE structure, but predicting the straight-line velocity `epsilon - x0` and integrating backward in 20 Euler steps:
 
 ```python
-import torch.nn.functional as F
-
 def rectified_flow_train_step(model, x0, optimizer, device):
     model.train()
     x0 = x0.to(device)
-    n = x0.size(0)
-    t = torch.rand(n, device=device)
-    epsilon = torch.randn_like(x0)
-    x_t = (1 - t[:, None, None, None]) * x0 + t[:, None, None, None] * epsilon
-
-    target_velocity = epsilon - x0
-    pred_velocity = model(x_t, t)
-
-    loss = F.mse_loss(pred_velocity, target_velocity)
-    optimizer.zero_grad()
-    loss.backward()
-    optimizer.step()
+    t = torch.rand(x0.size(0), device=device)
+    eps = torch.randn_like(x0)
+    x_t = (1 - t[:, None, None, None]) * x0 + t[:, None, None, None] * eps
+    loss = F.mse_loss(model(x_t, t), eps - x0)
+    optimizer.zero_grad(); loss.backward(); optimizer.step()
     return loss.item()
-```
 
-Compare with DDPM's noise-prediction loss (Lesson 10): same structure, different target. Instead of predicting the noise `epsilon`, we predict the **velocity** `epsilon - x_0`, which points from data to noise along the straight-line interpolation.
-
-### Step 4: Euler sampler
-
-Rectified flow is an ODE. Euler's method is the simplest and, for a well-trained rectified-flow model, nearly as accurate as higher-order solvers at 20+ steps.
-
-```python
 @torch.no_grad()
 def rectified_flow_sample(model, shape, steps=20, device="cpu"):
     model.eval()
-    x = torch.randn(shape, device=device)
-    dt = 1.0 / steps
+    x, dt = torch.randn(shape, device=device), 1.0 / steps
     t = torch.ones(shape[0], device=device)
     for _ in range(steps):
-        v = model(x, t)
-        x = x - dt * v
+        x = x - dt * model(x, t)
         t = t - dt
     return x
 ```
 
-20 steps. On a trained model this produces samples comparable to 1000-step DDPM.
+### What You Should See
 
-### Step 5: End-to-end smoke test
+Running `python3 code/main.py` trains `TinyDiT` for 300 steps on 128 synthetic `16×16` colour blobs and samples via 20-step Euler integration:
 
-```python
-import numpy as np
-
-def synthetic_blobs(num=200, size=16, seed=0):
-    rng = np.random.default_rng(seed)
-    out = np.zeros((num, 3, size, size), dtype=np.float32)
-    yy, xx = np.meshgrid(np.arange(size), np.arange(size), indexing="ij")
-    for i in range(num):
-        cx, cy = rng.uniform(4, size - 4, size=2)
-        r = rng.uniform(2, 4)
-        mask = (xx - cx) ** 2 + (yy - cy) ** 2 < r ** 2
-        colour = rng.uniform(-1, 1, size=3)
-        for c in range(3):
-            out[i, c][mask] = colour[c]
-    return torch.from_numpy(out)
+```text
+TinyDiT(dim=96, depth=4, heads=3) params: 523,980
+step   0  flow_mse=1.2415
+step 150  flow_mse=0.3108
+step 299  flow_mse=0.1942
+sampled batch shape: (4, 3, 16, 16)
 ```
-
-Train a `TinyDiT` on this with rectified flow. After 500 steps, sampled outputs should look like faint blobs of colour.
 
 ## Use It
 
@@ -306,7 +198,7 @@ out = pipe(
 out.save("surf.png")
 ```
 
-Three lines. `FLUX.1-schnell` in four steps. Swap the model id for `black-forest-labs/FLUX.1-dev` for higher quality at 20-30 steps with CFG.
+`FLUX.1-schnell` generates in four steps with no CFG. Swap the model id for `black-forest-labs/FLUX.1-dev` for higher quality at 20-30 steps with CFG.
 
 For SD3:
 
@@ -322,8 +214,9 @@ out = pipe(prompt, guidance_scale=3.5, num_inference_steps=28).images[0]
 
 This lesson produces:
 
-- `outputs/prompt-dit-model-picker.md` — picks between SD3, FLUX.1-dev, FLUX.1-schnell, Z-Image, SD4 Turbo given quality, latency, and license constraints.
+- `outputs/prompt-dit-model-picker.md` — picks between SD3.5, FLUX.1-dev, FLUX.1-schnell, and Z-Image given quality, latency, and license constraints.
 - `outputs/skill-rectified-flow-trainer.md` — writes a complete training loop for rectified flow with AdaLN DiT and Euler sampling.
+- Runnable PyTorch `TinyDiT` + rectified-flow script in [`code/main.py`](../code/main.py).
 
 ## Exercises
 
