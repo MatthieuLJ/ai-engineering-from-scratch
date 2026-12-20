@@ -3,8 +3,8 @@
 > A convolution is a tiny dense layer you slide across an image, sharing the same weights at every location.
 
 **Type:** Build
-**Languages:** Python
-**Prerequisites:** Phase 3 (Deep Learning Core), Phase 4 Lesson 01 (Image Fundamentals)
+**Languages:** Python, Julia
+**Prerequisites:** Phase 3 (Deep Learning Core), [Phase 4 Lesson 01](../../01-image-fundamentals/docs/en.md) (Image Fundamentals)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -28,26 +28,6 @@ Convolution was not invented for deep learning. It is the same operation that po
 
 A 2D convolution takes a small weight matrix called the kernel (or filter), slides it across the input, and at each location computes the sum of element-wise products. That sum becomes one output pixel.
 
-```mermaid
-flowchart LR
-    subgraph IN["Input (H x W)"]
-        direction LR
-        I1["5 x 5 image"]
-    end
-    subgraph K["Kernel (3 x 3)"]
-        K1["learned<br/>weights"]
-    end
-    subgraph OUT["Output (H-2 x W-2)"]
-        O1["3 x 3 map"]
-    end
-    I1 --> |"slide kernel<br/>compute dot product<br/>at each position"| O1
-    K1 --> O1
-
-    style IN fill:#dbeafe,stroke:#2563eb
-    style K fill:#fef3c7,stroke:#d97706
-    style OUT fill:#dcfce7,stroke:#16a34a
-```
-
 A concrete 3x3 example on a 5x5 input (no padding, stride 1):
 
 ```
@@ -59,13 +39,13 @@ Input X (5 x 5):                Kernel W (3 x 3):
   1  0  2  1  3
   2  1  1  0  1
 
-The kernel slides across every valid 3 x 3 window. Output Y is 3 x 3:
+Top-left 3x3 patch X[0:3, 0:3]:
+  Y[0,0] = (1*1 + 2*0 + 0*-1) + (0*2 + 1*0 + 3*-2) + (2*1 + 1*0 + 0*-1)
+         = 1 - 6 + 2 = -3
 
- Y[0,0] = sum( W * X[0:3, 0:3] )
- Y[0,1] = sum( W * X[0:3, 1:4] )
- Y[0,2] = sum( W * X[0:3, 2:5] )
- Y[1,0] = sum( W * X[1:4, 0:3] )
- ... and so on
+Shift right by 1 (X[0:3, 1:4]):
+  Y[0,1] = (2*1 + 0*0 + 1*-1) + (1*2 + 3*0 + 1*-2) + (1*1 + 0*0 + 2*-1)
+         = 1 + 0 - 1 = 0
 ```
 
 That one formula — **shared weights, locality, sliding window** — is the entire idea. Everything else is bookkeeping.
@@ -89,6 +69,10 @@ Memorise this. You will compute it dozens of times per architecture.
 | Large receptive field | 32 | 7 | 3 | 2 | 16 |
 
 "Same padding" means pick $P$ so that $H_{\text{out}} = H$ when $S = 1$. For odd $K$, that is $P = (K - 1) / 2$. That is why 3x3 kernels dominate — they are the smallest odd kernel that still has a centre.
+
+```figure
+conv-output-size
+```
 
 ### Padding
 
@@ -170,13 +154,13 @@ Every production conv implementation is some variant of this plus cache-tiling t
 
 ### Receptive field
 
-A single 3x3 conv looks at 9 input pixels. Stack two 3x3 convs and a neuron in the second layer looks at 5x5 input pixels. Three 3x3 convs give 7x7. In general:
+A single 3x3 conv looks at 9 input pixels. Stack two 3x3 convs (stride 1) and a neuron in the second layer looks at 5x5 input pixels. With arbitrary kernels $K_l$ and strides $S_l$, the exact recurrence is:
 
+```math
+\text{RF}_0 = 1, \quad j_0 = 1, \qquad \text{RF}_l = \text{RF}_{l-1} + (K_l - 1) \cdot j_{l-1}, \quad j_l = j_{l-1} \cdot S_l
 ```
-RF after L stacked K x K convs (stride 1) = 1 + L * (K - 1)
 
-With strides:   RF grows multiplicatively with stride along each layer.
-```
+For `[Conv3x3(s=1), Conv3x3(s=2), Conv3x3(s=1), Conv3x3(s=2)]`: `RF` grows `1 -> 3 -> 5 -> 9 -> 13` (cumulative stride `j` goes `1 -> 1 -> 2 -> 2 -> 4`).
 
 The entire reason "3x3 all the way down" works (VGG, ResNet, ConvNeXt) is that two 3x3 convs see the same input area as one 5x5 conv but with fewer parameters and an extra non-linearity in between.
 
@@ -184,36 +168,21 @@ The entire reason "3x3 all the way down" works (VGG, ResNet, ConvNeXt) is that t
 convolution-kernel
 ```
 
+```figure
+receptive-field
+```
+
 ## Build It
 
-### Step 1: Pad an array
+The complete runnable script—including `pad2d`, `conv2d_naive`, `im2col`, `conv2d_im2col`, the 5-kernel bank, and receptive-field checks—lives in [`code/main.py`](../code/main.py) (with a Julia port in [`code/main.jl`](../code/main.jl)). Below are the two core convolution algorithms.
 
-Start with the smallest primitive: a function that pads with zeros around an H x W array.
+### Step 1: 2D convolution with nested loops
+
+Using `pad2d(x, p)` (which zero-pads the last two axes of `(H, W)`, `(C, H, W)`, or `(N, C, H, W)`), the reference implementation is four nested loops:
 
 ```python
 import numpy as np
 
-def pad2d(x, p):
-    if p == 0:
-        return x
-    h, w = x.shape[-2:]
-    out = np.zeros(x.shape[:-2] + (h + 2 * p, w + 2 * p), dtype=x.dtype)
-    out[..., p:p + h, p:p + w] = x
-    return out
-
-x = np.arange(9).reshape(3, 3)
-print(x)
-print()
-print(pad2d(x, 1))
-```
-
-The trailing-axes trick `x.shape[:-2]` means the same function works on `(H, W)`, `(C, H, W)`, or `(N, C, H, W)` without modification.
-
-### Step 2: 2D convolution with nested loops
-
-The reference implementation — slow, but unambiguous. This is what `torch.nn.functional.conv2d` does in principle.
-
-```python
 def conv2d_naive(x, w, b=None, stride=1, padding=0):
     c_in, h, w_in = x.shape
     c_out, c_in_w, kh, kw = w.shape
@@ -227,116 +196,51 @@ def conv2d_naive(x, w, b=None, stride=1, padding=0):
     for oc in range(c_out):
         for i in range(h_out):
             for j in range(w_out):
-                hs = i * stride
-                ws = j * stride
-                patch = x_pad[:, hs:hs + kh, ws:ws + kw]
+                patch = x_pad[:, i * stride:i * stride + kh, j * stride:j * stride + kw]
                 out[oc, i, j] = np.sum(patch * w[oc])
         if b is not None:
             out[oc] += b[oc]
     return out
 ```
 
-Four nested loops (output channel, row, column, plus the implicit sum over C_in, kh, kw). This is the ground truth you will check every faster implementation against.
+### Step 2: Fast conv via `im2col` + matmul
 
-### Step 3: Verify with a hand-designed kernel
-
-Build a vertical Sobel kernel, apply it to a synthetic step image, and watch the vertical edge light up.
-
-```python
-def synthetic_step_image():
-    img = np.zeros((1, 16, 16), dtype=np.float32)
-    img[:, :, 8:] = 1.0
-    return img
-
-sobel_x = np.array([
-    [[-1, 0, 1],
-     [-2, 0, 2],
-     [-1, 0, 1]]
-], dtype=np.float32)[None]
-
-x = synthetic_step_image()
-y = conv2d_naive(x, sobel_x, padding=1)
-print(y[0].round(1))
-```
-
-Expect large positive values on column 7 (left-to-right brightness increase) and zeros everywhere else. That single print is your sanity check that the math is right.
-
-### Step 4: im2col
-
-Convert every kernel-sized window in the input into a column of a matrix. For `C_in=3, K=3`, each column is 27 numbers.
-
-```python
-def im2col(x, kh, kw, stride=1, padding=0):
-    c_in, h, w = x.shape
-    x_pad = pad2d(x, padding)
-    h_out = (h + 2 * padding - kh) // stride + 1
-    w_out = (w + 2 * padding - kw) // stride + 1
-
-    cols = np.zeros((c_in * kh * kw, h_out * w_out), dtype=x.dtype)
-    col = 0
-    for i in range(h_out):
-        for j in range(w_out):
-            hs = i * stride
-            ws = j * stride
-            patch = x_pad[:, hs:hs + kh, ws:ws + kw]
-            cols[:, col] = patch.reshape(-1)
-            col += 1
-    return cols, h_out, w_out
-```
-
-It is still a Python loop, but now the heavy lifting will be a single vectorised matmul.
-
-### Step 5: Fast conv via im2col + matmul
-
-Replace the quadruple loop with one matrix multiplication.
+Flatten every `(C_in, kh, kw)` window into one column of a `(C_in * kh * kw, H_out * W_out)` matrix (`im2col` in [`code/main.py`](../code/main.py)), then turn the entire convolution into a single BLAS matrix multiply:
 
 ```python
 def conv2d_im2col(x, w, b=None, stride=1, padding=0):
     c_out, c_in, kh, kw = w.shape
     cols, h_out, w_out = im2col(x, kh, kw, stride, padding)
-    w_flat = w.reshape(c_out, -1)
-    out = w_flat @ cols
+    out = w.reshape(c_out, -1) @ cols
     if b is not None:
         out += b[:, None]
     return out.reshape(c_out, h_out, w_out)
 ```
 
-Correctness check: run both implementations and compare.
+### Step 3: Verify with a hand-designed Sobel kernel
 
-```python
-rng = np.random.default_rng(0)
-x = rng.normal(0, 1, (3, 16, 16)).astype(np.float32)
-w = rng.normal(0, 1, (8, 3, 3, 3)).astype(np.float32)
-b = rng.normal(0, 1, (8,)).astype(np.float32)
+Applying `sobel_x` (`[[-1,0,1],[-2,0,2],[-1,0,1]]`) with `padding=1` to a 16×16 step image (`0` on cols `0..7`, `1` on cols `8..15`) lights up **columns 7 and 8** (`+4` in the interior, `+3` on top/bottom rows) where brightness jumps from `0` to `1`, and produces **`-4`/`-3` on column 15** where the right edge drops from `1` back to the zero-padding border.
 
-y_naive = conv2d_naive(x, w, b, padding=1)
-y_im2col = conv2d_im2col(x, w, b, padding=1)
+### What You Should See
 
-print(f"max abs diff: {np.max(np.abs(y_naive - y_im2col)):.2e}")
+Running `python3 code/main.py`:
+
+```text
+conv equivalence: naive vs im2col     shape=(8, 16, 16)   max|diff|=3.81e-06
+
+sobel_x on a left/right step image (first five rows):
+[[ 0.  0.  0.  0.  0.  0.  0.  3.  3.  0.  0.  0.  0.  0.  0. -3.]
+ [ 0.  0.  0.  0.  0.  0.  0.  4.  4.  0.  0.  0.  0.  0.  0. -4.]
+ [ 0.  0.  0.  0.  0.  0.  0.  4.  4.  0.  0.  0.  0.  0.  0. -4.]]
+
+receptive field grows with depth:
+  layers=[(3, 1)]  ->  RF=3
+  layers=[(3, 1), (3, 1)]  ->  RF=5
+  layers=[(3, 1), (3, 1), (3, 1)]  ->  RF=7
+  layers=[(3, 1), (3, 2), (3, 1), (3, 2)]  ->  RF=13
 ```
 
-`max abs diff` should be around `1e-5` — the difference is floating-point accumulation order, not a bug.
-
-### Step 6: A bank of hand-designed kernels
-
-Five filters that show what a single conv layer can express before any training.
-
-```python
-KERNELS = {
-    "identity": np.array([[0, 0, 0], [0, 1, 0], [0, 0, 0]], dtype=np.float32),
-    "blur_3x3": np.ones((3, 3), dtype=np.float32) / 9.0,
-    "sharpen": np.array([[0, -1, 0], [-1, 5, -1], [0, -1, 0]], dtype=np.float32),
-    "sobel_x": np.array([[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]], dtype=np.float32),
-    "sobel_y": np.array([[-1, -2, -1], [0, 0, 0], [1, 2, 1]], dtype=np.float32),
-}
-
-def apply_kernel(img2d, kernel):
-    x = img2d[None].astype(np.float32)
-    w = kernel[None, None]
-    return conv2d_im2col(x, w, padding=1)[0]
-```
-
-Applied to any grayscale image, blur softens, sharpen crisps up edges, Sobel-x lights up vertical edges, Sobel-y lights up horizontal edges. These are exactly the patterns that the *first* trained conv layer in AlexNet and VGG ended up learning — because a good image model needs edge and blob detectors no matter what task comes later.
+`max|diff| = 3.81e-06` confirms `im2col` matches `conv2d_naive` up to floating-point accumulation order. [`code/main.py`](../code/main.py) also includes a 5-kernel bank (`identity`, `blur_3x3`, `sharpen`, `sobel_x`, `sobel_y`) matching the edge/blob filters first layers learn automatically.
 
 ## Use It
 
@@ -366,6 +270,7 @@ This lesson produces:
 
 - `outputs/prompt-cnn-architect.md` — a prompt that, given input size, parameter budget, and target receptive field, designs a stack of `Conv2d` layers with the right K/S/P at every step.
 - `outputs/skill-conv-shape-calculator.md` — a skill that walks a network spec layer by layer and returns the output shape, receptive field, and parameter count for every block.
+- Runnable implementations in [`code/main.py`](../code/main.py) and [`code/main.jl`](../code/main.jl).
 
 ## Exercises
 
