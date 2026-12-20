@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python
-**Prerequisites:** Phase 7 Lesson 02 (Self-Attention), Phase 4 Lesson 04 (Image Classification)
+**Prerequisites:** [Phase 7 Lesson 02](../../../07-transformers-and-llms/02-self-attention/docs/en.md) (Self-Attention, optional preview), [Phase 4 Lesson 04](../../04-image-classification/docs/en.md) (Image Classification)
 **Time:** ~45 minutes
 
 ## Learning Objectives
@@ -43,38 +43,9 @@ flowchart LR
 
 Seven steps. Patches -> tokens -> attention -> classifier. Every variant (DeiT, Swin, ConvNeXt, MAE pretraining) changes one or two of the seven and leaves the rest alone.
 
-### Patch embedding
+### Patch embedding, `[CLS]` token, and positional embedding
 
-The first conv is the secret. Kernel size 16, stride 16, so a 224x224 image becomes a 14x14 grid of 16x16 patches, each projected to a 768-dim embedding. That single conv both patchifies and linearly projects.
-
-```
-Input:  (3, 224, 224)
-Conv (3 -> 768, k=16, s=16, no padding):
-Output: (768, 14, 14)
-Flatten spatial: (196, 768)
-```
-
-196 patches = 196 tokens. Each token's feature dimension is 768 (ViT-B), 1024 (ViT-L), or 1280 (ViT-H).
-
-### Class token
-
-A single learned vector prepended to the sequence:
-
-```
-tokens = [CLS; patch_1; patch_2; ...; patch_196]   shape (197, 768)
-```
-
-After N transformer blocks, the `[CLS]` output is the global image representation. Classification head reads only this one vector.
-
-### Positional embedding
-
-Transformers have no built-in notion of spatial position. Add a learned vector to every token:
-
-```
-tokens = tokens + learned_pos_embedding   (also shape (197, 768))
-```
-
-The embedding is a parameter of the model; gradient-based training adapts it to 2D image structure. Sinusoidal 2D alternatives exist but are rarely used in practice.
+The first conv is the secret: `Conv2d(3, 768, kernel_size=16, stride=16)` turns a `(3, 224, 224)` image into a `(768, 14, 14)` grid, which flattens to `196` tokens of dim `768` (`1024` for ViT-L, `1280` for ViT-H). Prepending a single learned `[CLS]` vector yields `(197, 768)`, and adding a learned `(197, 768)` positional embedding lets gradient descent learn 2D spatial layout. After $N$ transformer blocks, the classification head reads only the `[CLS]` output.
 
 ### Transformer encoder block
 
@@ -95,11 +66,13 @@ Early transformers used post-LN (`x = LN(x + sublayer(x))`) and struggled to tra
 
 ### Patch size trade-off
 
-- 16x16 patches -> 196 tokens, standard.
-- 32x32 patches -> 49 tokens, faster but lower resolution.
-- 8x8 patches -> 784 tokens, finer but $O(n^2)$ attention cost scales badly.
+On a `224×224` image, halving patch size quadruples sequence length $N$ and multiplies $O(N^2)$ attention cost by **16×**:
 
-Bigger patches = fewer tokens = faster but less spatial detail. SwinV2 uses 4x4 patches in hierarchical windows.
+- **32×32 patches:** `49 + 1 = 50` tokens → `2,500` attention entries per head (fastest, coarse).
+- **16×16 patches:** `196 + 1 = 197` tokens → `38,809` entries (standard ViT-B/16).
+- **8×8 patches:** `784 + 1 = 785` tokens → `616,225` entries (16× more expensive than patch-16).
+
+SwinV2 avoids this blowup by using 4×4 patches inside fixed local windows.
 
 ### DeiT's recipe for training ViT on ImageNet-1k
 
@@ -123,13 +96,11 @@ In 2026, ConvNeXt-V2 and Swin-V2 are both production-grade; the right choice dep
 
 Masked Autoencoder (He et al., 2022): mask 75% of patches at random, train the encoder to process only the visible 25%, train a small decoder to reconstruct the masked patches from the encoder's output. After pretraining, discard the decoder and fine-tune the encoder.
 
-MAE makes ViT trainable on ImageNet-1k alone, hits SOTA, and is the current default self-supervised recipe.
-
-```figure
-batchnorm-inference
-```
+MAE makes ViT trainable on ImageNet-1k alone, hits SOTA, and is covered in depth in [Lesson 04.17](../../17-self-supervised-vision/docs/en.md).
 
 ## Build It
+
+The complete runnable `PatchEmbedding`, `Block`, `ViT`, and shape trace live in [`code/main.py`](../code/main.py). Below are the core modules.
 
 ### Step 1: Patch embedding
 
@@ -172,7 +143,8 @@ class Block(nn.Module):
         )
 
     def forward(self, x):
-        a, _ = self.attn(self.ln1(x), self.ln1(x), self.ln1(x), need_weights=False)
+        normed = self.ln1(x)
+        a, _ = self.attn(normed, normed, normed, need_weights=False)
         x = x + a
         x = x + self.mlp(self.ln2(x))
         return x
@@ -217,24 +189,35 @@ print(f"params: {sum(p.numel() for p in vit.parameters()):,}")
 
 About 2.8M parameters — a tiny ViT tractable on CPU. Real ViT-B is 86M; same class definition with `dim=768, depth=12, num_heads=12`.
 
-### Step 4: Sanity check — single image inference
+### What You Should See
 
-```python
-logits = vit(torch.randn(1, 3, 64, 64))
-print(f"logits: {logits}")
-print(f"probs:  {logits.softmax(-1)}")
+Running `python3 code/main.py`:
+
+```text
+ViT(image=64, patch=16, dim=192, depth=6, heads=3)
+  input:   (2, 3, 64, 64)
+  patches: (2, 16, 192)
+  tokens:  (2, 17, 192)
+  output:  (2, 10)   params: 2,822,602
 ```
-
-Should run without error. Probabilities sum to 1.
 
 ## Use It
 
-`timm` ships every ViT variant with ImageNet pretrained weights. One line:
+`timm` ships every ViT variant with ImageNet pretrained weights. The standard linear-probe → fine-tune recipe (matching [Lesson 04.05](../../05-transfer-learning/docs/en.md)) freezes the backbone first, then unfreezes with AdamW and cosine decay:
 
 ```python
-import timm
+import timm, torch
 
 model = timm.create_model("vit_base_patch16_224", pretrained=True, num_classes=10)
+# Stage 1: linear probe (train head only)
+for n, p in model.named_parameters():
+    p.requires_grad = n.startswith("head")
+opt = torch.optim.AdamW(filter(lambda p: p.requires_grad, model.parameters()), lr=1e-3, weight_decay=0.05)
+
+# Stage 2: unfreeze all with low LR
+for p in model.parameters():
+    p.requires_grad = True
+opt = torch.optim.AdamW(model.parameters(), lr=5e-5, weight_decay=0.05)
 ```
 
 `timm` is the production default for vision transformers in 2026. Supports ViT, DeiT, Swin, Swin-V2, ConvNeXt, ConvNeXt-V2, MaxViT, MViT, EfficientFormer, and dozens of others under the same API.
@@ -247,11 +230,12 @@ This lesson produces:
 
 - `outputs/prompt-vit-vs-cnn-picker.md` — a prompt that picks between a ViT, a ConvNeXt, or a Swin based on dataset size, compute, and inference stack.
 - `outputs/skill-vit-patch-and-pos-embed-inspector.md` — a skill that verifies a ViT's patch embedding and positional embedding shapes match the model's expected sequence length, catching the most common porting bugs.
+- Runnable PyTorch ViT implementation in [`code/main.py`](../code/main.py).
 
 ## Exercises
 
 1. **(Easy)** Print the shapes of every intermediate tensor for a forward pass through the tiny ViT above. Confirm: input `(N, 3, 64, 64)` -> patches `(N, 16, 192)` -> with CLS `(N, 17, 192)` -> classifier input `(N, 192)` -> output `(N, num_classes)`.
-2. **(Medium)** Fine-tune a pretrained `timm` ViT-S/16 on the synthetic-CIFAR dataset from Lesson 4. Compare against ResNet-18 fine-tuning on the same data. Report training time and final accuracy.
+2. **(Medium)** Fine-tune a pretrained `timm` ViT-S/16 on the synthetic-CIFAR dataset from [Lesson 04.04](../../04-image-classification/docs/en.md). Compare against ResNet-18 fine-tuning on the same data. Report training time and final accuracy.
 3. **(Hard)** Implement MAE pretraining for the tiny ViT: mask 75% of patches, train the encoder + a small decoder to reconstruct the masked patches. Evaluate linear-probe accuracy on the synthetic data before and after pretraining.
 
 ## Key Terms
