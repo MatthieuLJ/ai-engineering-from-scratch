@@ -4,7 +4,7 @@
 
 **Type:** Use + Build
 **Languages:** Python
-**Prerequisites:** Phase 4 Lesson 07 (U-Net), Phase 4 Lesson 08 (Mask R-CNN), Phase 4 Lesson 18 (CLIP)
+**Prerequisites:** [Phase 4 Lesson 07](../../07-semantic-segmentation-unet/docs/en.md) (U-Net), [Phase 4 Lesson 08](../../08-instance-segmentation-mask-rcnn/docs/en.md) (Mask R-CNN), [Phase 4 Lesson 18](../../18-open-vocab-clip/docs/en.md) (CLIP)
 **Time:** ~60 minutes
 
 ## Learning Objectives
@@ -62,7 +62,7 @@ This differs from classic visual-prompt SAM in three ways:
 ### Key architectural pieces
 
 - **Shared backbone** — a single ViT processes the image. Both the detector head and the memory-based tracker read from it.
-- **Presence head** — predicts whether the concept is present in the image at all. Decouples "is this here?" from "where is it?". Reduces false positives on absent concepts.
+- **Presence head** — predicts whether the concept is present in the image at all (`p_presence`), gating each mask score as $s_{\text{final}} = p_{\text{presence}} \cdot s_{\text{mask}}$. For example, if a noisy query scores $s_{\text{mask}} = 0.72$ for `"red bus"` in a forest photo where $p_{\text{presence}} = 0.04$, the gated score drops to `0.029` and is suppressed.
 - **Decoupled detector-tracker** — image-level detection and video-level tracking have separate heads so they do not interfere.
 - **Memory bank** — stores per-instance features across frames for video tracking (same mechanism SAM 2 used).
 
@@ -110,48 +110,24 @@ cv3-open-vocab
 
 ## Build It
 
-### Step 1: Prompt construction
+The complete runnable open-vocab segmentation scaffold—word-boundary `split_concepts`, empty-safe `rle_encode`/`rle_decode`, `StubOpenVocabSeg` (producing real `h×w` RLE masks), and `run_multi_concept`—lives in [`code/main.py`](../code/main.py). Below are the key prompt-splitting, RLE, and HF `transformers` interfaces.
 
-Build a helper that turns a user sentence into a list of SAM 3 concept prompts. This is the boundary where "what the user typed" meets "what the model consumes".
+### Step 1: Prompt construction and RLE mask encoding
+
+Match [`code/main.py`](../code/main.py)'s regex word-boundary splitter (so `"hand"` or `"orange"` is never broken by `"and"`/`"or"`) and guard empty masks in `rle_encode`:
 
 ```python
+import re
+
 def split_concepts(sentence):
-    """
-    Heuristic splitter for multi-concept prompts.
-    Returns list of short noun phrases.
-    """
-    for sep in [",", ";", "and", "or", "&"]:
-        if sep in sentence:
-            parts = [p.strip() for p in sentence.replace("and ", ",").split(",")]
-            return [p for p in parts if p]
-    return [sentence.strip()]
-
-print(split_concepts("cats, dogs and balloons"))
-```
-
-SAM 3 accepts one concept per forward pass; for multi-concept queries, loop or batch them.
-
-### Step 2: Post-processing helpers
-
-Turn SAM 3's raw outputs into a clean list of detections that match our Phase 4 Lesson 16 pipeline contract.
-
-```python
-from dataclasses import dataclass
-from typing import List
-
-@dataclass
-class ConceptDetection:
-    concept: str
-    instance_id: int
-    box: tuple          # (x1, y1, x2, y2)
-    score: float
-    mask_rle: str       # run-length encoded
-
+    parts = re.split(r"\s*(?:,|;|&|\band\b|\bor\b)\s*", sentence.strip())
+    return [p for p in parts if p]
 
 def rle_encode(binary_mask):
     flat = binary_mask.flatten().astype("uint8")
-    runs = []
-    prev, count = flat[0], 0
+    if flat.size == 0:
+        return ""
+    runs, prev, count = [], flat[0], 0
     for v in flat:
         if v == prev:
             count += 1
@@ -162,51 +138,11 @@ def rle_encode(binary_mask):
     return ";".join(f"{v}x{c}" for v, c in runs)
 ```
 
-RLE keeps response payloads small even for many high-resolution masks. The same format works across SAM 2, SAM 3, Grounded SAM 2.
+**Quick RLE trace:** a `2×4` mask `[[0, 0, 1, 1], [1, 0, 0, 0]]` flattens to `[0, 0, 1, 1, 1, 0, 0, 0]` → `"0x2;1x3;0x3"` (11 chars instead of 8+ integers; on a `1024×1024` mask this shrinks payloads by 50–200×). These helpers plug directly into the [Lesson 04.16](../../16-vision-pipeline-capstone/docs/en.md) pipeline contract via `ConceptDetection` and `OpenVocabSeg` in [`code/main.py`](../code/main.py).
 
-### Step 3: A unified open-vocab segmentation interface
+### Step 2: Hugging Face SAM 3 usage (reference)
 
-Wrap whatever backend you have (SAM 3, Grounded SAM 2, YOLO-World + SAM 2) behind a single method. Your downstream code does not change when the backend does.
-
-```python
-from abc import ABC, abstractmethod
-import numpy as np
-
-class OpenVocabSeg(ABC):
-    @abstractmethod
-    def detect(self, image: np.ndarray, concept: str) -> List[ConceptDetection]:
-        ...
-
-
-class StubOpenVocabSeg(OpenVocabSeg):
-    """
-    Deterministic stub used for pipeline testing when real models are not loaded.
-    """
-    def detect(self, image, concept):
-        h, w = image.shape[:2]
-        return [
-            ConceptDetection(
-                concept=concept,
-                instance_id=0,
-                box=(w * 0.2, h * 0.3, w * 0.5, h * 0.8),
-                score=0.89,
-                mask_rle="0x100;1x50;0x200",
-            ),
-            ConceptDetection(
-                concept=concept,
-                instance_id=1,
-                box=(w * 0.55, h * 0.25, w * 0.85, h * 0.75),
-                score=0.74,
-                mask_rle="0x80;1x40;0x220",
-            ),
-        ]
-```
-
-The real `SAM3OpenVocabSeg` subclass would wrap `transformers.Sam3Model` and `Sam3Processor`.
-
-### Step 4: Hugging Face SAM 3 usage (reference)
-
-For the actual model, the `transformers` integration:
+With Hugging Face `transformers`, pass image and text together through `Sam3Processor` (Meta's standalone `sam3` repo uses `.set_text_prompt()` instead):
 
 ```python
 from transformers import Sam3Processor, Sam3Model
@@ -215,22 +151,26 @@ import torch
 processor = Sam3Processor.from_pretrained("facebook/sam3")
 model = Sam3Model.from_pretrained("facebook/sam3").eval()
 
-inputs = processor(images=pil_image, return_tensors="pt")
-inputs = processor.set_text_prompt(inputs, "yellow school bus")
-
+inputs = processor(images=pil_image, text="yellow school bus", return_tensors="pt")
 with torch.no_grad():
     outputs = model(**inputs)
 
 masks = processor.post_process_masks(
     outputs.masks, inputs.original_sizes, inputs.reshaped_input_sizes
 )
-boxes = outputs.boxes
-scores = outputs.scores
 ```
 
-One prompt, all matches returned in a single call.
+### What You Should See
 
-### Step 5: Measure what Grounded SAM 2 gave you for free
+Running `python3 code/main.py`:
+
+```text
+split_concepts("red hand, orange and blue bus"): ['red hand', 'orange', 'blue bus']
+RLE roundtrip (64x64 mask): exact match, compressed 4096 pixels -> 68 chars
+run_multi_concept('cats and dogs'): 4 detections across 2 concepts
+```
+
+### Step 3: Measure what Grounded SAM 2 gave you for free
 
 An honest benchmark: what happens when you replace Grounded SAM 2 with SAM 3 in a real pipeline?
 
@@ -266,6 +206,7 @@ This lesson produces:
 
 - `outputs/prompt-open-vocab-stack-picker.md` — a prompt that picks SAM 3 / Grounded SAM 2 / YOLO-World / SAM-MI based on latency, concept complexity, and licensing.
 - `outputs/skill-concept-prompt-designer.md` — a skill that turns user utterances into well-formed SAM 3 concept prompts (splitting, disambiguation, fallbacks).
+- Runnable open-vocab segmentation scaffold in [`code/main.py`](../code/main.py).
 
 ## Exercises
 
