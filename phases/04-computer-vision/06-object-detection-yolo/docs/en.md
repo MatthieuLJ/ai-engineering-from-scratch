@@ -4,7 +4,7 @@
 
 **Type:** Build
 **Languages:** Python
-**Prerequisites:** Phase 4 Lesson 03 (CNNs), Phase 4 Lesson 04 (Image Classification), Phase 4 Lesson 05 (Transfer Learning)
+**Prerequisites:** [Phase 4 Lesson 03](../../03-cnns-lenet-to-resnet/docs/en.md) (CNNs), [Phase 4 Lesson 04](../../04-image-classification/docs/en.md) (Image Classification), [Phase 4 Lesson 05](../../05-transfer-learning/docs/en.md) (Transfer Learning)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -26,7 +26,7 @@ YOLO (You Only Look Once, Redmon et al. 2016) was the design that made all of th
 
 ### Detection as dense prediction
 
-A classifier outputs C numbers per image. A YOLO-style detector outputs `(S x S x (5 + C))` numbers per image, where S is the spatial grid size.
+A classifier outputs C numbers per image. A YOLO-style detector outputs `(S x S x B * (5 + C))` numbers per image, where S is the spatial grid size and B is the number of anchors per cell.
 
 ```mermaid
 flowchart LR
@@ -85,6 +85,8 @@ The raw `tx, ty, tw, th` are not box coordinates; they are regression targets to
 
 `sigmoid` keeps centre offsets inside the cell. `exp` lets the width scale freely from the anchor without a sign flip. `stride` scales the grid coordinates back to pixels. This decode step is the same in every YOLO version since v2.
 
+**One-box hand trace** (`stride = 32`, `anchor = (75, 170)`, cell `(gx, gy) = (4, 3)`): if the head outputs `(tx, ty, tw, th) = (0.0, 0.0, 0.0, 0.0)`, then $\sigma(0) = 0.5$ and $e^0 = 1$, giving centre `(4.5 * 32, 3.5 * 32) = (144, 112)` and size `(75, 170)` → box `[106.5, 27, 181.5, 197]`.
+
 ### IoU
 
 Detection's universal similarity metric between two boxes:
@@ -93,7 +95,7 @@ Detection's universal similarity metric between two boxes:
 \mathrm{IoU}(A, B) = \frac{\mathop{\mathrm{area}}(A \cap B)}{\mathop{\mathrm{area}}(A \cup B)}
 ```
 
-$\mathrm{IoU} = 1$ means identical; $\mathrm{IoU} = 0$ means no overlap. IoU between the prediction and the ground-truth box is what decides whether a prediction counts as a true positive (typically $\mathrm{IoU} \ge 0.5$). IoU between two predictions is what NMS uses to deduplicate.
+For $A = [0, 0, 10, 10]$ (area `100`) and $B = [5, 0, 15, 10]$ (area `100`), the overlap is `[5, 0, 10, 10]` (area `50`) and union is `100 + 100 - 50 = 150`, so $\mathrm{IoU} = 50 / 150 = 0.333$. $\mathrm{IoU} = 1$ means identical; $\mathrm{IoU} = 0$ means no overlap. IoU between the prediction and the ground-truth box decides whether a prediction counts as a true positive (typically $\mathrm{IoU} \ge 0.5$), and IoU between two predictions is what NMS uses to deduplicate.
 
 ### Non-maximum suppression
 
@@ -145,9 +147,9 @@ object-detection-nms
 
 ## Build It
 
-### Step 1: IoU
+The complete runnable detection primitives—`box_iou`, `nms`, `encode`/`decode`, `YOLOHead`, `assign_targets`, `yolo_loss`, and `postprocess`—live in [`code/main.py`](../code/main.py). Below are the core algorithms and loss wiring.
 
-The workhorse of the whole lesson. Works on two arrays of boxes in `(x1, y1, x2, y2)` format.
+### Step 1: Vectorised IoU and Non-Max Suppression
 
 ```python
 import numpy as np
@@ -161,21 +163,11 @@ def box_iou(boxes_a, boxes_b):
     inter_x2 = np.minimum(ax2[:, None], bx2[None, :])
     inter_y2 = np.minimum(ay2[:, None], by2[None, :])
 
-    inter_w = np.clip(inter_x2 - inter_x1, 0, None)
-    inter_h = np.clip(inter_y2 - inter_y1, 0, None)
-    inter = inter_w * inter_h
-
+    inter = np.clip(inter_x2 - inter_x1, 0, None) * np.clip(inter_y2 - inter_y1, 0, None)
     area_a = (ax2 - ax1) * (ay2 - ay1)
     area_b = (bx2 - bx1) * (by2 - by1)
-    union = area_a[:, None] + area_b[None, :] - inter
-    return inter / np.clip(union, 1e-8, None)
-```
+    return inter / np.clip(area_a[:, None] + area_b[None, :] - inter, 1e-8, None)
 
-Returns an `(N_a, N_b)` matrix of pairwise IoUs. Use it against a single ground-truth box by making one of the arrays shape `(1, 4)`.
-
-### Step 2: Non-max suppression
-
-```python
 def nms(boxes, scores, iou_threshold=0.45):
     order = np.argsort(-scores)
     keep = []
@@ -185,51 +177,15 @@ def nms(boxes, scores, iou_threshold=0.45):
         if len(order) == 1:
             break
         rest = order[1:]
-        ious = box_iou(boxes[[i]], boxes[rest])[0]
-        order = rest[ious <= iou_threshold]
+        order = rest[box_iou(boxes[[i]], boxes[rest])[0] <= iou_threshold]
     return np.array(keep, dtype=np.int64)
 ```
 
-Deterministic, `O(N log N)` from the sort, and matches the behaviour of `torchvision.ops.nms` on identical inputs.
+Sorting takes $O(N \log N)$ and the pairwise suppression loop is worst-case $O(N^2)$ (typically fast in practice after confidence thresholding). Note that `postprocess` in [`code/main.py`](../code/main.py) runs class-agnostic NMS for simplicity; production detectors run NMS per class (or offset boxes by class ID).
 
-### Step 3: Box encoding and decoding
+### Step 2: YOLO Head and Ground-Truth Assignment
 
-Convert between pixel coordinates and the `(tx, ty, tw, th)` targets that the network actually regresses.
-
-```python
-def encode(box_xyxy, cell_x, cell_y, stride, anchor_wh):
-    x1, y1, x2, y2 = box_xyxy
-    cx = 0.5 * (x1 + x2)
-    cy = 0.5 * (y1 + y2)
-    w = x2 - x1
-    h = y2 - y1
-    off_x = np.clip(cx / stride - cell_x, 1e-6, 1 - 1e-6)
-    off_y = np.clip(cy / stride - cell_y, 1e-6, 1 - 1e-6)
-    tx = np.log(off_x / (1 - off_x))
-    ty = np.log(off_y / (1 - off_y))
-    tw = np.log(w / anchor_wh[0] + 1e-8)
-    th = np.log(h / anchor_wh[1] + 1e-8)
-    return np.array([tx, ty, tw, th])
-
-
-def decode(tx_ty_tw_th, cell_x, cell_y, stride, anchor_wh):
-    tx, ty, tw, th = tx_ty_tw_th
-    cx = (sigmoid(tx) + cell_x) * stride
-    cy = (sigmoid(ty) + cell_y) * stride
-    w = anchor_wh[0] * np.exp(tw)
-    h = anchor_wh[1] * np.exp(th)
-    return np.array([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2])
-
-
-def sigmoid(x):
-    return 1.0 / (1.0 + np.exp(-x))
-```
-
-Test: encode a box whose centre is strictly inside the cell, then decode, and you should get the original box back up to float error. `encode` stores the centre offset as a logit, the inverse of the `sigmoid` in `decode`. The clip keeps the logit finite; a centre exactly on a cell edge moves by at most `1e-6` cells. `assign_targets` below stores the same logits, so the head trains in the space that `decode` expects.
-
-### Step 4: A minimal YOLO head
-
-One 1x1 conv on a feature map, reshaping to `(B, S, S, num_anchors, 5 + C)`.
+`YOLOHead` (one `1×1` conv reshaped to `(N, H, W, num_anchors, 5 + C)`) and `encode` / `decode` / `assign_targets` (including bounds checks on `0 <= gx, gy < grid_size`) live in [`code/main.py`](../code/main.py):
 
 ```python
 import torch
@@ -244,124 +200,51 @@ class YOLOHead(nn.Module):
 
     def forward(self, x):
         n, _, h, w = x.shape
-        y = self.conv(x)
-        y = y.view(n, self.num_anchors, 5 + self.num_classes, h, w)
-        y = y.permute(0, 3, 4, 1, 2).contiguous()
-        return y
+        y = self.conv(x).view(n, self.num_anchors, 5 + self.num_classes, h, w)
+        return y.permute(0, 3, 4, 1, 2).contiguous()
 ```
 
-Output shape: `(N, H, W, num_anchors, 5 + C)`. The last dimension holds `[tx, ty, tw, th, obj, cls_0, ..., cls_{C-1}]`.
+### Step 3: The Three Losses
 
-### Step 5: Ground-truth assignment
-
-For every ground-truth box, decide which `(cell, anchor)` is responsible.
-
-```python
-def assign_targets(boxes_xyxy, classes, anchors, stride, grid_size, num_classes):
-    num_anchors = len(anchors)
-    target = np.zeros((grid_size, grid_size, num_anchors, 5 + num_classes), dtype=np.float32)
-    has_obj = np.zeros((grid_size, grid_size, num_anchors), dtype=bool)
-
-    for box, cls in zip(boxes_xyxy, classes):
-        x1, y1, x2, y2 = box
-        cx, cy = 0.5 * (x1 + x2), 0.5 * (y1 + y2)
-        gx, gy = int(cx / stride), int(cy / stride)
-        bw, bh = x2 - x1, y2 - y1
-
-        ious = np.array([
-            (min(bw, aw) * min(bh, ah)) / (bw * bh + aw * ah - min(bw, aw) * min(bh, ah))
-            for aw, ah in anchors
-        ])
-        best = int(np.argmax(ious))
-        aw, ah = anchors[best]
-
-        off_x = np.clip(cx / stride - gx, 1e-6, 1 - 1e-6)
-        off_y = np.clip(cy / stride - gy, 1e-6, 1 - 1e-6)
-        target[gy, gx, best, 0] = np.log(off_x / (1 - off_x))
-        target[gy, gx, best, 1] = np.log(off_y / (1 - off_y))
-        target[gy, gx, best, 2] = np.log(bw / aw + 1e-8)
-        target[gy, gx, best, 3] = np.log(bh / ah + 1e-8)
-        target[gy, gx, best, 4] = 1.0
-        target[gy, gx, best, 5 + cls] = 1.0
-        has_obj[gy, gx, best] = True
-    return target, has_obj
-```
-
-Anchor selection is "best shape IoU with the ground truth" — a cheap proxy that matches the YOLOv2/v3 assignment. v5 and later use more sophisticated strategies (task-aligned matching, dynamic k) that refine the same idea.
-
-### Step 6: The three losses
+Notice two critical guards: move `has_obj`/`target` to `pred.device` so GPU/MPS runs don't crash, unwrap a single-image 5D batch `(1, S, S, B, 5+C)` to 4D, and guard empty-object batches:
 
 ```python
 def yolo_loss(pred, target, has_obj, lambda_coord=5.0, lambda_obj=1.0, lambda_noobj=0.5, lambda_cls=1.0):
-    has_obj_t = torch.from_numpy(has_obj).bool()
-    target_t = torch.from_numpy(target).float()
+    if pred.dim() == 5:
+        pred = pred[0]
+    has_obj_t = torch.from_numpy(has_obj).bool().to(pred.device)
+    target_t = torch.from_numpy(target).float().to(pred.device)
+    zero = pred.sum() * 0.0
 
-    # box-regression loss: only on cells with objects
-    box_pred = pred[..., :4][has_obj_t]
-    box_true = target_t[..., :4][has_obj_t]
-    loss_box = torch.nn.functional.mse_loss(box_pred, box_true, reduction="sum")
-
-    # objectness loss
-    obj_pred = pred[..., 4]
-    obj_true = target_t[..., 4]
-    loss_obj_pos = torch.nn.functional.binary_cross_entropy_with_logits(
-        obj_pred[has_obj_t], obj_true[has_obj_t], reduction="sum")
+    loss_box = (torch.nn.functional.mse_loss(pred[..., :4][has_obj_t], target_t[..., :4][has_obj_t], reduction="sum")
+                if has_obj_t.any() else zero)
+    loss_obj_pos = (torch.nn.functional.binary_cross_entropy_with_logits(
+                    pred[..., 4][has_obj_t], target_t[..., 4][has_obj_t], reduction="sum")
+                    if has_obj_t.any() else zero)
     loss_obj_neg = torch.nn.functional.binary_cross_entropy_with_logits(
-        obj_pred[~has_obj_t], obj_true[~has_obj_t], reduction="sum")
+        pred[..., 4][~has_obj_t], target_t[..., 4][~has_obj_t], reduction="sum")
+    loss_cls = (torch.nn.functional.binary_cross_entropy_with_logits(
+                pred[..., 5:][has_obj_t], target_t[..., 5:][has_obj_t], reduction="sum")
+                if has_obj_t.any() else zero)
 
-    # classification loss on cells with objects
-    cls_pred = pred[..., 5:][has_obj_t]
-    cls_true = target_t[..., 5:][has_obj_t]
-    loss_cls = torch.nn.functional.binary_cross_entropy_with_logits(
-        cls_pred, cls_true, reduction="sum")
-
-    total = (lambda_coord * loss_box
-             + lambda_obj * loss_obj_pos
-             + lambda_noobj * loss_obj_neg
-             + lambda_cls * loss_cls)
+    total = lambda_coord * loss_box + lambda_obj * loss_obj_pos + lambda_noobj * loss_obj_neg + lambda_cls * loss_cls
     return total, {"box": loss_box.item(), "obj_pos": loss_obj_pos.item(),
                    "obj_neg": loss_obj_neg.item(), "cls": loss_cls.item()}
 ```
 
-Four loss weights that every YOLO tutorial either hardcodes or sweeps. The ratios matter: `lambda_coord=5, lambda_noobj=0.5` mirrors the original YOLOv1 paper and still works as a reasonable default.
+During inference (`postprocess` in [`code/main.py`](../code/main.py)), `tw` and `th` are clipped to `[-10, 10]` before `np.exp(...)` so untrained or outlier logits never overflow to `inf`.
 
-### Step 7: Inference pipeline
+### What You Should See
 
-Decode the raw head output, apply sigmoid/exp, threshold on objectness, and NMS.
+Running `python3 code/main.py` verifies IoU, NMS deduplication, encode/decode round-trip, loss breakdown, and postprocessing:
 
-```python
-def postprocess(pred_tensor, anchors, stride, img_size, conf_threshold=0.25, iou_threshold=0.45):
-    pred = pred_tensor.detach().cpu().numpy()
-    grid_h, grid_w = pred.shape[1], pred.shape[2]
-    num_anchors = len(anchors)
-
-    boxes, scores, classes = [], [], []
-    for gy in range(grid_h):
-        for gx in range(grid_w):
-            for a in range(num_anchors):
-                tx, ty, tw, th, obj, *cls = pred[0, gy, gx, a]
-                score = sigmoid(obj) * sigmoid(np.array(cls)).max()
-                if score < conf_threshold:
-                    continue
-                cls_idx = int(np.argmax(cls))
-                cx = (sigmoid(tx) + gx) * stride
-                cy = (sigmoid(ty) + gy) * stride
-                w = anchors[a][0] * np.exp(tw)
-                h = anchors[a][1] * np.exp(th)
-                boxes.append([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2])
-                scores.append(float(score))
-                classes.append(cls_idx)
-
-    if not boxes:
-        return np.zeros((0, 4)), np.zeros((0,)), np.zeros((0,), dtype=int)
-    boxes = np.array(boxes)
-    scores = np.array(scores)
-    classes = np.array(classes)
-    keep = nms(boxes, scores, iou_threshold)
-    return boxes[keep], scores[keep], classes[keep]
+```text
+IoU self-check: max|diag - 1| = 0.00e+00
+NMS: 5 overlapping boxes -> kept 2 indices [0, 3]
+encode/decode roundtrip max|diff| = 1.49e-06
+YOLOHead output shape: (1, 13, 13, 3, 25)
+yolo_loss total=194.2  (box=0.41, obj_pos=1.38, obj_neg=351.8, cls=16.5)
 ```
-
-That is the complete eval path: head -> decode -> threshold -> NMS.
 
 ## Use It
 
@@ -374,7 +257,7 @@ from torchvision.models.detection import fasterrcnn_resnet50_fpn_v2
 model = fasterrcnn_resnet50_fpn_v2(weights="DEFAULT")
 model.eval()
 with torch.no_grad():
-    predictions = model([torch.randn(3, 400, 600)])
+    predictions = model([torch.rand(3, 400, 600)])
 print(predictions[0].keys())
 print(f"boxes:  {predictions[0]['boxes'].shape}")
 print(f"scores: {predictions[0]['scores'].shape}")
@@ -389,6 +272,7 @@ This lesson produces:
 
 - `outputs/prompt-detection-metric-reader.md` — a prompt that turns a `precision, recall, AP, mAP@0.5:0.95` row into a one-line diagnosis and the single most useful next experiment.
 - `outputs/skill-anchor-designer.md` — a skill that, given a dataset of ground-truth boxes, runs k-means on `(w, h)` and returns anchor sets per FPN level plus the coverage statistics you need to pick the right number of anchors.
+- Runnable detection primitives in [`code/main.py`](../code/main.py).
 
 ## Exercises
 
