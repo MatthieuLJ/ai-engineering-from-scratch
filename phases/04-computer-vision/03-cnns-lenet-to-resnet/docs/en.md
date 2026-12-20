@@ -4,7 +4,7 @@
 
 **Type:** Learn + Build
 **Languages:** Python
-**Prerequisites:** Phase 3 Lesson 11 (PyTorch), Phase 4 Lesson 01 (Image Fundamentals), Phase 4 Lesson 02 (Convolutions from Scratch)
+**Prerequisites:** [Phase 3 Lesson 11](../../../03-deep-learning-core/11-intro-to-pytorch/docs/en.md) (PyTorch), [Phase 4 Lesson 01](../../01-image-fundamentals/docs/en.md) (Image Fundamentals), [Phase 4 Lesson 02](../../02-convolutions-from-scratch/docs/en.md) (Convolutions from Scratch)
 **Time:** ~75 minutes
 
 ## Learning Objectives
@@ -76,6 +76,10 @@ Two 3x3 convs see the same 5x5 input area as one 5x5 conv but with fewer paramet
 
 Cost: 138M parameters, slow to train, expensive at inference.
 
+```figure
+pooling
+```
+
 ### Inception (2014, same year)
 
 Google's answer to "what kernel size should I use?" was: all of them, in parallel.
@@ -114,7 +118,7 @@ Each multiplicative term has magnitude roughly (weight magnitude) * (activation 
 Stack 100 of them with gains < 1 and the gradient is effectively zero.
 ```
 
-VGG worked at 19 layers because batch norm (published simultaneously) kept activations well-scaled. But even batch norm could not rescue depth beyond 30-ish layers.
+VGG-19 (September 2014) did not use BatchNorm (published in February 2015)—Simonyan and Zisserman got 19 layers to converge by pre-initializing the deeper network from a trained 11-layer VGG-A. Even after BatchNorm arrived, plain stacks past ~30 layers still degraded.
 
 ### ResNet (2015)
 
@@ -144,8 +148,8 @@ flowchart LR
 
 Two variants of the block show up everywhere:
 
-- **BasicBlock** (ResNet-18, ResNet-34): two 3x3 convs, skip around both.
-- **Bottleneck** (ResNet-50, -101, -152): 1x1 down, 3x3 middle, 1x1 up, skip around the trio. Cheaper when channel counts are high.
+- **BasicBlock** (ResNet-18, ResNet-34): two 3x3 convs, skip around both. At `C=256`, that is `2 × 256² × 9 = 1,179,648` conv weights.
+- **Bottleneck** (ResNet-50, -101, -152): 1x1 down (`256→64`), 3x3 middle (`64→64`), 1x1 up (`64→256`), skip around the trio—only `16,384 + 36,864 + 16,384 = 69,632` conv weights (~17× fewer at the same channel width).
 
 When the skip has to cross a downsample (stride=2), the identity path is replaced with a 1x1 stride=2 conv to match shapes.
 
@@ -153,96 +157,23 @@ When the skip has to cross a downsample (stride=2), the identity path is replace
 
 The idea was not really about image classification. It was about turning deep networks from "cross-your-fingers and hope gradients survive" into a reliable, scalable engineering tool. Every transformer you will read about next phase has the exact same skip connection in every block. Without ResNet, there is no GPT.
 
-```figure
-pooling
-```
-
 ## Build It
 
-### Step 1: LeNet-5
+The complete runnable implementations—`LeNet5`, `VGGBlock`, `MiniVGG`, `BasicBlock`, `TinyResNet`, and `per_group_params()`—live in [`code/main.py`](../code/main.py). Below are the two core building blocks and how `TinyResNet` allocates its parameter budget.
 
-A minimal, faithful LeNet. Tanh activations, average pooling. The only concession to modernity is that we use `nn.CrossEntropyLoss` downstream instead of the original Gaussian connections.
+### Step 1: LeNet-5 and MiniVGG
+
+In [`code/main.py`](../code/main.py), `LeNet5` (two `5×5` conv-avgpool stages + three dense layers, `61,706` params) and `MiniVGG` (three `VGGBlock` pairs of `3×3` conv + BN + ReLU + `2×2` maxpool, `~290k` params) establish the pre-residual baseline.
+
+### Step 2: A ResNet BasicBlock
+
+The core building block of ResNet-18 and ResNet-34:
 
 ```python
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-class LeNet5(nn.Module):
-    def __init__(self, num_classes=10):
-        super().__init__()
-        self.conv1 = nn.Conv2d(1, 6, kernel_size=5)
-        self.conv2 = nn.Conv2d(6, 16, kernel_size=5)
-        self.pool = nn.AvgPool2d(2)
-        self.fc1 = nn.Linear(16 * 5 * 5, 120)
-        self.fc2 = nn.Linear(120, 84)
-        self.fc3 = nn.Linear(84, num_classes)
-
-    def forward(self, x):
-        x = self.pool(torch.tanh(self.conv1(x)))
-        x = self.pool(torch.tanh(self.conv2(x)))
-        x = torch.flatten(x, 1)
-        x = torch.tanh(self.fc1(x))
-        x = torch.tanh(self.fc2(x))
-        return self.fc3(x)
-
-net = LeNet5()
-x = torch.randn(1, 1, 32, 32)
-print(f"output: {net(x).shape}")
-print(f"params: {sum(p.numel() for p in net.parameters()):,}")
-```
-
-Expected output: `output: torch.Size([1, 10])`, `params: 61,706`. That is the entire digit classifier that started modern vision.
-
-### Step 2: A VGG block
-
-One reusable block: two 3x3 convs, ReLU, batch norm, max pool.
-
-```python
-class VGGBlock(nn.Module):
-    def __init__(self, in_c, out_c):
-        super().__init__()
-        self.conv1 = nn.Conv2d(in_c, out_c, kernel_size=3, padding=1)
-        self.bn1 = nn.BatchNorm2d(out_c)
-        self.conv2 = nn.Conv2d(out_c, out_c, kernel_size=3, padding=1)
-        self.bn2 = nn.BatchNorm2d(out_c)
-        self.pool = nn.MaxPool2d(2)
-
-    def forward(self, x):
-        x = F.relu(self.bn1(self.conv1(x)))
-        x = F.relu(self.bn2(self.conv2(x)))
-        return self.pool(x)
-
-class MiniVGG(nn.Module):
-    def __init__(self, num_classes=10):
-        super().__init__()
-        self.stack = nn.Sequential(
-            VGGBlock(3, 32),
-            VGGBlock(32, 64),
-            VGGBlock(64, 128),
-        )
-        self.head = nn.Sequential(
-            nn.AdaptiveAvgPool2d(1),
-            nn.Flatten(),
-            nn.Linear(128, num_classes),
-        )
-
-    def forward(self, x):
-        return self.head(self.stack(x))
-
-net = MiniVGG()
-x = torch.randn(1, 3, 32, 32)
-print(f"output: {net(x).shape}")
-print(f"params: {sum(p.numel() for p in net.parameters()):,}")
-```
-
-Three VGG blocks on CIFAR-sized input, an adaptive pool, one linear layer. ~290k parameters. Plenty for CIFAR-10.
-
-### Step 3: A ResNet BasicBlock
-
-The core building block of ResNet-18 and ResNet-34.
-
-```python
 class BasicBlock(nn.Module):
     def __init__(self, in_c, out_c, stride=1):
         super().__init__()
@@ -267,65 +198,30 @@ class BasicBlock(nn.Module):
 
 `bias=False` on conv layers is a batch-norm convention — BN's beta parameter already handles the bias, so carrying conv bias as well is a waste. The `shortcut` only needs a real conv when stride or channel count changes; otherwise it is a no-op identity.
 
-### Step 4: A tiny ResNet
+### Step 3: Shape and Parameter Trace for `TinyResNet`
 
-Stack four groups of BasicBlocks to get a working ResNet for CIFAR-sized inputs.
+`TinyResNet` in [`code/main.py`](../code/main.py) stacks four 2-block groups, doubling channels each time stride `2` halves spatial resolution:
 
-```python
-class TinyResNet(nn.Module):
-    def __init__(self, num_classes=10):
-        super().__init__()
-        self.stem = nn.Sequential(
-            nn.Conv2d(3, 32, kernel_size=3, stride=1, padding=1, bias=False),
-            nn.BatchNorm2d(32),
-            nn.ReLU(inplace=True),
-        )
-        self.layer1 = self._make_group(32, 32, num_blocks=2, stride=1)
-        self.layer2 = self._make_group(32, 64, num_blocks=2, stride=2)
-        self.layer3 = self._make_group(64, 128, num_blocks=2, stride=2)
-        self.layer4 = self._make_group(128, 256, num_blocks=2, stride=2)
-        self.head = nn.Sequential(
-            nn.AdaptiveAvgPool2d(1),
-            nn.Flatten(),
-            nn.Linear(256, num_classes),
-        )
+| Stage | Stride | Output Shape | Params | Share |
+|-------|--------|--------------|--------|-------|
+| `stem` (`3→32`, 3×3) | `1` | `(32, 32, 32)` | `928` | `0.03%` |
+| `layer1` (`32→32`, ×2) | `1` | `(32, 32, 32)` | `37,120` | `1.3%` |
+| `layer2` (`32→64`, ×2) | `2` | `(64, 16, 16)` | `131,712` | `4.7%` |
+| `layer3` (`64→128`, ×2) | `2` | `(128, 8, 8)` | `525,568` | `18.8%` |
+| `layer4` (`128→256`, ×2) | `2` | `(256, 4, 4)` | `2,099,712` | `75.1%` |
+| `head` (`GAP → 10`) | — | `(10,)` | `2,570` | `0.09%` |
+| **Total** | | | **2,797,610** | **100%** |
 
-    def _make_group(self, in_c, out_c, num_blocks, stride):
-        blocks = [BasicBlock(in_c, out_c, stride=stride)]
-        for _ in range(num_blocks - 1):
-            blocks.append(BasicBlock(out_c, out_c, stride=1))
-        return nn.Sequential(*blocks)
+Notice that `layer4` alone holds **75%** of the parameters because conv weights scale as $O(C^2)$, even though its feature map is only `4×4`.
 
-    def forward(self, x):
-        x = self.stem(x)
-        x = self.layer1(x)
-        x = self.layer2(x)
-        x = self.layer3(x)
-        x = self.layer4(x)
-        return self.head(x)
+### What You Should See
 
-net = TinyResNet()
-x = torch.randn(1, 3, 32, 32)
-print(f"output: {net(x).shape}")
-print(f"params: {sum(p.numel() for p in net.parameters()):,}")
-```
+Running `python3 code/main.py` prints the shape/parameter summary and `per_group_params(TinyResNet())`:
 
-Four groups of two blocks each. Stride 2 at the start of groups 2, 3, 4. Channel count doubles at every downsample. Roughly 2.8M parameters. That is the standard recipe that scales cleanly up to ResNet-152.
-
-### Step 5: Compare parameter-to-feature efficiency
-
-Run the same input through all three networks and compare parameter counts.
-
-```python
-def summary(name, net, x):
-    y = net(x)
-    params = sum(p.numel() for p in net.parameters())
-    print(f"{name:12s}  input {tuple(x.shape)} -> output {tuple(y.shape)}  params {params:>10,}")
-
-x = torch.randn(1, 3, 32, 32)
-summary("LeNet5",     LeNet5(),       torch.randn(1, 1, 32, 32))
-summary("MiniVGG",    MiniVGG(),      x)
-summary("TinyResNet", TinyResNet(),   x)
+```text
+LeNet5        input (1, 1, 32, 32) -> output (1, 10)  params     61,706
+MiniVGG       input (1, 3, 32, 32) -> output (1, 10)  params    289,162
+TinyResNet    input (1, 3, 32, 32) -> output (1, 10)  params  2,797,610
 ```
 
 Three models, three eras, three orders of magnitude in parameter count. For CIFAR-10 accuracy, you need roughly: LeNet 60%, MiniVGG 89%, TinyResNet 93% after a few epochs of training.
@@ -351,7 +247,7 @@ print(f"VGG-16   params: {sum(p.numel() for p in v16.parameters()):,}")
 
 ResNet-18 has 11.7M parameters. VGG-16 has 138M. Similar ImageNet top-1 accuracy (69.8% vs 71.6%). Residual connections buy you a 12x parameter efficiency win. That is why ResNet variants dominated from 2016 until ViT arrived in 2021 — and still dominate real-world deployments where compute is the constraint.
 
-For transfer learning, the recipe is always the same: load pretrained, freeze the backbone, replace the classifier head.
+For transfer learning (covered in depth in [Lesson 04.05](../../05-transfer-learning/docs/en.md)), the recipe is always the same: load pretrained, freeze the backbone, replace the classifier head.
 
 ```python
 for p in r18.parameters():
@@ -367,6 +263,7 @@ This lesson produces:
 
 - `outputs/prompt-backbone-selector.md` — a prompt that picks the right CNN family (LeNet/VGG/ResNet/MobileNet/ConvNeXt) given task, dataset size, and compute budget.
 - `outputs/skill-residual-block-reviewer.md` — a skill that reads a PyTorch module and flags skip-connection mistakes (missing shortcut on stride change, shortcut activation order, BN placement relative to addition).
+- Runnable PyTorch implementations in [`code/main.py`](../code/main.py).
 
 ## Exercises
 
